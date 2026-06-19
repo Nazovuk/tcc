@@ -1,0 +1,250 @@
+import {
+  AppState,
+  BodyMetric,
+  DayKey,
+  Exercise,
+  ExerciseSessionResult,
+  MuscleGroup,
+  ResultStatus,
+  WorkoutTemplate
+} from "@/lib/types";
+
+export const dayKeys: DayKey[] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+export function getDayKey(date = new Date()): DayKey {
+  return dayKeys[date.getDay()];
+}
+
+export function isoDate(date = new Date()): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function getTodaysTemplate(templates: WorkoutTemplate[], date = new Date()) {
+  const day = getDayKey(date);
+  return templates.find((template) => template.day === day);
+}
+
+export function estimateCalories(exercise: Exercise, bodyweightKg: number): number {
+  return Math.round(exercise.met * bodyweightKg * (exercise.durationMinutes / 60));
+}
+
+export function nextWeight(exercise: Exercise, status: ResultStatus): number {
+  if (exercise.type === "cardio") return exercise.targetWeightKg;
+  if (status === "failed") return exercise.targetWeightKg;
+  if (status === "tooHard") return Math.max(0, exercise.targetWeightKg - exercise.progressionRule.incrementKg);
+  if (status === "tooEasy") {
+    return exercise.targetWeightKg + (exercise.progressionRule.aggressiveIncrementKg || exercise.progressionRule.incrementKg);
+  }
+  return exercise.targetWeightKg + exercise.progressionRule.incrementKg;
+}
+
+export function createResult(
+  exercise: Exercise,
+  status: ResultStatus,
+  bodyweightKg: number,
+  selectedAlternative?: string
+): ExerciseSessionResult {
+  return {
+    exerciseId: exercise.id,
+    exerciseName: exercise.name,
+    status,
+    selectedAlternative,
+    completedAt: new Date().toISOString(),
+    targetWeightKg: exercise.targetWeightKg,
+    nextWeightKg: nextWeight(exercise, status),
+    calories: estimateCalories(exercise, bodyweightKg)
+  };
+}
+
+export function isPoorReadiness(readiness: AppState["sessions"][number]["readiness"]): boolean {
+  return readiness.sleep === "poor" || readiness.energy === "low" || readiness.jointPain;
+}
+
+export function currentWeekNumber(startDate = new Date("2026-05-24"), today = new Date()): number {
+  const ms = today.getTime() - startDate.getTime();
+  return Math.max(1, Math.floor(ms / (1000 * 60 * 60 * 24 * 7)) + 1);
+}
+
+export function isDeloadWeek(today = new Date()): boolean {
+  return currentWeekNumber(new Date("2026-05-24"), today) % 6 === 0;
+}
+
+export function daysUntil(targetDate: string, today = new Date()): number {
+  const target = new Date(`${targetDate}T12:00:00`);
+  const now = new Date(today.toISOString().slice(0, 10) + "T12:00:00");
+  return Math.max(0, Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
+}
+
+export function weeksUntil(targetDate: string, today = new Date()): number {
+  return Math.ceil(daysUntil(targetDate, today) / 7);
+}
+
+export function navyBodyFatEstimate(metric: BodyMetric, heightCm: number): number | null {
+  if (!metric.neckCm || metric.waistCm <= metric.neckCm) return null;
+  const heightIn = heightCm / 2.54;
+  const waistIn = metric.waistCm / 2.54;
+  const neckIn = metric.neckCm / 2.54;
+  const estimate = 86.01 * Math.log10(waistIn - neckIn) - 70.041 * Math.log10(heightIn) + 36.76;
+  return Number(estimate.toFixed(1));
+}
+
+export function muscleSetTotals(template: WorkoutTemplate): Record<MuscleGroup, number> {
+  const totals = {
+    chest: 0,
+    back: 0,
+    shoulders: 0,
+    biceps: 0,
+    triceps: 0,
+    quads: 0,
+    hamstrings: 0,
+    calves: 0,
+    core: 0,
+    cardio: 0,
+    recovery: 0
+  };
+  template.exercises.forEach((exercise) => {
+    totals[exercise.muscleGroup] += exercise.type === "cardio" ? 1 : exercise.targetSets;
+    if (exercise.id === "superset-arms") totals.triceps += exercise.targetSets;
+  });
+  return totals;
+}
+
+export function weeklySetTotals(templates: WorkoutTemplate[]): Record<MuscleGroup, number> {
+  return templates
+    .filter((template) => !template.optional)
+    .map(muscleSetTotals)
+    .reduce((acc, totals) => {
+      Object.entries(totals).forEach(([key, value]) => {
+        acc[key as MuscleGroup] += value;
+      });
+      return acc;
+    }, muscleSetTotals({ id: "empty", day: "sunday", title: "", focus: "", exercises: [] }));
+}
+
+export const weeklyVolumeTargets: Partial<Record<MuscleGroup, { min: number; max: number; label: string }>> = {
+  chest: { min: 10, max: 14, label: "Chest" },
+  back: { min: 12, max: 16, label: "Back" },
+  shoulders: { min: 10, max: 16, label: "Shoulders" },
+  biceps: { min: 8, max: 12, label: "Biceps" },
+  triceps: { min: 8, max: 12, label: "Triceps" },
+  quads: { min: 8, max: 12, label: "Quads" },
+  hamstrings: { min: 8, max: 12, label: "Posterior" },
+  calves: { min: 6, max: 8, label: "Calves" },
+  core: { min: 4, max: 8, label: "Core" }
+};
+
+export function muscleFrequency(templates: WorkoutTemplate[]): Record<MuscleGroup, number> {
+  const frequency = muscleSetTotals({ id: "empty", day: "sunday", title: "", focus: "", exercises: [] });
+  templates
+    .filter((template) => !template.optional)
+    .forEach((template) => {
+      const groups = new Set<MuscleGroup>();
+      template.exercises.forEach((exercise) => {
+        if (exercise.type !== "cardio") groups.add(exercise.muscleGroup);
+        if (exercise.id === "superset-arms") groups.add("triceps");
+      });
+      groups.forEach((group) => {
+        frequency[group] += 1;
+      });
+    });
+  return frequency;
+}
+
+export function volumeAudit(templates: WorkoutTemplate[]) {
+  const sets = weeklySetTotals(templates);
+  const frequency = muscleFrequency(templates);
+  return Object.entries(weeklyVolumeTargets).map(([group, target]) => {
+    const muscle = group as MuscleGroup;
+    const weeklySets = sets[muscle];
+    const weeklyFrequency = frequency[muscle];
+    const status = weeklySets < target.min ? "Low" : weeklySets > target.max ? "High" : "Good";
+    return {
+      group: muscle,
+      label: target.label,
+      weeklySets,
+      weeklyFrequency,
+      target: `${target.min}-${target.max}`,
+      status,
+      frequencyNote: weeklyFrequency >= 2 ? "2x+" : "1x"
+    };
+  });
+}
+
+export function coachReview(state: AppState, consistency: number): string[] {
+  const metrics = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date));
+  const latest = metrics.at(-1);
+  const previous = metrics.at(-2);
+  const first = metrics[0];
+  const recommendations: string[] = [];
+
+  if (latest && previous) {
+    const waistChange = latest.waistCm - previous.waistCm;
+    const weightChange = latest.weightKg - previous.weightKg;
+    if (waistChange <= -0.5) {
+      recommendations.push("Waist is moving down. Keep training/cardio stable this week; do not add fatigue unnecessarily.");
+    } else if (waistChange >= 0 && consistency >= 85) {
+      recommendations.push("Waist has not improved despite solid consistency. Add 1000 daily steps or 5 minutes to cardio before cutting more food.");
+    } else {
+      recommendations.push("Waist trend is flat but consistency is not yet high enough. First priority: complete the four mandatory sessions.");
+    }
+    if (weightChange < -1) {
+      recommendations.push("Scale is dropping fast. Watch strength and recovery; keep protein high and avoid adding extra lifting volume.");
+    }
+  } else {
+    recommendations.push("Add at least two Sunday check-ins before judging trend. Waist and photos are the main signals.");
+  }
+
+  if (first && latest) {
+    const totalWaistDrop = first.waistCm - latest.waistCm;
+    if (totalWaistDrop >= 4) {
+      recommendations.push(`${first.waistCm} cm -> ${latest.waistCm} cm: strong waist progress. Protect strength while continuing the cut.`);
+    }
+  }
+
+  if (consistency < 85) {
+    recommendations.push("Consistency is below the plateau threshold. Make sessions easier before skipping them: reduce sets 20-30% on poor-readiness days.");
+  }
+
+  const audit = volumeAudit(state.templates);
+  const low = audit.filter((item) => item.status === "Low").map((item) => item.label);
+  if (low.length) {
+    recommendations.push(`Volume watchlist: ${low.join(", ")}. Bring these toward the weekly target before adding work elsewhere.`);
+  } else {
+    recommendations.push("Weekly volume is inside the planned recomposition ranges. Progress load/reps gradually.");
+  }
+
+  return recommendations.slice(0, 4);
+}
+
+export function workoutCalories(template: WorkoutTemplate, bodyweightKg: number) {
+  const lifting = template.exercises
+    .filter((exercise) => exercise.type !== "cardio")
+    .reduce((sum, exercise) => sum + estimateCalories(exercise, bodyweightKg), 0);
+  const cardio = template.exercises
+    .filter((exercise) => exercise.type === "cardio")
+    .reduce((sum, exercise) => sum + estimateCalories(exercise, bodyweightKg), 0);
+  return { lifting, cardio, total: lifting + cardio };
+}
+
+export function plateauDetected(metrics: BodyMetric[], consistency: number): boolean {
+  if (metrics.length < 3 || consistency <= 85) return false;
+  const sorted = [...metrics].sort((a, b) => a.date.localeCompare(b.date));
+  const recent = sorted.slice(-3);
+  return recent[2].waistCm >= recent[1].waistCm && recent[1].waistCm >= recent[0].waistCm;
+}
+
+export function exportCsv(metrics: BodyMetric[]): string {
+  const header = "date,weightKg,waistCm,neckCm,chestCm,thighCm,notes";
+  const rows = metrics.map((metric) =>
+    [
+      metric.date,
+      metric.weightKg,
+      metric.waistCm,
+      metric.neckCm || "",
+      metric.chestCm || "",
+      metric.thighCm || "",
+      `"${(metric.notes || "").replaceAll('"', '""')}"`
+    ].join(",")
+  );
+  return [header, ...rows].join("\n");
+}

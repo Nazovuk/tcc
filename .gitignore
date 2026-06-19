@@ -1,0 +1,8 @@
+.next/
+node_modules/
+out/
+.env*
+*.log
+Thumbs.db
+.DS_Store
+.vercel

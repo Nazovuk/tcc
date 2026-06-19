@@ -1,0 +1,1652 @@
+"use client";
+
+import {
+  Activity,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
+  Clipboard,
+  DatabaseBackup,
+  Download,
+  Dumbbell,
+  Flame,
+  HeartPulse,
+  LineChart,
+  RefreshCcw,
+  Settings,
+  ShieldCheck,
+  Timer,
+  Undo2,
+  Upload,
+  Wand2
+} from "lucide-react";
+import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
+import { AppState, BodyMetric, Exercise, ResultStatus, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import {
+  createResult,
+  coachReview,
+  currentWeekNumber,
+  daysUntil,
+  estimateCalories,
+  exportCsv,
+  getDayKey,
+  getTodaysTemplate,
+  isDeloadWeek,
+  isPoorReadiness,
+  isoDate,
+  navyBodyFatEstimate,
+  plateauDetected,
+  volumeAudit,
+  weeklySetTotals,
+  weeksUntil,
+  workoutCalories
+} from "@/lib/training";
+
+const storageKey = "tcc-state-v1";
+const workoutCursorKey = "tcc-workout-cursor-v1";
+const tabs = [
+  { id: "today", label: "Today", icon: Dumbbell },
+  { id: "calendar", label: "Plan", icon: CalendarDays },
+  { id: "dashboard", label: "Progress", icon: LineChart },
+  { id: "metrics", label: "Body", icon: HeartPulse },
+  { id: "settings", label: "Settings", icon: Settings }
+] as const;
+
+type TabId = (typeof tabs)[number]["id"];
+type MetricDraft = {
+  date: string;
+  weightKg: string;
+  waistCm: string;
+  neckCm: string;
+  chestCm: string;
+  thighCm: string;
+  notes: string;
+  photoFront: string;
+  photoSide: string;
+  photoBack: string;
+};
+type WorkoutCursor = {
+  date: string;
+  templateId: string;
+  activeIndex: number;
+  selectedAlternatives: Record<string, string>;
+  readiness: WorkoutSession["readiness"];
+};
+
+const emptyState: AppState = {
+  templates: workoutTemplates,
+  sessions: [],
+  metrics: defaultMetrics,
+  settings: defaultSettings,
+  exerciseNotes: {},
+  deloadDates: []
+};
+
+export default function Home() {
+  const [state, setState] = useState<AppState>(emptyState);
+  const [activeTab, setActiveTab] = useState<TabId>("today");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [selectedAlternatives, setSelectedAlternatives] = useState<Record<string, string>>({});
+  const [readiness, setReadiness] = useState<WorkoutSession["readiness"]>({
+    sleep: "average",
+    energy: "normal",
+    jointPain: false
+  });
+  const [metricDraft, setMetricDraft] = useState({
+    date: latestSundayIso(),
+    weightKg: "88",
+    waistCm: "94",
+    neckCm: "40",
+    chestCm: "",
+    thighCm: "",
+    notes: "",
+    photoFront: "",
+    photoSide: "",
+    photoBack: ""
+  });
+  const [restoreText, setRestoreText] = useState("");
+  const [savedMetricDate, setSavedMetricDate] = useState("");
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem(storageKey);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved) as AppState;
+        setState(normalizeState(parsed));
+      } catch {
+        setState(emptyState);
+      }
+    }
+    const savedCursor = window.localStorage.getItem(workoutCursorKey);
+    if (savedCursor) {
+      try {
+        const cursor = JSON.parse(savedCursor) as WorkoutCursor;
+        if (cursor.date === isoDate(new Date())) {
+          setActiveIndex(cursor.activeIndex);
+          setSelectedAlternatives(cursor.selectedAlternatives || {});
+          setReadiness(cursor.readiness || readiness);
+        }
+      } catch {
+        window.localStorage.removeItem(workoutCursorKey);
+      }
+    }
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(storageKey, JSON.stringify(state));
+  }, [state]);
+
+  const today = useMemo(() => new Date(), []);
+  const todaysTemplate = getTodaysTemplate(state.templates, today);
+  const todaySession = state.sessions.find((session) => session.date === isoDate(today) && session.templateId === todaysTemplate?.id);
+  const activeExercise = todaysTemplate?.exercises[activeIndex];
+  const completedIds = new Set(todaySession?.results.map((result) => result.exerciseId) || []);
+  const isTodayDeloaded = state.deloadDates.includes(isoDate(today));
+  const checkInMissing = !state.metrics.some((metric) => metric.date === latestSundayIso(today));
+  const lastAction = todaySession?.results.at(-1);
+  const latestMetric = [...state.metrics].sort((a, b) => b.date.localeCompare(a.date))[0];
+  const startMetric = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date))[0];
+  const consistency = workoutConsistency(state);
+  const plateau = plateauDetected(state.metrics, consistency);
+  const setTotals = weeklySetTotals(state.templates);
+
+  function updateExerciseWeight(exerciseId: string, value: number) {
+    setState((current) => ({
+      ...current,
+      templates: current.templates.map((template) => ({
+        ...template,
+        exercises: template.exercises.map((exercise) =>
+          exercise.id === exerciseId ? { ...exercise, targetWeightKg: value } : exercise
+        )
+      }))
+    }));
+  }
+
+  function updateSetting<K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) {
+    setState((current) => ({ ...current, settings: { ...current.settings, [key]: value } }));
+  }
+
+  function recordResult(status: ResultStatus) {
+    if (!todaysTemplate || !activeExercise) return;
+    const baseResult = createResult(
+      activeExercise,
+      status,
+      state.settings.bodyweightKg,
+      selectedAlternatives[activeExercise.id]
+    );
+    const result = isTodayDeloaded ? { ...baseResult, nextWeightKg: activeExercise.targetWeightKg } : baseResult;
+    setState((current) => {
+      const existing = current.sessions.find(
+        (session) => session.date === isoDate(today) && session.templateId === todaysTemplate.id
+      );
+      const session: WorkoutSession =
+        existing ||
+        {
+          id: crypto.randomUUID(),
+          templateId: todaysTemplate.id,
+          date: isoDate(today),
+          readiness,
+          results: [],
+          completed: false
+        };
+      const results = [...session.results.filter((item) => item.exerciseId !== activeExercise.id), result];
+      const completed = results.length >= todaysTemplate.exercises.length;
+      const nextTemplates = current.templates.map((template) => ({
+        ...template,
+        exercises: template.exercises.map((exercise) =>
+          exercise.id === activeExercise.id ? { ...exercise, targetWeightKg: result.nextWeightKg } : exercise
+        )
+      }));
+      return {
+        ...current,
+        templates: nextTemplates,
+        sessions: [
+          ...current.sessions.filter((item) => item.id !== session.id),
+          { ...session, readiness, results, completed }
+        ]
+      };
+    });
+    setActiveIndex((index) => Math.min(index + 1, (todaysTemplate?.exercises.length || 1) - 1));
+  }
+
+  function undoLastAction() {
+    if (!todaysTemplate || !todaySession?.results.length) return;
+    const last = todaySession.results.at(-1);
+    if (!last) return;
+    setState((current) => ({
+      ...current,
+      templates: current.templates.map((template) => ({
+        ...template,
+        exercises: template.exercises.map((exercise) =>
+          exercise.id === last.exerciseId ? { ...exercise, targetWeightKg: last.targetWeightKg } : exercise
+        )
+      })),
+      sessions: current.sessions.map((session) =>
+        session.id === todaySession.id
+          ? { ...session, results: session.results.slice(0, -1), completed: false }
+          : session
+      )
+    }));
+    const index = todaysTemplate.exercises.findIndex((exercise) => exercise.id === last.exerciseId);
+    if (index >= 0) setActiveIndex(index);
+  }
+
+  function toggleTodayDeload() {
+    const date = isoDate(today);
+    setState((current) => ({
+      ...current,
+      deloadDates: current.deloadDates.includes(date)
+        ? current.deloadDates.filter((item) => item !== date)
+        : [...current.deloadDates, date]
+    }));
+  }
+
+  function updateExerciseNote(exerciseId: string, note: string) {
+    setState((current) => ({
+      ...current,
+      exerciseNotes: { ...current.exerciseNotes, [exerciseId]: note }
+    }));
+  }
+
+  function addMetric() {
+    const date = metricDraft.date || latestSundayIso();
+    const existing = state.metrics.find((metric) => metric.date === date);
+    const metric: BodyMetric = {
+      id: existing?.id || crypto.randomUUID(),
+      date,
+      weightKg: Number(metricDraft.weightKg),
+      waistCm: Number(metricDraft.waistCm),
+      neckCm: metricDraft.neckCm ? Number(metricDraft.neckCm) : undefined,
+      chestCm: metricDraft.chestCm ? Number(metricDraft.chestCm) : undefined,
+      thighCm: metricDraft.thighCm ? Number(metricDraft.thighCm) : undefined,
+      notes: metricDraft.notes || undefined,
+      photoFront: metricDraft.photoFront || existing?.photoFront,
+      photoSide: metricDraft.photoSide || existing?.photoSide,
+      photoBack: metricDraft.photoBack || existing?.photoBack
+    };
+    setState((current) => ({
+      ...current,
+      metrics: [...current.metrics.filter((item) => item.date !== date), metric]
+    }));
+    setSavedMetricDate(date);
+  }
+
+  function download(filename: string, text: string, type: string) {
+    const blob = new Blob([text], { type });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportBackup() {
+    const backupState = { ...state, lastBackupAt: new Date().toISOString() };
+    download("transformation-backup.json", JSON.stringify(backupState, null, 2), "application/json");
+    setState(backupState);
+  }
+
+  function restoreBackup() {
+    const parsed = JSON.parse(restoreText) as AppState;
+    setState(normalizeState(parsed));
+    setRestoreText("");
+  }
+
+  const calories = todaysTemplate ? workoutCalories(todaysTemplate, state.settings.bodyweightKg) : null;
+
+  useEffect(() => {
+    if (!todaysTemplate) return;
+    const cursor: WorkoutCursor = {
+      date: isoDate(today),
+      templateId: todaysTemplate.id,
+      activeIndex,
+      selectedAlternatives,
+      readiness
+    };
+    window.localStorage.setItem(workoutCursorKey, JSON.stringify(cursor));
+  }, [activeIndex, readiness, selectedAlternatives, today, todaysTemplate]);
+
+  return (
+    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col px-4 pb-28 pt-4 text-chalk sm:max-w-lg">
+      <header className="sticky top-0 z-20 -mx-4 border-b border-white/10 bg-night/92 px-4 pb-3 pt-3 backdrop-blur">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs uppercase tracking-[0.18em] text-aqua">Command Center</p>
+            <h1 className="text-2xl font-bold">22 Oct Transformation</h1>
+          </div>
+          <div className="rounded-full border border-moss/40 bg-moss/10 px-3 py-2 text-right">
+            <p className="text-xs text-white/60">Days left</p>
+            <p className="text-lg font-bold text-moss">{daysUntil(state.settings.targetDate)}</p>
+          </div>
+        </div>
+      </header>
+
+      {activeTab === "today" && (
+        <section className="space-y-4 pt-4">
+          <HeroStats latest={latestMetric} start={startMetric} state={state} />
+          <WaistMilestoneCard latest={latestMetric} start={startMetric} state={state} />
+          {checkInMissing && <CheckInReminder />}
+          <BackupReminder state={state} />
+          {!todaysTemplate ? (
+            <RestDayCard />
+          ) : (
+            <>
+              <WorkoutHeader
+                template={todaysTemplate}
+                calories={calories}
+                showCalories={state.settings.showCalories}
+                completed={todaySession?.completed || false}
+                date={today}
+              />
+              <ReadinessCard readiness={readiness} setReadiness={setReadiness} />
+              {isPoorReadiness(readiness) && (
+                <div className="rounded-lg border border-ember/30 bg-ember/10 p-3 text-sm text-orange-100">
+                  Readiness is low. Keep the habit alive: reduce load 5-10% or reduce sets 20-30%.
+                </div>
+              )}
+              {isDeloadWeek(today) && (
+                <div className="rounded-lg border border-aqua/30 bg-aqua/10 p-3 text-sm text-cyan-50">
+                  Deload suggestion this week: reduce sets by 40% or load by 10-15%. You can skip it manually.
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={toggleTodayDeload}
+                  className={`h-12 rounded-lg text-sm font-bold ${
+                    isTodayDeloaded ? "bg-aqua text-night" : "bg-white/[0.08] text-white"
+                  }`}
+                >
+                  {isTodayDeloaded ? "Deload Applied" : "Apply Deload"}
+                </button>
+                <button
+                  onClick={undoLastAction}
+                  disabled={!lastAction}
+                  className="flex h-12 items-center justify-center gap-2 rounded-lg bg-white/[0.08] text-sm font-bold text-white disabled:opacity-35"
+                >
+                  <Undo2 size={17} />
+                  Undo Last
+                </button>
+              </div>
+              <ProgressPills template={todaysTemplate} completedIds={completedIds} activeIndex={activeIndex} setActiveIndex={setActiveIndex} />
+              {activeExercise ? (
+                <ExerciseCard
+                  exercise={activeExercise}
+                  sessions={state.sessions}
+                  completed={completedIds.has(activeExercise.id)}
+                  showCalories={state.settings.showCalories}
+                  bodyweightKg={state.settings.bodyweightKg}
+                  deloadApplied={isTodayDeloaded}
+                  personalNote={state.exerciseNotes[activeExercise.id] || ""}
+                  selectedAlternative={selectedAlternatives[activeExercise.id]}
+                  onAlternative={(value) =>
+                    setSelectedAlternatives((current) => ({ ...current, [activeExercise.id]: value }))
+                  }
+                  onResult={recordResult}
+                  onWeightChange={updateExerciseWeight}
+                  onNoteChange={updateExerciseNote}
+                />
+              ) : null}
+              {todaySession?.completed && <WorkoutSummary template={todaysTemplate} session={todaySession} />}
+            </>
+          )}
+        </section>
+      )}
+
+      {activeTab === "calendar" && <CalendarScreen templates={state.templates} />}
+      {activeTab === "dashboard" && (
+        <DashboardScreen
+          state={state}
+          consistency={consistency}
+          plateau={plateau}
+          setTotals={setTotals}
+          latestMetric={latestMetric}
+          startMetric={startMetric}
+        />
+      )}
+      {activeTab === "metrics" && (
+        <MetricsScreen
+          state={state}
+          metricDraft={metricDraft}
+          setMetricDraft={setMetricDraft}
+          addMetric={addMetric}
+          savedMetricDate={savedMetricDate}
+        />
+      )}
+      {activeTab === "settings" && (
+        <SettingsScreen
+          state={state}
+          updateSetting={updateSetting}
+          updateExerciseWeight={updateExerciseWeight}
+          download={download}
+          exportBackup={exportBackup}
+          restoreText={restoreText}
+          setRestoreText={setRestoreText}
+          restoreBackup={restoreBackup}
+        />
+      )}
+
+      <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-white/10 bg-night/95 px-2 pb-2 pt-2 backdrop-blur sm:max-w-lg">
+        <div className="grid grid-cols-5 gap-1 safe-bottom">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex h-14 flex-col items-center justify-center rounded-lg text-xs transition ${
+                  isActive ? "bg-moss text-night" : "bg-white/5 text-white/70"
+                }`}
+                aria-label={tab.label}
+              >
+                <Icon size={20} />
+                <span className="mt-1">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </main>
+  );
+}
+
+function HeroStats({ latest, start, state }: { latest?: BodyMetric; start?: BodyMetric; state: AppState }) {
+  const progress = waistProgress(latest, start, state);
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      <StatCard label="Waist" value={`${latest?.waistCm || 94} cm`} tone="moss" />
+      <StatCard label="Target" value={`${state.settings.goalWaistMinCm}-${state.settings.goalWaistMaxCm}`} tone="aqua" />
+      <StatCard label="Progress" value={progress.label} tone="ember" />
+    </div>
+  );
+}
+
+function WaistMilestoneCard({ latest, start, state }: { latest?: BodyMetric; start?: BodyMetric; state: AppState }) {
+  if (!latest || !start) return null;
+  const progress = waistProgress(latest, start, state);
+  const currentDrop = Math.max(0, start.waistCm - latest.waistCm);
+  const toUpperGoal = Math.max(0, latest.waistCm - state.settings.goalWaistMaxCm);
+  const toLowerGoal = Math.max(0, latest.waistCm - state.settings.goalWaistMinCm);
+  if (currentDrop <= 0) return null;
+  return (
+    <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
+      <p className="text-sm font-semibold text-moss">Waist trend</p>
+      <h3 className="mt-1 text-2xl font-bold">{start.waistCm} cm to {latest.waistCm} cm</h3>
+      <p className="mt-1 text-sm text-white/65">
+        {currentDrop.toFixed(1)} cm down. Progress is {progress.label} toward the 84-86 cm target range.
+      </p>
+      <p className="mt-1 text-xs text-white/45">
+        Remaining: {toUpperGoal.toFixed(1)} cm to 86 cm, {toLowerGoal.toFixed(1)} cm to 84 cm.
+      </p>
+    </div>
+  );
+}
+
+function CheckInReminder() {
+  return (
+    <div className="rounded-lg border border-ember/30 bg-ember/10 p-3 text-sm text-orange-100">
+      Sunday check-in missing for this week. Add waist, weight, and progress photos when possible.
+    </div>
+  );
+}
+
+function BackupReminder({ state }: { state: AppState }) {
+  const daysSinceBackup = state.lastBackupAt
+    ? Math.floor((Date.now() - new Date(state.lastBackupAt).getTime()) / (1000 * 60 * 60 * 24))
+    : 999;
+  if (daysSinceBackup < 30) return null;
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-aqua/25 bg-aqua/10 p-3 text-sm text-cyan-50">
+      <DatabaseBackup size={20} className="shrink-0 text-aqua" />
+      Backup recommended. Use Settings / JSON export so your transformation log stays safe.
+    </div>
+  );
+}
+
+function StatCard({ label, value, tone }: { label: string; value: string; tone: "moss" | "aqua" | "ember" }) {
+  const color = tone === "moss" ? "text-moss" : tone === "aqua" ? "text-aqua" : "text-ember";
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.06] p-3">
+      <p className="text-xs text-white/55">{label}</p>
+      <p className={`mt-1 text-xl font-bold ${color}`}>{value}</p>
+    </div>
+  );
+}
+
+function RestDayCard() {
+  const day = getDayKey();
+  const sunday = day === "sunday";
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.06] p-5 shadow-glow">
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-aqua/15 text-aqua">
+        <ShieldCheck size={30} />
+      </div>
+      <h2 className="text-2xl font-bold">Rest / Walking Day</h2>
+      <p className="mt-2 text-white/65">Keep steps high, recover, and protect tomorrow's training quality.</p>
+      {sunday && (
+        <p className="mt-4 rounded-lg bg-moss/10 p-3 text-sm text-moss">
+          Sunday check-in due: morning weight, waist, and progress photos.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function WorkoutHeader({
+  template,
+  calories,
+  showCalories,
+  completed,
+  date
+}: {
+  template: WorkoutTemplate;
+  calories: { lifting: number; cardio: number; total: number } | null;
+  showCalories: boolean;
+  completed: boolean;
+  date: Date;
+}) {
+  const displayDate = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  }).format(date);
+
+  return (
+    <div className="rounded-lg border border-white/10 bg-iron p-4 shadow-glow">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm text-aqua">{template.day.toUpperCase()} · {displayDate}</p>
+          <h2 className="text-3xl font-bold">{template.title}</h2>
+          <p className="mt-2 text-sm text-white/65">{template.focus}</p>
+        </div>
+        {completed && <CheckCircle2 className="shrink-0 text-moss" size={30} />}
+      </div>
+      {showCalories && calories && (
+        <div className="mt-4 grid grid-cols-3 gap-2 text-center text-sm">
+          <MiniMetric label="Lift est." value={`${calories.lifting}`} />
+          <MiniMetric label="Cardio est." value={`${calories.cardio}`} />
+          <MiniMetric label="Total est." value={`${calories.total}`} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MiniMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md bg-white/[0.06] px-2 py-2">
+      <p className="text-xs text-white/50">{label}</p>
+      <p className="font-bold">{value} cal</p>
+    </div>
+  );
+}
+
+function ReadinessCard({
+  readiness,
+  setReadiness
+}: {
+  readiness: WorkoutSession["readiness"];
+  setReadiness: (value: WorkoutSession["readiness"]) => void;
+}) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.05] p-3">
+      <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+        <Activity size={18} className="text-aqua" />
+        Readiness
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        <SelectPill
+          label="Sleep"
+          value={readiness.sleep}
+          options={["good", "average", "poor"]}
+          onChange={(value) => setReadiness({ ...readiness, sleep: value as WorkoutSession["readiness"]["sleep"] })}
+        />
+        <SelectPill
+          label="Energy"
+          value={readiness.energy}
+          options={["high", "normal", "low"]}
+          onChange={(value) => setReadiness({ ...readiness, energy: value as WorkoutSession["readiness"]["energy"] })}
+        />
+        <button
+          onClick={() => setReadiness({ ...readiness, jointPain: !readiness.jointPain })}
+          className={`rounded-lg px-2 py-3 text-left text-sm ${
+            readiness.jointPain ? "bg-ember text-night" : "bg-white/[0.08] text-white/80"
+          }`}
+        >
+          <span className="block text-xs opacity-70">Joint pain</span>
+          <span className="font-bold">{readiness.jointPain ? "Yes" : "No"}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SelectPill({
+  label,
+  value,
+  options,
+  onChange
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block rounded-lg bg-white/[0.08] px-2 py-2 text-sm">
+      <span className="block text-xs text-white/50">{label}</span>
+      <select value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 w-full bg-transparent font-bold outline-none">
+        {options.map((option) => (
+          <option key={option} className="bg-graphite" value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function ProgressPills({
+  template,
+  completedIds,
+  activeIndex,
+  setActiveIndex
+}: {
+  template: WorkoutTemplate;
+  completedIds: Set<string>;
+  activeIndex: number;
+  setActiveIndex: (index: number) => void;
+}) {
+  return (
+    <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+      {template.exercises.map((exercise, index) => (
+        <button
+          key={exercise.id}
+          onClick={() => setActiveIndex(index)}
+          className={`h-10 min-w-10 rounded-full border px-3 text-sm font-bold ${
+            index === activeIndex
+              ? "border-moss bg-moss text-night"
+              : completedIds.has(exercise.id)
+                ? "border-aqua bg-aqua/15 text-aqua"
+                : "border-white/10 bg-white/[0.06] text-white/70"
+          }`}
+          aria-label={exercise.name}
+        >
+          {index + 1}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ExerciseCard({
+  exercise,
+  sessions,
+  completed,
+  showCalories,
+  bodyweightKg,
+  deloadApplied,
+  personalNote,
+  selectedAlternative,
+  onAlternative,
+  onResult,
+  onWeightChange,
+  onNoteChange
+}: {
+  exercise: Exercise;
+  sessions: WorkoutSession[];
+  completed: boolean;
+  showCalories: boolean;
+  bodyweightKg: number;
+  deloadApplied: boolean;
+  personalNote: string;
+  selectedAlternative?: string;
+  onAlternative: (value: string) => void;
+  onResult: (status: ResultStatus) => void;
+  onWeightChange: (id: string, value: number) => void;
+  onNoteChange: (id: string, note: string) => void;
+}) {
+  const lastPerformance = getLastPerformance(sessions, exercise.id);
+  const displayWeight = deloadApplied ? deloadWeight(exercise) : exercise.targetWeightKg;
+  const displaySets = deloadApplied ? deloadSets(exercise) : exercise.targetSets;
+
+  return (
+    <div className="rounded-lg border border-white/10 bg-graphite p-4">
+      <div className="mb-4 flex gap-3">
+        <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-moss">
+          <ExerciseIllustration exercise={exercise} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm capitalize text-aqua">{exercise.muscleGroup}</p>
+          <h3 className="text-2xl font-bold leading-tight">{exercise.name}</h3>
+          <p className="mt-1 text-sm text-white/60">{exercise.note}</p>
+        </div>
+      </div>
+      {lastPerformance && (
+        <div className="mb-3 rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-sm text-white/75">
+          <span className="font-bold text-aqua">Last performance:</span>{" "}
+          {lastPerformance.date} · {lastPerformance.targetWeightKg} kg · {labelStatus(lastPerformance.status)} · next {lastPerformance.nextWeightKg} kg
+        </div>
+      )}
+      {deloadApplied && (
+        <div className="mb-3 rounded-lg border border-aqua/30 bg-aqua/10 p-3 text-sm text-cyan-50">
+          Deload active: displaying reduced sets/load and holding progression steady today.
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2 text-sm">
+        <TargetBox label="Target weight" value={exercise.type === "cardio" ? "Bodyweight" : `${displayWeight} kg`} />
+        <TargetBox label="Sets" value={`${displaySets}`} />
+        <TargetBox label="Reps" value={exercise.targetReps} />
+        <TargetBox label="RIR" value={`${exercise.targetRir}`} />
+        <TargetBox label="Rest" value={exercise.restSeconds ? `${exercise.restSeconds}s` : "None"} icon={<Timer size={16} />} />
+        {showCalories && <TargetBox label="Estimated calories" value={`${estimateCalories(exercise, bodyweightKg)}`} />}
+      </div>
+
+      {exercise.type !== "cardio" && (
+        <label className="mt-3 block rounded-lg bg-white/[0.06] p-3 text-sm">
+          <span className="text-white/55">Edit starting/target weight</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            value={exercise.targetWeightKg}
+            onChange={(event) => onWeightChange(exercise.id, Number(event.target.value))}
+            className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-night px-3 text-lg font-bold outline-none focus:border-moss"
+          />
+        </label>
+      )}
+
+      <label className="mt-3 block rounded-lg bg-white/[0.06] p-3 text-sm">
+        <span className="text-white/55">Alternative if equipment is busy</span>
+        <select
+          value={selectedAlternative || ""}
+          onChange={(event) => onAlternative(event.target.value)}
+          className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-night px-3 font-bold outline-none focus:border-aqua"
+        >
+          <option value="">Use planned exercise</option>
+          {exercise.alternatives.map((alt) => (
+            <option key={alt.id} value={alt.name}>
+              {alt.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="mt-3 block rounded-lg bg-white/[0.06] p-3 text-sm">
+        <span className="text-white/55">Personal note</span>
+        <input
+          value={personalNote}
+          onChange={(event) => onNoteChange(exercise.id, event.target.value)}
+          placeholder="seat level, grip, shoulder note"
+          className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-night px-3 outline-none focus:border-aqua"
+        />
+      </label>
+
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <ActionButton label="Done" tone="moss" onClick={() => onResult("done")} />
+        <ActionButton label="Too Easy" tone="aqua" onClick={() => onResult("tooEasy")} />
+        <ActionButton label="Too Hard" tone="ember" onClick={() => onResult("tooHard")} />
+        <ActionButton label="Failed" tone="dark" onClick={() => onResult("failed")} />
+      </div>
+      {completed && <p className="mt-3 rounded-lg bg-moss/10 p-3 text-sm text-moss">Logged. Progression target updated.</p>}
+    </div>
+  );
+}
+
+function ExerciseIllustration({ exercise }: { exercise: Exercise }) {
+  const name = exercise.name.toLowerCase();
+
+  if (exercise.type === "cardio" || name.includes("walk") || name.includes("treadmill")) {
+    return <WalkingIcon />;
+  }
+  if (exercise.muscleGroup === "recovery" || name.includes("chin tuck") || name.includes("wall slide") || name.includes("doorway")) {
+    return <CoreIcon />;
+  }
+  if (name.includes("lateral raise") || name.includes("face pull")) {
+    return <LateralRaiseIcon />;
+  }
+  if (name.includes("curl")) {
+    return <CurlIcon />;
+  }
+  if (name.includes("pushdown") || name.includes("triceps")) {
+    return <PushdownIcon />;
+  }
+  if (name.includes("press") || name.includes("bench") || name.includes("push-up")) {
+    return <PressIcon />;
+  }
+  if (name.includes("row") || name.includes("pulldown") || name.includes("hang") || name.includes("scapular")) {
+    return <PullIcon />;
+  }
+  if (name.includes("leg") || name.includes("deadlift") || name.includes("rdl") || name.includes("calf") || name.includes("squat") || name.includes("lunge") || name.includes("step-up")) {
+    return <LegIcon />;
+  }
+  if (name.includes("crunch") || exercise.type === "core") {
+    return <CoreIcon />;
+  }
+  return <Dumbbell size={34} />;
+}
+
+function SvgFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <svg viewBox="0 0 64 64" className="h-14 w-14" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+function LateralRaiseIcon() {
+  return (
+    <SvgFrame>
+      <circle cx="32" cy="17" r="5" />
+      <path d="M32 23v16" />
+      <path d="M30 29 14 22" />
+      <path d="M34 29 50 22" />
+      <path d="M14 22h-7" />
+      <path d="M50 22h7" />
+      <path d="M28 39 22 54" />
+      <path d="M36 39 42 54" />
+    </SvgFrame>
+  );
+}
+
+function CurlIcon() {
+  return (
+    <SvgFrame>
+      <circle cx="31" cy="14" r="5" />
+      <path d="M31 20v15" />
+      <path d="M29 27 18 37" />
+      <path d="M18 37l7 7" />
+      <path d="M13 42l9 9" />
+      <path d="M34 27h14" />
+      <path d="M48 27v9" />
+      <path d="M27 35 22 52" />
+      <path d="M35 35 42 52" />
+    </SvgFrame>
+  );
+}
+
+function PushdownIcon() {
+  return (
+    <SvgFrame>
+      <circle cx="32" cy="13" r="5" />
+      <path d="M32 19v16" />
+      <path d="M24 24h16" />
+      <path d="M23 28v15" />
+      <path d="M41 28v15" />
+      <path d="M18 43h10" />
+      <path d="M36 43h10" />
+      <path d="M28 35 23 53" />
+      <path d="M36 35 41 53" />
+    </SvgFrame>
+  );
+}
+
+function PressIcon() {
+  return (
+    <SvgFrame>
+      <path d="M13 18h38" />
+      <path d="M18 14v8" />
+      <path d="M46 14v8" />
+      <path d="M24 34h16" />
+      <path d="M22 30 14 22" />
+      <path d="M42 30 50 22" />
+      <path d="M26 38 18 52" />
+      <path d="M38 38 46 52" />
+      <circle cx="32" cy="29" r="5" />
+    </SvgFrame>
+  );
+}
+
+function PullIcon() {
+  return (
+    <SvgFrame>
+      <path d="M13 14h38" />
+      <circle cx="32" cy="24" r="5" />
+      <path d="M32 30v14" />
+      <path d="M20 18 28 34" />
+      <path d="M44 18 36 34" />
+      <path d="M28 44 22 55" />
+      <path d="M36 44 42 55" />
+    </SvgFrame>
+  );
+}
+
+function LegIcon() {
+  return (
+    <SvgFrame>
+      <circle cx="28" cy="13" r="5" />
+      <path d="M28 19 40 31" />
+      <path d="M40 31 31 40" />
+      <path d="M31 40 45 53" />
+      <path d="M31 27 19 38" />
+      <path d="M19 38 16 54" />
+      <path d="M13 54h12" />
+      <path d="M40 53h12" />
+    </SvgFrame>
+  );
+}
+
+function CoreIcon() {
+  return (
+    <SvgFrame>
+      <circle cx="22" cy="18" r="5" />
+      <path d="M27 22c9 0 15 5 18 14" />
+      <path d="M18 25c5 9 13 14 26 15" />
+      <path d="M14 42h34" />
+      <path d="M29 39 19 53" />
+      <path d="M39 41 49 53" />
+    </SvgFrame>
+  );
+}
+
+function WalkingIcon() {
+  return (
+    <SvgFrame>
+      <circle cx="31" cy="12" r="5" />
+      <path d="M30 18 24 33" />
+      <path d="M24 33 13 44" />
+      <path d="M24 33 36 40" />
+      <path d="M36 40 43 54" />
+      <path d="M30 23 42 26" />
+      <path d="M23 26 15 22" />
+      <path d="M9 54h12" />
+      <path d="M38 54h14" />
+    </SvgFrame>
+  );
+}
+
+function TargetBox({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
+  return (
+    <div className="rounded-lg bg-white/[0.06] p-3">
+      <p className="flex items-center gap-1 text-xs text-white/50">
+        {icon}
+        {label}
+      </p>
+      <p className="mt-1 text-lg font-bold">{value}</p>
+    </div>
+  );
+}
+
+function ActionButton({ label, tone, onClick }: { label: string; tone: "moss" | "aqua" | "ember" | "dark"; onClick: () => void }) {
+  const styles = {
+    moss: "bg-moss text-night",
+    aqua: "bg-aqua text-night",
+    ember: "bg-ember text-night",
+    dark: "bg-white/[0.08] text-white"
+  };
+  return (
+    <button onClick={onClick} className={`h-14 rounded-lg text-base font-bold ${styles[tone]}`}>
+      {label}
+    </button>
+  );
+}
+
+function WorkoutSummary({ template, session }: { template: WorkoutTemplate; session: WorkoutSession }) {
+  const total = session.results.reduce((sum, result) => sum + result.calories, 0);
+  return (
+    <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
+      <h3 className="text-xl font-bold text-moss">Workout complete</h3>
+      <p className="mt-1 text-sm text-white/70">{template.title} logged with {session.results.length} items completed.</p>
+      <p className="mt-3 text-sm text-white/70">Estimated calories: <span className="font-bold text-white">{total}</span></p>
+    </div>
+  );
+}
+
+function CalendarScreen({ templates }: { templates: WorkoutTemplate[] }) {
+  const week = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+  return (
+    <section className="space-y-3 pt-4">
+      <h2 className="text-2xl font-bold">Weekly Plan</h2>
+      {week.map((day) => {
+        const template = templates.find((item) => item.day === day);
+        return (
+          <div key={day} className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs uppercase tracking-[0.16em] text-aqua">{day}</p>
+                <h3 className="text-xl font-bold">{template?.title || "Rest / Walking Day"}</h3>
+                <p className="mt-1 text-sm text-white/60">{template?.focus || "Recovery, steps, and Sunday check-in if applicable."}</p>
+              </div>
+              {template?.optional && <span className="rounded-full bg-ember/15 px-2 py-1 text-xs text-ember">Optional</span>}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function DashboardScreen({
+  state,
+  consistency,
+  plateau,
+  setTotals,
+  latestMetric,
+  startMetric
+}: {
+  state: AppState;
+  consistency: number;
+  plateau: boolean;
+  setTotals: Record<string, number>;
+  latestMetric?: BodyMetric;
+  startMetric?: BodyMetric;
+}) {
+  const [copiedExport, setCopiedExport] = useState(false);
+  const bodyFat = latestMetric ? navyBodyFatEstimate(latestMetric, state.settings.heightCm) : null;
+  const waistDrop = latestMetric && startMetric ? startMetric.waistCm - latestMetric.waistCm : 0;
+  const cardioDone = state.sessions.reduce((sum, session) => sum + session.results.filter((result) => result.exerciseName.includes("Treadmill") || result.exerciseName.includes("Walk")).length, 0);
+  const totalCalories = state.sessions.reduce((sum, session) => sum + session.results.reduce((inner, result) => inner + result.calories, 0), 0);
+  const audit = volumeAudit(state.templates);
+  const coachNotes = coachReview(state, consistency);
+  const coachExport = buildCoachExport(state, consistency, plateau);
+  const strengthWarnings = strengthRetentionWatch(state);
+
+  async function copyCoachExport() {
+    await navigator.clipboard.writeText(coachExport);
+    setCopiedExport(true);
+    window.setTimeout(() => setCopiedExport(false), 1800);
+  }
+
+  return (
+    <section className="space-y-4 pt-4">
+      <h2 className="text-2xl font-bold">Progress Dashboard</h2>
+      <div className="grid grid-cols-2 gap-2">
+        <StatCard label="Current week" value={`${currentWeekNumber()}`} tone="aqua" />
+        <StatCard label="Weeks left" value={`${weeksUntil(state.settings.targetDate)}`} tone="moss" />
+        <StatCard label="Consistency" value={`${consistency}%`} tone="moss" />
+        <StatCard label="Est. body fat" value={bodyFat ? `${bodyFat}%` : "Add neck"} tone="ember" />
+      </div>
+      <div className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
+        <h3 className="font-bold">KPI hierarchy</h3>
+        <div className="mt-3 space-y-2 text-sm">
+          <KpiRow label="1. Waist reduction" value={`${waistDrop.toFixed(1)} cm down`} />
+          <KpiRow label="2. Visual comparison" value="Sunday photos" />
+          <KpiRow label="3. Training consistency" value={`${consistency}%`} />
+          <KpiRow label="4. Strength progression" value={`${state.sessions.length} sessions`} />
+          <KpiRow label="5. Scale weight" value={`${latestMetric?.weightKg || 88} kg`} />
+        </div>
+      </div>
+      {plateau && (
+        <div className="rounded-lg border border-ember/30 bg-ember/10 p-4">
+          <h3 className="font-bold text-ember">Potential plateau detected.</h3>
+          <p className="mt-2 text-sm text-white/70">
+            Suggested adjustments: add 1000 steps, add 5 minutes cardio, reduce calories by 100-150, improve sleep,
+            review hidden calories, and check stress/recovery.
+          </p>
+        </div>
+      )}
+      {strengthWarnings.length > 0 && (
+        <div className="rounded-lg border border-ember/30 bg-ember/10 p-4">
+          <h3 className="font-bold text-ember">Strength Retention Watch</h3>
+          <div className="mt-3 space-y-2 text-sm text-white/75">
+            {strengthWarnings.map((warning) => (
+              <p key={warning} className="rounded-md bg-night/60 p-3">{warning}</p>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
+        <h3 className="font-bold text-moss">Coach Review</h3>
+        <div className="mt-3 space-y-2 text-sm text-white/75">
+          {coachNotes.map((note) => (
+            <p key={note} className="rounded-md bg-night/60 p-3">{note}</p>
+          ))}
+        </div>
+      </div>
+      <div className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
+        <h3 className="font-bold">Weekly Volume Audit</h3>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+          {audit.map((item) => (
+            <VolumeAuditRow key={item.group} item={item} />
+          ))}
+        </div>
+        <p className="mt-3 text-xs text-white/45">
+          Upper body is built around 2x+ weekly frequency. Lower body has one mandatory strength day plus optional Saturday support.
+        </p>
+      </div>
+      <div className="rounded-lg border border-aqua/25 bg-aqua/10 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-aqua">Coach Export</h3>
+            <p className="mt-1 text-xs text-white/55">Copy this into ChatGPT with your progress photos.</p>
+          </div>
+          <button
+            onClick={copyCoachExport}
+            className="flex h-11 shrink-0 items-center gap-2 rounded-lg bg-aqua px-3 text-sm font-bold text-night"
+          >
+            <Clipboard size={16} />
+            {copiedExport ? "Copied" : "Copy"}
+          </button>
+        </div>
+        <textarea
+          readOnly
+          value={coachExport}
+          className="mt-3 max-h-52 min-h-36 w-full rounded-lg border border-white/10 bg-night/80 p-3 text-xs text-white/70 outline-none"
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <StatCard label="Workout calories" value={`${totalCalories}`} tone="ember" />
+        <StatCard label="Cardio sessions" value={`${cardioDone}`} tone="aqua" />
+      </div>
+    </section>
+  );
+}
+
+function VolumeAuditRow({ item }: { item: ReturnType<typeof volumeAudit>[number] }) {
+  const tone =
+    item.status === "Good"
+      ? "border-moss/25 bg-moss/10 text-moss"
+      : item.status === "Low"
+        ? "border-ember/25 bg-ember/10 text-ember"
+        : "border-aqua/25 bg-aqua/10 text-aqua";
+  return (
+    <div className={`rounded-md border p-3 ${tone}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-bold">{item.label}</span>
+        <span className="text-xs">{item.status}</span>
+      </div>
+      <p className="mt-1 text-xs text-white/65">
+        {item.weeklySets} sets / {item.target}, {item.frequencyNote}
+      </p>
+    </div>
+  );
+}
+
+function KpiRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-md bg-night/60 px-3 py-2">
+      <span className="capitalize text-white/60">{label}</span>
+      <span className="font-bold">{value}</span>
+    </div>
+  );
+}
+
+function buildCoachExport(state: AppState, consistency: number, plateau: boolean): string {
+  const metrics = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date));
+  const latest = metrics.at(-1);
+  const first = metrics[0];
+  const audit = volumeAudit(state.templates);
+  const coachNotes = coachReview(state, consistency);
+  const strengthWarnings = strengthRetentionWatch(state);
+  const completedSessions = state.sessions.filter((session) => session.completed).length;
+  const cardioDone = state.sessions.reduce(
+    (sum, session) =>
+      sum + session.results.filter((result) => result.exerciseName.includes("Treadmill") || result.exerciseName.includes("Walk")).length,
+    0
+  );
+  const bodyFat = latest ? navyBodyFatEstimate(latest, state.settings.heightCm) : null;
+  const waistChange = latest && first ? (latest.waistCm - first.waistCm).toFixed(1) : "n/a";
+  const weightChange = latest && first ? (latest.weightKg - first.weightKg).toFixed(1) : "n/a";
+  const recentMetrics = metrics.slice(-6);
+  const recentWorkouts = [...state.sessions]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 4);
+
+  return [
+    "Act as my evidence-based transformation coach.",
+    "",
+    "Context:",
+    "- Male, 47 years old",
+    `- Height: ${state.settings.heightCm} cm`,
+    "- Goal: athletic recomposition, waist reduction, fat loss, strength retention/progression",
+    `- Target date: ${state.settings.targetDate}`,
+    `- Goal waist: ${state.settings.goalWaistMinCm}-${state.settings.goalWaistMaxCm} cm`,
+    "- Nutrition is tracked separately in Fitia",
+    "",
+    "KPI priority:",
+    "1. Waist circumference",
+    "2. Visual comparison",
+    "3. Training consistency",
+    "4. Strength progression",
+    "5. Scale weight",
+    "",
+    "Current summary:",
+    `- Latest weight: ${latest?.weightKg ?? "n/a"} kg`,
+    `- Latest waist: ${latest?.waistCm ?? "n/a"} cm`,
+    `- Estimated body fat: ${bodyFat ? `${bodyFat}%` : "n/a"} (rough estimate, not medical accuracy)`,
+    `- Waist change since first check-in: ${waistChange} cm`,
+    `- Weight change since first check-in: ${weightChange} kg`,
+    `- Workout consistency: ${consistency}%`,
+    `- Completed workout sessions logged: ${completedSessions}`,
+    `- Completed cardio sessions logged: ${cardioDone}`,
+    `- Potential plateau detected by app: ${plateau ? "yes" : "no"}`,
+    "",
+    "Recent check-ins:",
+    ...recentMetrics.map((metric) => {
+      const photos = [
+        metric.photoFront ? "front" : "",
+        metric.photoSide ? "side" : "",
+        metric.photoBack ? "back" : ""
+      ].filter(Boolean);
+      return `- ${metric.date}: weight ${metric.weightKg} kg, waist ${metric.waistCm} cm, neck ${metric.neckCm ?? "n/a"} cm, chest ${metric.chestCm ?? "n/a"} cm, thigh ${metric.thighCm ?? "n/a"} cm, photos: ${photos.length ? photos.join("/") : "none"}, notes: ${metric.notes || "none"}`;
+    }),
+    "",
+    "Weekly volume audit:",
+    ...audit.map(
+      (item) =>
+        `- ${item.label}: ${item.weeklySets} sets, target ${item.target}, frequency ${item.frequencyNote}, status ${item.status}`
+    ),
+    "",
+    "App coach notes:",
+    ...coachNotes.map((note) => `- ${note}`),
+    "",
+    "Strength retention watch:",
+    ...(strengthWarnings.length ? strengthWarnings.map((warning) => `- ${warning}`) : ["- No strength retention warning currently."]),
+    "",
+    "Last 4 workout logs:",
+    ...recentWorkouts.map((session) => {
+      const results = session.results
+        .map((result) => `${result.exerciseName}: ${labelStatus(result.status)}, target ${result.targetWeightKg} kg -> next ${result.nextWeightKg} kg`)
+        .join("; ");
+      return `- ${session.date} (${session.templateId}): ${results || "no exercise results"}`;
+    }),
+    "",
+    "Please analyze this alongside the photos I attach separately.",
+    "Give me:",
+    "- Is progress good, slow, or stalled?",
+    "- What do the waist/weight/photo signals suggest?",
+    "- What should I change this week, if anything?",
+    "- Should I adjust steps, cardio, calories, sleep/recovery, or training volume?",
+    "- Keep advice practical for a fat-loss/recomposition phase."
+  ].join("\n");
+}
+
+function MetricsScreen({
+  state,
+  metricDraft,
+  setMetricDraft,
+  addMetric,
+  savedMetricDate
+}: {
+  state: AppState;
+  metricDraft: MetricDraft;
+  setMetricDraft: (value: MetricDraft) => void;
+  addMetric: () => void;
+  savedMetricDate: string;
+}) {
+  const sorted = [...state.metrics].sort((a, b) => b.date.localeCompare(a.date));
+  const existingForDate = state.metrics.find((metric) => metric.date === metricDraft.date);
+
+  function applyDate(value: string) {
+    const existing = state.metrics.find((metric) => metric.date === value);
+    setMetricDraft({
+      date: value,
+      weightKg: existing ? String(existing.weightKg) : metricDraft.weightKg,
+      waistCm: existing ? String(existing.waistCm) : metricDraft.waistCm,
+      neckCm: existing?.neckCm ? String(existing.neckCm) : metricDraft.neckCm,
+      chestCm: existing?.chestCm ? String(existing.chestCm) : metricDraft.chestCm,
+      thighCm: existing?.thighCm ? String(existing.thighCm) : metricDraft.thighCm,
+      notes: existing?.notes || "",
+      photoFront: existing?.photoFront || "",
+      photoSide: existing?.photoSide || "",
+      photoBack: existing?.photoBack || ""
+    });
+  }
+
+  async function updatePhoto(key: "photoFront" | "photoSide" | "photoBack", file?: File) {
+    if (!file) return;
+    const photo = await resizePhoto(file);
+    setMetricDraft({ ...metricDraft, [key]: photo });
+  }
+
+  return (
+    <section className="space-y-4 pt-4">
+      <div>
+        <h2 className="text-2xl font-bold">Sunday Check-In</h2>
+        <p className="mt-1 text-sm text-white/60">Morning, before food, same lighting, neutral pose.</p>
+      </div>
+      <label className="block rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-sm">
+        <span className="text-aqua">Check-in Sunday</span>
+        <input
+          type="date"
+          value={metricDraft.date}
+          onChange={(event) => applyDate(event.target.value)}
+          className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-night px-3 text-lg font-bold outline-none focus:border-aqua"
+        />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <InputBox label="Morning weight kg" value={metricDraft.weightKg} onChange={(value) => setMetricDraft({ ...metricDraft, weightKg: value })} />
+        <InputBox label="Waist cm" value={metricDraft.waistCm} onChange={(value) => setMetricDraft({ ...metricDraft, waistCm: value })} />
+        <InputBox label="Neck cm" value={metricDraft.neckCm} onChange={(value) => setMetricDraft({ ...metricDraft, neckCm: value })} />
+        <InputBox label="Chest cm" value={metricDraft.chestCm} onChange={(value) => setMetricDraft({ ...metricDraft, chestCm: value })} />
+        <InputBox label="Thigh cm" value={metricDraft.thighCm} onChange={(value) => setMetricDraft({ ...metricDraft, thighCm: value })} />
+      </div>
+      <textarea
+        value={metricDraft.notes}
+        onChange={(event) => setMetricDraft({ ...metricDraft, notes: event.target.value })}
+        placeholder="Recovery, sleep, cravings, stress, injuries"
+        className="min-h-24 w-full rounded-lg border border-white/10 bg-white/[0.06] p-3 outline-none focus:border-moss"
+      />
+      <div className="grid grid-cols-3 gap-2">
+        <PhotoInput label="Front" value={metricDraft.photoFront} onChange={(file) => updatePhoto("photoFront", file)} />
+        <PhotoInput label="Side" value={metricDraft.photoSide} onChange={(file) => updatePhoto("photoSide", file)} />
+        <PhotoInput label="Back" value={metricDraft.photoBack} onChange={(file) => updatePhoto("photoBack", file)} />
+      </div>
+      <button onClick={addMetric} className="flex h-14 w-full items-center justify-center gap-2 rounded-lg bg-moss font-bold text-night">
+        <CheckCircle2 size={20} />
+        {existingForDate ? "Update Check-In" : "Save Check-In"}
+      </button>
+      {savedMetricDate === metricDraft.date && (
+        <p className="rounded-lg border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">
+          Check-in saved for {metricDraft.date}. Same-date duplicates were merged.
+        </p>
+      )}
+      <div className="space-y-2">
+        {sorted.map((metric) => (
+          <div key={metric.id} className="rounded-lg border border-white/10 bg-white/[0.06] p-3">
+            <div className="flex items-center justify-between">
+              <p className="font-bold">{metric.date}</p>
+              <p className="text-sm text-aqua">Est. body fat {navyBodyFatEstimate(metric, state.settings.heightCm) || "n/a"}%</p>
+            </div>
+            <p className="mt-1 text-sm text-white/65">Waist {metric.waistCm} cm, weight {metric.weightKg} kg</p>
+            {metric.notes && <p className="mt-2 text-sm text-white/55">{metric.notes}</p>}
+            {(metric.photoFront || metric.photoSide || metric.photoBack) && (
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {[
+                  ["Front", metric.photoFront],
+                  ["Side", metric.photoSide],
+                  ["Back", metric.photoBack]
+                ].map(([label, photo]) => (
+                  <div key={label} className="aspect-[3/4] overflow-hidden rounded-md bg-night/70">
+                    {photo ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={photo} alt={`${label} progress`} className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-xs text-white/40">{label}</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function PhotoInput({ label, value, onChange }: { label: string; value: string; onChange: (file?: File) => void }) {
+  return (
+    <label className="relative flex aspect-[3/4] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-white/20 bg-white/[0.04] text-sm text-white/50">
+      {value ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={value} alt={`${label} check-in`} className="h-full w-full object-cover" />
+      ) : (
+        <span>{label} photo</span>
+      )}
+      <input
+        type="file"
+        accept="image/*"
+        className="absolute inset-0 opacity-0"
+        onChange={(event) => onChange(event.target.files?.[0])}
+      />
+    </label>
+  );
+}
+
+function InputBox({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="block rounded-lg bg-white/[0.06] p-3 text-sm">
+      <span className="text-white/55">{label}</span>
+      <input
+        type="number"
+        inputMode="decimal"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-2 h-11 w-full rounded-lg border border-white/10 bg-night px-3 font-bold outline-none focus:border-moss"
+      />
+    </label>
+  );
+}
+
+function SettingsScreen({
+  state,
+  updateSetting,
+  updateExerciseWeight,
+  download,
+  exportBackup,
+  restoreText,
+  setRestoreText,
+  restoreBackup
+}: {
+  state: AppState;
+  updateSetting: <K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) => void;
+  updateExerciseWeight: (id: string, value: number) => void;
+  download: (filename: string, text: string, type: string) => void;
+  exportBackup: () => void;
+  restoreText: string;
+  setRestoreText: (value: string) => void;
+  restoreBackup: () => void;
+}) {
+  return (
+    <section className="space-y-4 pt-4">
+      <h2 className="text-2xl font-bold">Settings</h2>
+      <div className="grid grid-cols-2 gap-2">
+        <SettingNumber label="Bodyweight kg" value={state.settings.bodyweightKg} onChange={(value) => updateSetting("bodyweightKg", value)} />
+        <SettingNumber label="Height cm" value={state.settings.heightCm} onChange={(value) => updateSetting("heightCm", value)} />
+        <SettingNumber label="Treadmill incline" value={state.settings.treadmillIncline} onChange={(value) => updateSetting("treadmillIncline", value)} />
+        <SettingNumber label="Leg press jump kg" value={state.settings.legPressIncrementKg} onChange={(value) => updateSetting("legPressIncrementKg", value)} />
+      </div>
+      <button
+        onClick={() => updateSetting("showCalories", !state.settings.showCalories)}
+        className={`flex h-14 w-full items-center justify-between rounded-lg px-4 font-bold ${
+          state.settings.showCalories ? "bg-moss text-night" : "bg-white/[0.08] text-white"
+        }`}
+      >
+        Show estimated calories
+        <ChevronRight size={20} />
+      </button>
+      <div className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
+        <h3 className="font-bold">Starting weights</h3>
+        <div className="mt-3 space-y-2">
+          {state.templates.flatMap((template) =>
+            template.exercises
+              .filter((exercise) => exercise.type !== "cardio")
+              .map((exercise) => (
+                <label key={exercise.id} className="flex items-center justify-between gap-3 rounded-md bg-night/60 px-3 py-2 text-sm">
+                  <span>{exercise.name}</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    value={exercise.targetWeightKg}
+                    onChange={(event) => updateExerciseWeight(exercise.id, Number(event.target.value))}
+                    className="h-10 w-20 rounded-md border border-white/10 bg-graphite px-2 text-right font-bold outline-none"
+                  />
+                </label>
+              ))
+          )}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          onClick={exportBackup}
+          className="flex h-14 items-center justify-center gap-2 rounded-lg bg-aqua font-bold text-night"
+        >
+          <Download size={18} />
+          JSON
+        </button>
+        <button
+          onClick={() => download("body-metrics.csv", exportCsv(state.metrics), "text/csv")}
+          className="flex h-14 items-center justify-center gap-2 rounded-lg bg-white/[0.08] font-bold text-white"
+        >
+          <Download size={18} />
+          CSV
+        </button>
+      </div>
+      <textarea
+        value={restoreText}
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setRestoreText(event.target.value)}
+        placeholder="Paste JSON backup to restore"
+        className="min-h-24 w-full rounded-lg border border-white/10 bg-white/[0.06] p-3 outline-none focus:border-aqua"
+      />
+      <button onClick={restoreBackup} className="flex h-14 w-full items-center justify-center gap-2 rounded-lg bg-ember font-bold text-night">
+        <Upload size={18} />
+        Restore Backup
+      </button>
+      <div className="rounded-lg border border-white/10 bg-white/[0.06] p-4 text-sm text-white/65">
+        <div className="mb-2 flex items-center gap-2 font-bold text-white">
+          <Wand2 size={18} className="text-moss" />
+          Future integrations
+        </div>
+        HealthKit needs a future native iOS wrapper. Fitia can be added later through CSV or manual summary import.
+      </div>
+    </section>
+  );
+}
+
+function SettingNumber({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  return (
+    <label className="block rounded-lg bg-white/[0.06] p-3 text-sm">
+      <span className="text-white/55">{label}</span>
+      <input
+        type="number"
+        inputMode="decimal"
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="mt-2 h-11 w-full rounded-lg border border-white/10 bg-night px-3 font-bold outline-none focus:border-aqua"
+      />
+    </label>
+  );
+}
+
+function workoutConsistency(state: AppState): number {
+  const mandatory = ["upper-strength", "arms-delts-pump", "lower-strength", "upper-hypertrophy"];
+  const completed = state.sessions.filter((session) => session.completed && mandatory.includes(session.templateId)).length;
+  const week = currentWeekNumber();
+  return Math.min(100, Math.round((completed / Math.max(1, week * 4)) * 100));
+}
+
+function getLastPerformance(sessions: WorkoutSession[], exerciseId: string) {
+  return [...sessions]
+    .flatMap((session) => session.results.map((result) => ({ ...result, date: session.date })))
+    .filter((result) => result.exerciseId === exerciseId)
+    .sort((a, b) => b.completedAt.localeCompare(a.completedAt))[0];
+}
+
+function labelStatus(status: ResultStatus): string {
+  const labels: Record<ResultStatus, string> = {
+    done: "Done",
+    failed: "Failed",
+    tooEasy: "Too Easy",
+    tooHard: "Too Hard"
+  };
+  return labels[status];
+}
+
+function deloadWeight(exercise: Exercise): number {
+  if (exercise.type === "cardio") return exercise.targetWeightKg;
+  return Number((exercise.targetWeightKg * 0.9).toFixed(1));
+}
+
+function deloadSets(exercise: Exercise): number {
+  if (exercise.type === "cardio") return exercise.targetSets;
+  return Math.max(1, Math.ceil(exercise.targetSets * 0.6));
+}
+
+function strengthRetentionWatch(state: AppState): string[] {
+  const watched = ["bench-press", "lat-pulldown", "seated-row", "shoulder-press", "leg-press", "rdl", "incline-db-press"];
+  return watched
+    .map((exerciseId) => {
+      const results = state.sessions
+        .flatMap((session) => session.results.map((result) => ({ ...result, date: session.date })))
+        .filter((result) => result.exerciseId === exerciseId)
+        .sort((a, b) => a.completedAt.localeCompare(b.completedAt));
+      if (results.length < 3) return null;
+      const recent = results.slice(-3);
+      const hardCount = recent.filter((result) => result.status === "failed" || result.status === "tooHard").length;
+      const loadDip = recent[2].nextWeightKg < recent[0].targetWeightKg;
+      if (hardCount >= 2 || loadDip) {
+        return `${recent[2].exerciseName}: strength dip signal over recent logs. Check sleep, calories, and recovery before adding volume.`;
+      }
+      return null;
+    })
+    .filter((item): item is string => Boolean(item));
+}
+
+function waistProgress(latest: BodyMetric | undefined, start: BodyMetric | undefined, state: AppState) {
+  if (!latest || !start) return { label: "0%" };
+  const currentDrop = Math.max(0, start.waistCm - latest.waistCm);
+  const dropToLowerGoal = start.waistCm - state.settings.goalWaistMinCm;
+  const dropToUpperGoal = start.waistCm - state.settings.goalWaistMaxCm;
+  if (currentDrop <= 0 || dropToLowerGoal <= 0 || dropToUpperGoal <= 0) return { label: "0%" };
+  const lowerPercent = Math.min(100, Math.round((currentDrop / dropToLowerGoal) * 100));
+  const upperPercent = Math.min(100, Math.round((currentDrop / dropToUpperGoal) * 100));
+  return {
+    label: lowerPercent === upperPercent ? `${lowerPercent}%` : `${lowerPercent}-${upperPercent}%`
+  };
+}
+
+function latestSundayIso(date = new Date()): string {
+  const sunday = new Date(date);
+  sunday.setDate(date.getDate() - date.getDay());
+  return isoDate(sunday);
+}
+
+function normalizeState(state: Partial<AppState>): AppState {
+  return {
+    templates: mergeTemplates(state.templates || [], workoutTemplates),
+    sessions: state.sessions || [],
+    metrics: dedupeMetrics(state.metrics || defaultMetrics),
+    settings: { ...defaultSettings, ...(state.settings || {}) },
+    exerciseNotes: state.exerciseNotes || {},
+    deloadDates: state.deloadDates || [],
+    lastBackupAt: state.lastBackupAt
+  };
+}
+
+function dedupeMetrics(metrics: BodyMetric[]): BodyMetric[] {
+  const byDate = new Map<string, BodyMetric>();
+  metrics.forEach((metric) => {
+    byDate.set(metric.date, metric);
+  });
+  return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function mergeTemplates(savedTemplates: WorkoutTemplate[], seedTemplates: WorkoutTemplate[]): WorkoutTemplate[] {
+  return seedTemplates.map((seedTemplate) => {
+    const savedTemplate = savedTemplates.find((template) => template.id === seedTemplate.id);
+    if (!savedTemplate) return seedTemplate;
+    return {
+      ...seedTemplate,
+      exercises: seedTemplate.exercises.map((seedExercise) => {
+        const savedExercise = savedTemplate.exercises.find((exercise) => exercise.id === seedExercise.id);
+        return savedExercise ? { ...seedExercise, targetWeightKg: savedExercise.targetWeightKg } : seedExercise;
+      })
+    };
+  });
+}
+
+function resizePhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image"));
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => reject(new Error("Could not load image"));
+      image.onload = () => {
+        const maxSide = 900;
+        const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+        const width = Math.round(image.width * scale);
+        const height = Math.round(image.height * scale);
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        if (!context) {
+          reject(new Error("Could not resize image"));
+          return;
+        }
+        context.drawImage(image, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      };
+      image.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
