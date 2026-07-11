@@ -15,7 +15,8 @@ export type MuscleGroup =
   | "recovery";
 
 export type ExerciseType = "compound" | "isolation" | "cardio" | "core";
-export type ResultStatus = "done" | "failed" | "tooEasy" | "tooHard";
+export type ResultStatus = "done" | "failed";
+export type LegacyResultStatus = "tooEasy" | "tooHard";
 
 export interface ExerciseAlternative {
   id: string;
@@ -66,12 +67,14 @@ export interface ScheduledWorkout {
 export interface ExerciseSessionResult {
   exerciseId: string;
   exerciseName: string;
-  status: ResultStatus;
+  status: ResultStatus | LegacyResultStatus;
   selectedAlternative?: string;
   completedAt: string;
   targetWeightKg: number;
   nextWeightKg: number;
   calories: number;
+  progressionNote?: string;
+  previousProgression?: ExerciseProgressionState;
 }
 
 export interface WorkoutSession {
@@ -121,6 +124,16 @@ export interface AppSettings {
   legPressIncrementKg: number;
 }
 
+export interface ExerciseProgressionState {
+  consecutiveDoneCount: number;
+  consecutiveFailCount: number;
+  lastProgressionDate?: string;
+  lastDeloadDate?: string;
+  currentTargetWeightKg: number;
+  deloadUntilDate?: string;
+  tempoProgressionCount?: number;
+}
+
 export interface AppState {
   templates: WorkoutTemplate[];
   sessions: WorkoutSession[];
@@ -128,5 +141,6 @@ export interface AppState {
   settings: AppSettings;
   exerciseNotes: Record<string, string>;
   deloadDates: string[];
+  progression: Record<string, ExerciseProgressionState>;
   lastBackupAt?: string;
 }

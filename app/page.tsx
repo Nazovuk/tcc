@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Activity,
   CalendarDays,
   CheckCircle2,
   ChevronRight,
@@ -15,28 +14,33 @@ import {
   RefreshCcw,
   Settings,
   ShieldCheck,
-  Timer,
   Undo2,
   Upload,
   Wand2
 } from "lucide-react";
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
-import { AppState, BodyMetric, Exercise, ResultStatus, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import { AppState, BodyMetric, Exercise, ExerciseProgressionState, ResultStatus, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 import {
+  applyProgressionResult,
   createResult,
   coachReview,
   currentWeekNumber,
   daysUntil,
+  effectiveTargetWeight,
   estimateCalories,
   exportCsv,
   getDayKey,
   getTodaysTemplate,
-  isDeloadWeek,
-  isPoorReadiness,
+  initialProgressionState,
+  isAutomaticDeloadActive,
+  isWeightProgressionEligible,
   isoDate,
   navyBodyFatEstimate,
   plateauDetected,
+  progressionStatusText,
+  shouldStartProgramDeload,
+  startAutomaticDeload,
   volumeAudit,
   weeklySetTotals,
   weeksUntil,
@@ -70,8 +74,12 @@ type WorkoutCursor = {
   date: string;
   templateId: string;
   activeIndex: number;
-  selectedAlternatives: Record<string, string>;
-  readiness: WorkoutSession["readiness"];
+};
+
+const defaultReadiness: WorkoutSession["readiness"] = {
+  sleep: "average",
+  energy: "normal",
+  jointPain: false
 };
 
 const emptyState: AppState = {
@@ -80,19 +88,14 @@ const emptyState: AppState = {
   metrics: defaultMetrics,
   settings: defaultSettings,
   exerciseNotes: {},
-  deloadDates: []
+  deloadDates: [],
+  progression: buildInitialProgression(workoutTemplates)
 };
 
 export default function Home() {
   const [state, setState] = useState<AppState>(emptyState);
   const [activeTab, setActiveTab] = useState<TabId>("today");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [selectedAlternatives, setSelectedAlternatives] = useState<Record<string, string>>({});
-  const [readiness, setReadiness] = useState<WorkoutSession["readiness"]>({
-    sleep: "average",
-    energy: "normal",
-    jointPain: false
-  });
   const [metricDraft, setMetricDraft] = useState({
     date: latestSundayIso(),
     weightKg: "88",
@@ -124,8 +127,6 @@ export default function Home() {
         const cursor = JSON.parse(savedCursor) as WorkoutCursor;
         if (cursor.date === isoDate(new Date())) {
           setActiveIndex(cursor.activeIndex);
-          setSelectedAlternatives(cursor.selectedAlternatives || {});
-          setReadiness(cursor.readiness || readiness);
         }
       } catch {
         window.localStorage.removeItem(workoutCursorKey);
@@ -142,11 +143,13 @@ export default function Home() {
   }, [state]);
 
   const today = useMemo(() => new Date(), []);
+  const todayIso = isoDate(today);
   const todaysTemplate = getTodaysTemplate(state.templates, today);
-  const todaySession = state.sessions.find((session) => session.date === isoDate(today) && session.templateId === todaysTemplate?.id);
+  const todaySession = state.sessions.find((session) => session.date === todayIso && session.templateId === todaysTemplate?.id);
   const activeExercise = todaysTemplate?.exercises[activeIndex];
+  const activeProgress = activeExercise ? state.progression[activeExercise.id] : undefined;
   const completedIds = new Set(todaySession?.results.map((result) => result.exerciseId) || []);
-  const isTodayDeloaded = state.deloadDates.includes(isoDate(today));
+  const isTodayDeloaded = isAutomaticDeloadActive(activeProgress, todayIso);
   const checkInMissing = !state.metrics.some((metric) => metric.date === latestSundayIso(today));
   const lastAction = todaySession?.results.at(-1);
   const latestMetric = [...state.metrics].sort((a, b) => b.date.localeCompare(a.date))[0];
@@ -155,42 +158,64 @@ export default function Home() {
   const plateau = plateauDetected(state.metrics, consistency);
   const setTotals = weeklySetTotals(state.templates);
 
-  function updateExerciseWeight(exerciseId: string, value: number) {
-    setState((current) => ({
-      ...current,
-      templates: current.templates.map((template) => ({
-        ...template,
-        exercises: template.exercises.map((exercise) =>
-          exercise.id === exerciseId ? { ...exercise, targetWeightKg: value } : exercise
-        )
-      }))
-    }));
-  }
-
   function updateSetting<K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) {
     setState((current) => ({ ...current, settings: { ...current.settings, [key]: value } }));
   }
 
   function recordResult(status: ResultStatus) {
     if (!todaysTemplate || !activeExercise) return;
-    const baseResult = createResult(
-      activeExercise,
-      status,
-      state.settings.bodyweightKg,
-      selectedAlternatives[activeExercise.id]
-    );
-    const result = isTodayDeloaded ? { ...baseResult, nextWeightKg: activeExercise.targetWeightKg } : baseResult;
+    const normalizedStatus: ResultStatus = status === "done" ? "done" : "failed";
     setState((current) => {
+      const history = current.sessions.flatMap((session) => session.results);
+      const previousProgression =
+        current.progression[activeExercise.id] || {
+          consecutiveDoneCount: 0,
+          consecutiveFailCount: 0,
+          currentTargetWeightKg: activeExercise.targetWeightKg,
+          tempoProgressionCount: 0
+        };
+      const progressionResult = applyProgressionResult({
+        exercise: activeExercise,
+        progress: previousProgression,
+        status: normalizedStatus,
+        today: todayIso,
+        history
+      });
+      const projectedHistory = [
+        ...history,
+        { exerciseId: activeExercise.id, status: normalizedStatus, completedAt: `${todayIso}T12:00:00.000Z` }
+      ];
+      const nextProgression = {
+        ...current.progression,
+        [activeExercise.id]: progressionResult.progress
+      };
+      const programDeload = shouldStartProgramDeload(projectedHistory, nextProgression, todayIso);
+      const finalProgression = programDeload
+        ? applyProgramDeload(current.templates, nextProgression, todayIso)
+        : nextProgression;
+      const finalExerciseProgression = finalProgression[activeExercise.id] || progressionResult.progress;
+      const nextWeightKg = finalExerciseProgression.currentTargetWeightKg;
+      const progressionNote = programDeload ? "Automatic program deload active." : progressionResult.note;
+      const result = createResult(
+        activeExercise,
+        normalizedStatus,
+        current.settings.bodyweightKg,
+        undefined,
+        previousProgression.currentTargetWeightKg,
+        nextWeightKg,
+        progressionNote,
+        previousProgression
+      );
       const existing = current.sessions.find(
-        (session) => session.date === isoDate(today) && session.templateId === todaysTemplate.id
+        (session) => session.date === todayIso && session.templateId === todaysTemplate.id
       );
       const session: WorkoutSession =
         existing ||
         {
           id: crypto.randomUUID(),
           templateId: todaysTemplate.id,
-          date: isoDate(today),
-          readiness,
+          date: todayIso,
+          readiness: defaultReadiness,
           results: [],
           completed: false
         };
@@ -199,15 +224,16 @@ export default function Home() {
       const nextTemplates = current.templates.map((template) => ({
         ...template,
         exercises: template.exercises.map((exercise) =>
-          exercise.id === activeExercise.id ? { ...exercise, targetWeightKg: result.nextWeightKg } : exercise
+          finalProgression[exercise.id] ? { ...exercise, targetWeightKg: finalProgression[exercise.id].currentTargetWeightKg } : exercise
         )
       }));
       return {
         ...current,
         templates: nextTemplates,
+        progression: finalProgression,
         sessions: [
           ...current.sessions.filter((item) => item.id !== session.id),
-          { ...session, readiness, results, completed }
+          { ...session, readiness: defaultReadiness, results, completed }
         ]
       };
     });
@@ -218,6 +244,12 @@ export default function Home() {
     if (!todaysTemplate || !todaySession?.results.length) return;
     const last = todaySession.results.at(-1);
     if (!last) return;
+    const restoredProgression = last.previousProgression || {
+      consecutiveDoneCount: 0,
+      consecutiveFailCount: 0,
+      currentTargetWeightKg: last.targetWeightKg,
+      tempoProgressionCount: 0
+    };
     setState((current) => ({
       ...current,
       templates: current.templates.map((template) => ({
@@ -226,6 +258,10 @@ export default function Home() {
           exercise.id === last.exerciseId ? { ...exercise, targetWeightKg: last.targetWeightKg } : exercise
         )
       })),
+      progression: {
+        ...current.progression,
+        [last.exerciseId]: restoredProgression
+      },
       sessions: current.sessions.map((session) =>
         session.id === todaySession.id
           ? { ...session, results: session.results.slice(0, -1), completed: false }
@@ -234,23 +270,6 @@ export default function Home() {
     }));
     const index = todaysTemplate.exercises.findIndex((exercise) => exercise.id === last.exerciseId);
     if (index >= 0) setActiveIndex(index);
-  }
-
-  function toggleTodayDeload() {
-    const date = isoDate(today);
-    setState((current) => ({
-      ...current,
-      deloadDates: current.deloadDates.includes(date)
-        ? current.deloadDates.filter((item) => item !== date)
-        : [...current.deloadDates, date]
-    }));
-  }
-
-  function updateExerciseNote(exerciseId: string, note: string) {
-    setState((current) => ({
-      ...current,
-      exerciseNotes: { ...current.exerciseNotes, [exerciseId]: note }
-    }));
   }
 
   function addMetric() {
@@ -305,12 +324,10 @@ export default function Home() {
     const cursor: WorkoutCursor = {
       date: isoDate(today),
       templateId: todaysTemplate.id,
-      activeIndex,
-      selectedAlternatives,
-      readiness
+      activeIndex
     };
     window.localStorage.setItem(workoutCursorKey, JSON.stringify(cursor));
-  }, [activeIndex, readiness, selectedAlternatives, today, todaysTemplate]);
+  }, [activeIndex, today, todaysTemplate]);
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col px-4 pb-28 pt-4 text-chalk sm:max-w-lg">
@@ -344,52 +361,23 @@ export default function Home() {
                 completed={todaySession?.completed || false}
                 date={today}
               />
-              <ReadinessCard readiness={readiness} setReadiness={setReadiness} />
-              {isPoorReadiness(readiness) && (
-                <div className="rounded-lg border border-ember/30 bg-ember/10 p-3 text-sm text-orange-100">
-                  Readiness is low. Keep the habit alive: reduce load 5-10% or reduce sets 20-30%.
-                </div>
-              )}
-              {isDeloadWeek(today) && (
-                <div className="rounded-lg border border-aqua/30 bg-aqua/10 p-3 text-sm text-cyan-50">
-                  Deload suggestion this week: reduce sets by 40% or load by 10-15%. You can skip it manually.
-                </div>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={toggleTodayDeload}
-                  className={`h-12 rounded-lg text-sm font-bold ${
-                    isTodayDeloaded ? "bg-aqua text-night" : "bg-white/[0.08] text-white"
-                  }`}
-                >
-                  {isTodayDeloaded ? "Deload Applied" : "Apply Deload"}
-                </button>
-                <button
-                  onClick={undoLastAction}
-                  disabled={!lastAction}
-                  className="flex h-12 items-center justify-center gap-2 rounded-lg bg-white/[0.08] text-sm font-bold text-white disabled:opacity-35"
-                >
-                  <Undo2 size={17} />
-                  Undo Last
-                </button>
-              </div>
+              <button
+                onClick={undoLastAction}
+                disabled={!lastAction}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-white/[0.08] text-sm font-bold text-white disabled:opacity-35"
+              >
+                <Undo2 size={17} />
+                Undo Last
+              </button>
               <ProgressPills template={todaysTemplate} completedIds={completedIds} activeIndex={activeIndex} setActiveIndex={setActiveIndex} />
               {activeExercise ? (
                 <ExerciseCard
                   exercise={activeExercise}
+                  progress={activeProgress}
                   sessions={state.sessions}
                   completed={completedIds.has(activeExercise.id)}
-                  showCalories={state.settings.showCalories}
-                  bodyweightKg={state.settings.bodyweightKg}
                   deloadApplied={isTodayDeloaded}
-                  personalNote={state.exerciseNotes[activeExercise.id] || ""}
-                  selectedAlternative={selectedAlternatives[activeExercise.id]}
-                  onAlternative={(value) =>
-                    setSelectedAlternatives((current) => ({ ...current, [activeExercise.id]: value }))
-                  }
                   onResult={recordResult}
-                  onWeightChange={updateExerciseWeight}
-                  onNoteChange={updateExerciseNote}
                 />
               ) : null}
               {todaySession?.completed && <WorkoutSummary template={todaysTemplate} session={todaySession} />}
@@ -422,7 +410,6 @@ export default function Home() {
         <SettingsScreen
           state={state}
           updateSetting={updateSetting}
-          updateExerciseWeight={updateExerciseWeight}
           download={download}
           exportBackup={exportBackup}
           restoreText={restoreText}
@@ -587,71 +574,6 @@ function MiniMetric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ReadinessCard({
-  readiness,
-  setReadiness
-}: {
-  readiness: WorkoutSession["readiness"];
-  setReadiness: (value: WorkoutSession["readiness"]) => void;
-}) {
-  return (
-    <div className="rounded-lg border border-white/10 bg-white/[0.05] p-3">
-      <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
-        <Activity size={18} className="text-aqua" />
-        Readiness
-      </div>
-      <div className="grid grid-cols-3 gap-2">
-        <SelectPill
-          label="Sleep"
-          value={readiness.sleep}
-          options={["good", "average", "poor"]}
-          onChange={(value) => setReadiness({ ...readiness, sleep: value as WorkoutSession["readiness"]["sleep"] })}
-        />
-        <SelectPill
-          label="Energy"
-          value={readiness.energy}
-          options={["high", "normal", "low"]}
-          onChange={(value) => setReadiness({ ...readiness, energy: value as WorkoutSession["readiness"]["energy"] })}
-        />
-        <button
-          onClick={() => setReadiness({ ...readiness, jointPain: !readiness.jointPain })}
-          className={`rounded-lg px-2 py-3 text-left text-sm ${
-            readiness.jointPain ? "bg-ember text-night" : "bg-white/[0.08] text-white/80"
-          }`}
-        >
-          <span className="block text-xs opacity-70">Joint pain</span>
-          <span className="font-bold">{readiness.jointPain ? "Yes" : "No"}</span>
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function SelectPill({
-  label,
-  value,
-  options,
-  onChange
-}: {
-  label: string;
-  value: string;
-  options: string[];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="block rounded-lg bg-white/[0.08] px-2 py-2 text-sm">
-      <span className="block text-xs text-white/50">{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 w-full bg-transparent font-bold outline-none">
-        {options.map((option) => (
-          <option key={option} className="bg-graphite" value={option}>
-            {option}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
 function ProgressPills({
   template,
   completedIds,
@@ -687,34 +609,25 @@ function ProgressPills({
 
 function ExerciseCard({
   exercise,
+  progress,
   sessions,
   completed,
-  showCalories,
-  bodyweightKg,
   deloadApplied,
-  personalNote,
-  selectedAlternative,
-  onAlternative,
-  onResult,
-  onWeightChange,
-  onNoteChange
+  onResult
 }: {
   exercise: Exercise;
+  progress?: ExerciseProgressionState;
   sessions: WorkoutSession[];
   completed: boolean;
-  showCalories: boolean;
-  bodyweightKg: number;
   deloadApplied: boolean;
-  personalNote: string;
-  selectedAlternative?: string;
-  onAlternative: (value: string) => void;
   onResult: (status: ResultStatus) => void;
-  onWeightChange: (id: string, value: number) => void;
-  onNoteChange: (id: string, note: string) => void;
 }) {
   const lastPerformance = getLastPerformance(sessions, exercise.id);
-  const displayWeight = deloadApplied ? deloadWeight(exercise) : exercise.targetWeightKg;
+  const targetWeight = effectiveTargetWeight(exercise, progress);
+  const displayWeight = targetWeight;
   const displaySets = deloadApplied ? deloadSets(exercise) : exercise.targetSets;
+  const statusText = progressionStatusText(exercise, progress);
+  const targetLabel = exercise.type === "cardio" || targetWeight <= 0 ? "Bodyweight" : `${displayWeight} kg`;
 
   return (
     <div className="rounded-lg border border-white/10 bg-graphite p-4">
@@ -741,60 +654,17 @@ function ExerciseCard({
       )}
 
       <div className="grid grid-cols-2 gap-2 text-sm">
-        <TargetBox label="Target weight" value={exercise.type === "cardio" ? "Bodyweight" : `${displayWeight} kg`} />
+        <TargetBox label="Target weight" value={targetLabel} />
         <TargetBox label="Sets" value={`${displaySets}`} />
         <TargetBox label="Reps" value={exercise.targetReps} />
-        <TargetBox label="RIR" value={`${exercise.targetRir}`} />
-        <TargetBox label="Rest" value={exercise.restSeconds ? `${exercise.restSeconds}s` : "None"} icon={<Timer size={16} />} />
-        {showCalories && <TargetBox label="Estimated calories" value={`${estimateCalories(exercise, bodyweightKg)}`} />}
+        <TargetBox label="Status" value={statusText} />
       </div>
-
-      {exercise.type !== "cardio" && (
-        <label className="mt-3 block rounded-lg bg-white/[0.06] p-3 text-sm">
-          <span className="text-white/55">Edit starting/target weight</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            value={exercise.targetWeightKg}
-            onChange={(event) => onWeightChange(exercise.id, Number(event.target.value))}
-            className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-night px-3 text-lg font-bold outline-none focus:border-moss"
-          />
-        </label>
-      )}
-
-      <label className="mt-3 block rounded-lg bg-white/[0.06] p-3 text-sm">
-        <span className="text-white/55">Alternative if equipment is busy</span>
-        <select
-          value={selectedAlternative || ""}
-          onChange={(event) => onAlternative(event.target.value)}
-          className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-night px-3 font-bold outline-none focus:border-aqua"
-        >
-          <option value="">Use planned exercise</option>
-          {exercise.alternatives.map((alt) => (
-            <option key={alt.id} value={alt.name}>
-              {alt.name}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="mt-3 block rounded-lg bg-white/[0.06] p-3 text-sm">
-        <span className="text-white/55">Personal note</span>
-        <input
-          value={personalNote}
-          onChange={(event) => onNoteChange(exercise.id, event.target.value)}
-          placeholder="seat level, grip, shoulder note"
-          className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-night px-3 outline-none focus:border-aqua"
-        />
-      </label>
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <ActionButton label="Done" tone="moss" onClick={() => onResult("done")} />
-        <ActionButton label="Too Easy" tone="aqua" onClick={() => onResult("tooEasy")} />
-        <ActionButton label="Too Hard" tone="ember" onClick={() => onResult("tooHard")} />
-        <ActionButton label="Failed" tone="dark" onClick={() => onResult("failed")} />
+        <ActionButton label="Fail" tone="dark" onClick={() => onResult("failed")} />
       </div>
-      {completed && <p className="mt-3 rounded-lg bg-moss/10 p-3 text-sm text-moss">Logged. Progression target updated.</p>}
+      {completed && <p className="mt-3 rounded-lg bg-moss/10 p-3 text-sm text-moss">Logged. Progression updated automatically.</p>}
     </div>
   );
 }
@@ -1408,7 +1278,6 @@ function InputBox({ label, value, onChange }: { label: string; value: string; on
 function SettingsScreen({
   state,
   updateSetting,
-  updateExerciseWeight,
   download,
   exportBackup,
   restoreText,
@@ -1417,7 +1286,6 @@ function SettingsScreen({
 }: {
   state: AppState;
   updateSetting: <K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) => void;
-  updateExerciseWeight: (id: string, value: number) => void;
   download: (filename: string, text: string, type: string) => void;
   exportBackup: () => void;
   restoreText: string;
@@ -1442,27 +1310,6 @@ function SettingsScreen({
         Show estimated calories
         <ChevronRight size={20} />
       </button>
-      <div className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
-        <h3 className="font-bold">Starting weights</h3>
-        <div className="mt-3 space-y-2">
-          {state.templates.flatMap((template) =>
-            template.exercises
-              .filter((exercise) => exercise.type !== "cardio")
-              .map((exercise) => (
-                <label key={exercise.id} className="flex items-center justify-between gap-3 rounded-md bg-night/60 px-3 py-2 text-sm">
-                  <span>{exercise.name}</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    value={exercise.targetWeightKg}
-                    onChange={(event) => updateExerciseWeight(exercise.id, Number(event.target.value))}
-                    className="h-10 w-20 rounded-md border border-white/10 bg-graphite px-2 text-right font-bold outline-none"
-                  />
-                </label>
-              ))
-          )}
-        </div>
-      </div>
       <div className="grid grid-cols-2 gap-2">
         <button
           onClick={exportBackup}
@@ -1529,19 +1376,14 @@ function getLastPerformance(sessions: WorkoutSession[], exerciseId: string) {
     .sort((a, b) => b.completedAt.localeCompare(a.completedAt))[0];
 }
 
-function labelStatus(status: ResultStatus): string {
-  const labels: Record<ResultStatus, string> = {
+function labelStatus(status: WorkoutSession["results"][number]["status"]): string {
+  const labels: Record<WorkoutSession["results"][number]["status"], string> = {
     done: "Done",
     failed: "Failed",
     tooEasy: "Too Easy",
     tooHard: "Too Hard"
   };
   return labels[status];
-}
-
-function deloadWeight(exercise: Exercise): number {
-  if (exercise.type === "cardio") return exercise.targetWeightKg;
-  return Number((exercise.targetWeightKg * 0.9).toFixed(1));
 }
 
 function deloadSets(exercise: Exercise): number {
@@ -1589,13 +1431,17 @@ function latestSundayIso(date = new Date()): string {
 }
 
 function normalizeState(state: Partial<AppState>): AppState {
+  const templates = mergeTemplates(state.templates || [], workoutTemplates);
+  const progression = mergeProgression(state.progression || {}, templates, state.deloadDates || []);
+  const syncedTemplates = syncTemplatesWithProgression(templates, progression);
   return {
-    templates: mergeTemplates(state.templates || [], workoutTemplates),
+    templates: syncedTemplates,
     sessions: state.sessions || [],
     metrics: dedupeMetrics(state.metrics || defaultMetrics),
     settings: { ...defaultSettings, ...(state.settings || {}) },
     exerciseNotes: state.exerciseNotes || {},
     deloadDates: state.deloadDates || [],
+    progression,
     lastBackupAt: state.lastBackupAt
   };
 }
@@ -1620,6 +1466,72 @@ function mergeTemplates(savedTemplates: WorkoutTemplate[], seedTemplates: Workou
       })
     };
   });
+}
+
+function buildInitialProgression(templates: WorkoutTemplate[]): AppState["progression"] {
+  return Object.fromEntries(
+    templates.flatMap((template) =>
+      template.exercises.map((exercise) => [exercise.id, initialProgressionState(exercise)])
+    )
+  );
+}
+
+function mergeProgression(
+  savedProgression: AppState["progression"],
+  templates: WorkoutTemplate[],
+  deloadDates: string[]
+): AppState["progression"] {
+  const latestSavedDeload = [...deloadDates].sort().at(-1);
+  return Object.fromEntries(
+    templates.flatMap((template) =>
+      template.exercises.map((exercise) => {
+        const saved = savedProgression[exercise.id];
+        const base = initialProgressionState(exercise);
+        return [
+          exercise.id,
+          {
+            ...base,
+            ...saved,
+            consecutiveDoneCount: saved?.consecutiveDoneCount ?? 0,
+            consecutiveFailCount: saved?.consecutiveFailCount ?? 0,
+            currentTargetWeightKg: saved?.currentTargetWeightKg ?? exercise.targetWeightKg,
+            lastDeloadDate: saved?.lastDeloadDate ?? latestSavedDeload,
+            tempoProgressionCount: saved?.tempoProgressionCount ?? 0
+          }
+        ];
+      })
+    )
+  );
+}
+
+function syncTemplatesWithProgression(
+  templates: WorkoutTemplate[],
+  progression: AppState["progression"]
+): WorkoutTemplate[] {
+  return templates.map((template) => ({
+    ...template,
+    exercises: template.exercises.map((exercise) => ({
+      ...exercise,
+      targetWeightKg: progression[exercise.id]?.currentTargetWeightKg ?? exercise.targetWeightKg
+    }))
+  }));
+}
+
+function applyProgramDeload(
+  templates: WorkoutTemplate[],
+  progression: AppState["progression"],
+  today: string
+): AppState["progression"] {
+  const next = { ...progression };
+  templates.forEach((template) => {
+    template.exercises.forEach((exercise) => {
+      if (!isWeightProgressionEligible(exercise)) return;
+      const current = next[exercise.id] || initialProgressionState(exercise);
+      if (isAutomaticDeloadActive(current, today)) return;
+      next[exercise.id] = startAutomaticDeload(current, today);
+    });
+  });
+  return next;
 }
 
 function resizePhoto(file: File): Promise<string> {
