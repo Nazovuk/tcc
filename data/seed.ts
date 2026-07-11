@@ -596,25 +596,6 @@ export const workoutTemplates: WorkoutTemplate[] = [
         progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 15 }
       },
       {
-        id: "wall-slide",
-        name: "Wall Slide",
-        muscleGroup: "recovery",
-        type: "core",
-        targetWeightKg: 0,
-        targetSets: 2,
-        targetReps: "8-12",
-        targetRir: 4,
-        restSeconds: 30,
-        durationMinutes: 4,
-        met: 2.5,
-        note: "Ribs down, forearms slide up only as far as shoulders allow.",
-        alternatives: [
-          { id: "floor-angels", name: "Floor Angels", note: "Use floor if wall position is tight." },
-          { id: "band-dislocate", name: "Band Shoulder Pass-Through", note: "Use very light tension." }
-        ],
-        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 12 }
-      },
-      {
         id: "thoracic-extension",
         name: "Thoracic Extension",
         muscleGroup: "recovery",
@@ -668,6 +649,25 @@ export const workoutTemplates: WorkoutTemplate[] = [
         alternatives: [
           { id: "standing-calf-mobility", name: "Standing Calf Mobility Rock", note: "Use a wall or post for balance." },
           { id: "ankle-circles", name: "Ankle Circles", note: "Easy option if ankles feel stiff." }
+        ],
+        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 12 }
+      },
+      {
+        id: "wall-slide",
+        name: "Wall Slide",
+        muscleGroup: "recovery",
+        type: "core",
+        targetWeightKg: 0,
+        targetSets: 2,
+        targetReps: "8-12",
+        targetRir: 4,
+        restSeconds: 30,
+        durationMinutes: 4,
+        met: 2.5,
+        note: "Ribs down, forearms slide up only as far as shoulders allow.",
+        alternatives: [
+          { id: "floor-angels", name: "Floor Angels", note: "Use floor if wall position is tight." },
+          { id: "band-dislocate", name: "Band Shoulder Pass-Through", note: "Use very light tension." }
         ],
         progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 12 }
       },
@@ -754,12 +754,12 @@ export const workoutTemplates: WorkoutTemplate[] = [
         type: "compound",
         targetWeightKg: 20,
         targetSets: 2,
-        targetReps: "15 each leg",
+        targetReps: "15 reps each leg",
         targetRir: 3,
         restSeconds: 60,
         durationMinutes: 7,
         met: 4.5,
-        note: "Use bodyweight or two 10 kg dumbbells. Pump and stability only; leave fresh.",
+        note: "Use bodyweight or two 10 kg dumbbells. Quads and glutes pump; leave fresh.",
         alternatives: [
           { id: "bodyweight-split-squat", name: "Bodyweight Split Squat", note: "Use if balance or joints need an easier setup." },
           { id: "rear-foot-low-split-squat", name: "Low Rear-Foot Split Squat", note: "Use a lower support to reduce hip stress." }
@@ -768,7 +768,7 @@ export const workoutTemplates: WorkoutTemplate[] = [
       },
       {
         id: "db-rdl-pump",
-        name: "Romanian Dumbbell Deadlift",
+        name: "Dumbbell Romanian Deadlift",
         muscleGroup: "hamstrings",
         type: "compound",
         targetWeightKg: 20,
@@ -778,7 +778,7 @@ export const workoutTemplates: WorkoutTemplate[] = [
         restSeconds: 60,
         durationMinutes: 7,
         met: 4.5,
-        note: "Use two 10 kg dumbbells. Smooth hinge, hamstring stretch, no grind reps.",
+        note: "Use two 10 kg dumbbells. Hamstrings and glutes hinge; no grind reps.",
         alternatives: [
           { id: "single-db-rdl", name: "Single Dumbbell Romanian Deadlift", note: "Use one dumbbell if fatigue is high." },
           { id: "hip-hinge-drill", name: "Hip Hinge Drill", note: "Bodyweight patterning if hamstrings are sore." }
@@ -787,7 +787,7 @@ export const workoutTemplates: WorkoutTemplate[] = [
       },
       {
         id: "reverse-lunge-pump",
-        name: "Walking Lunges / Reverse Lunges",
+        name: "Walking Lunge or Reverse Lunge",
         muscleGroup: "quads",
         type: "compound",
         targetWeightKg: 0,
@@ -797,7 +797,7 @@ export const workoutTemplates: WorkoutTemplate[] = [
         restSeconds: 60,
         durationMinutes: 6,
         met: 4.5,
-        note: "Choose walking or reverse lunges. Bodyweight first; use dumbbells only if it remains easy.",
+        note: "Choose walking or reverse lunges. Quads and glutes; use bodyweight or dumbbells.",
         alternatives: [
           { id: "reverse-lunge", name: "Reverse Lunge", note: "Often friendlier on knees." },
           { id: "walking-lunge", name: "Walking Lunge", note: "Use controlled steps and posture." }
@@ -806,12 +806,12 @@ export const workoutTemplates: WorkoutTemplate[] = [
       },
       {
         id: "single-leg-calf-pump",
-        name: "Standing Single Leg Calf Raise",
+        name: "Standing Single-Leg Calf Raise",
         muscleGroup: "calves",
         type: "isolation",
         targetWeightKg: 10,
         targetSets: 4,
-        targetReps: "15-20 each",
+        targetReps: "15-20 reps each side",
         targetRir: 1,
         restSeconds: 45,
         durationMinutes: 8,
