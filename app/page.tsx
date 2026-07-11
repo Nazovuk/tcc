@@ -823,7 +823,7 @@ function ExerciseIllustration({ exercise }: { exercise: Exercise }) {
   if (name.includes("row") || name.includes("pulldown") || name.includes("hang") || name.includes("scapular")) {
     return <PullIcon />;
   }
-  if (name.includes("leg") || name.includes("deadlift") || name.includes("rdl") || name.includes("calf") || name.includes("squat") || name.includes("lunge") || name.includes("step-up")) {
+  if (name.includes("leg") || name.includes("deadlift") || name.includes("rdl") || name.includes("calf") || name.includes("squat") || name.includes("lunge") || name.includes("step-up") || name.includes("glute")) {
     return <LegIcon />;
   }
   if (name.includes("crunch") || exercise.type === "core") {
@@ -1107,7 +1107,7 @@ function DashboardScreen({
           ))}
         </div>
         <p className="mt-3 text-xs text-white/45">
-          Upper body is built around 2x+ weekly frequency. Lower body has one mandatory strength day plus optional Saturday support.
+          Upper body volume stays stable. Lower body now has one heavy strength day plus a low-fatigue Saturday pump for development and recovery.
         </p>
       </div>
       <div className="rounded-lg border border-aqua/25 bg-aqua/10 p-4">

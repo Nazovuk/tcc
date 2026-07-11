@@ -97,6 +97,7 @@ export function muscleSetTotals(template: WorkoutTemplate): Record<MuscleGroup, 
     triceps: 0,
     quads: 0,
     hamstrings: 0,
+    glutes: 0,
     calves: 0,
     core: 0,
     cardio: 0,
@@ -129,7 +130,8 @@ export const weeklyVolumeTargets: Partial<Record<MuscleGroup, { min: number; max
   triceps: { min: 8, max: 12, label: "Triceps" },
   quads: { min: 8, max: 12, label: "Quads" },
   hamstrings: { min: 8, max: 12, label: "Posterior" },
-  calves: { min: 6, max: 8, label: "Calves" },
+  glutes: { min: 3, max: 8, label: "Glutes" },
+  calves: { min: 10, max: 12, label: "Calves" },
   core: { min: 4, max: 8, label: "Core" }
 };
 

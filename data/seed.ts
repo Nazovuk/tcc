@@ -573,8 +573,8 @@ export const workoutTemplates: WorkoutTemplate[] = [
   {
     id: "saturday-optional",
     day: "saturday",
-    title: "Home Posture + Conditioning",
-    focus: "Garage/garden posture protocol, core, light strength, walking",
+    title: "Mobility + Posture + Lower Body Pump",
+    focus: "Low-fatigue mobility, posture, lower-body blood flow, calves, optional walking",
     exercises: [
       {
         id: "chin-tuck",
@@ -632,6 +632,44 @@ export const workoutTemplates: WorkoutTemplate[] = [
           { id: "prayer-stretch", name: "Prayer Stretch", note: "Use couch or bench." }
         ],
         progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 10 }
+      },
+      {
+        id: "hip-90-90",
+        name: "90/90 Hip Switch",
+        muscleGroup: "recovery",
+        type: "core",
+        targetWeightKg: 0,
+        targetSets: 2,
+        targetReps: "6-8 each side",
+        targetRir: 4,
+        restSeconds: 30,
+        durationMinutes: 4,
+        met: 2.5,
+        note: "Move slowly through the hips. Keep this as mobility, not a stretch contest.",
+        alternatives: [
+          { id: "seated-hip-switch", name: "Seated Hip Switch", note: "Use hands behind you for support." },
+          { id: "half-kneeling-hip-flexor", name: "Half-Kneeling Hip Flexor Mobilization", note: "Gentle glute squeeze, ribs down." }
+        ],
+        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 8 }
+      },
+      {
+        id: "ankle-knee-to-wall",
+        name: "Knee-to-Wall Ankle Rock",
+        muscleGroup: "recovery",
+        type: "core",
+        targetWeightKg: 0,
+        targetSets: 2,
+        targetReps: "8-12 each side",
+        targetRir: 4,
+        restSeconds: 30,
+        durationMinutes: 4,
+        met: 2.3,
+        note: "Heel down, knee tracks over toes. Stop before pinching.",
+        alternatives: [
+          { id: "standing-calf-mobility", name: "Standing Calf Mobility Rock", note: "Use a wall or post for balance." },
+          { id: "ankle-circles", name: "Ankle Circles", note: "Easy option if ankles feel stiff." }
+        ],
+        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 12 }
       },
       {
         id: "doorway-stretch",
@@ -710,97 +748,116 @@ export const workoutTemplates: WorkoutTemplate[] = [
         progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 10 }
       },
       {
-        id: "single-db-row-home",
-        name: "Single Dumbbell Row",
-        muscleGroup: "back",
+        id: "bulgarian-split-squat-pump",
+        name: "Bulgarian Split Squat",
+        muscleGroup: "quads",
         type: "compound",
-        targetWeightKg: 10,
+        targetWeightKg: 20,
         targetSets: 2,
-        targetReps: "10-15 each",
+        targetReps: "15 each leg",
         targetRir: 3,
         restSeconds: 60,
-        durationMinutes: 6,
-        met: 4.2,
-        note: "Use the 10 kg dumbbell. Brace on couch/bench, pull elbow toward hip.",
+        durationMinutes: 7,
+        met: 4.5,
+        note: "Use bodyweight or two 10 kg dumbbells. Pump and stability only; leave fresh.",
         alternatives: [
-          { id: "supported-db-row", name: "Supported DB Row", note: "Use couch or stable chair support." },
-          { id: "towel-row-isometric", name: "Towel Row Isometric", note: "Use if space is tight." }
+          { id: "bodyweight-split-squat", name: "Bodyweight Split Squat", note: "Use if balance or joints need an easier setup." },
+          { id: "rear-foot-low-split-squat", name: "Low Rear-Foot Split Squat", note: "Use a lower support to reduce hip stress." }
         ],
         progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 15 }
       },
       {
-        id: "incline-push-up-home",
-        name: "Incline Push-Up",
-        muscleGroup: "chest",
+        id: "db-rdl-pump",
+        name: "Romanian Dumbbell Deadlift",
+        muscleGroup: "hamstrings",
+        type: "compound",
+        targetWeightKg: 20,
+        targetSets: 3,
+        targetReps: "12-15",
+        targetRir: 3,
+        restSeconds: 60,
+        durationMinutes: 7,
+        met: 4.5,
+        note: "Use two 10 kg dumbbells. Smooth hinge, hamstring stretch, no grind reps.",
+        alternatives: [
+          { id: "single-db-rdl", name: "Single Dumbbell Romanian Deadlift", note: "Use one dumbbell if fatigue is high." },
+          { id: "hip-hinge-drill", name: "Hip Hinge Drill", note: "Bodyweight patterning if hamstrings are sore." }
+        ],
+        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 15 }
+      },
+      {
+        id: "reverse-lunge-pump",
+        name: "Walking Lunges / Reverse Lunges",
+        muscleGroup: "quads",
+        type: "compound",
+        targetWeightKg: 0,
+        targetSets: 2,
+        targetReps: "20 total steps",
+        targetRir: 3,
+        restSeconds: 60,
+        durationMinutes: 6,
+        met: 4.5,
+        note: "Choose walking or reverse lunges. Bodyweight first; use dumbbells only if it remains easy.",
+        alternatives: [
+          { id: "reverse-lunge", name: "Reverse Lunge", note: "Often friendlier on knees." },
+          { id: "walking-lunge", name: "Walking Lunge", note: "Use controlled steps and posture." }
+        ],
+        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 20 }
+      },
+      {
+        id: "single-leg-calf-pump",
+        name: "Standing Single Leg Calf Raise",
+        muscleGroup: "calves",
+        type: "isolation",
+        targetWeightKg: 10,
+        targetSets: 4,
+        targetReps: "15-20 each",
+        targetRir: 1,
+        restSeconds: 45,
+        durationMinutes: 8,
+        met: 3.8,
+        note: "Hold a 10 kg dumbbell when possible. Last set close to failure; full stretch and top squeeze.",
+        alternatives: [
+          { id: "bodyweight-single-leg-calf", name: "Bodyweight Single Leg Calf Raise", note: "Use if calves or Achilles feel tender." },
+          { id: "two-leg-calf-raise", name: "Two-Leg Calf Raise", note: "Use slow tempo if single-leg balance is poor." }
+        ],
+        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 20 }
+      },
+      {
+        id: "glute-bridge-pump",
+        name: "Glute Bridge",
+        muscleGroup: "glutes",
         type: "compound",
         targetWeightKg: 0,
         targetSets: 3,
-        targetReps: "8-15",
+        targetReps: "20",
         targetRir: 3,
-        restSeconds: 60,
+        restSeconds: 45,
         durationMinutes: 6,
-        met: 4,
-        note: "Use bench/couch/solid surface. Easy volume, leave fresh.",
+        met: 3.8,
+        note: "Hold the top contraction for 2-3 seconds. Use bodyweight; add a dumbbell only if it stays easy.",
         alternatives: [
-          { id: "wall-push-up", name: "Wall Push-Up", note: "Use if shoulders are tired." },
-          { id: "floor-push-up", name: "Floor Push-Up", note: "Use only if clean reps stay easy." }
+          { id: "single-leg-glute-bridge", name: "Single Leg Glute Bridge", note: "Use only if regular bridges are too easy and hips stay level." },
+          { id: "hip-thrust-couch", name: "Couch Hip Thrust", note: "Use a stable couch or bench." }
         ],
-        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 15 }
+        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 20 }
       },
       {
-        id: "goblet-squat-home",
-        name: "Goblet Squat",
-        muscleGroup: "quads",
-        type: "compound",
-        targetWeightKg: 10,
-        targetSets: 3,
-        targetReps: "10-15",
-        targetRir: 3,
-        restSeconds: 60,
-        durationMinutes: 7,
-        met: 4.5,
-        note: "Use the 10 kg dumbbell. Controlled depth, stop before knee pain.",
-        alternatives: [
-          { id: "bodyweight-split-squat", name: "Bodyweight Split Squat", note: "Use if goblet setup is awkward." },
-          { id: "step-up", name: "Step-Up", note: "Use a stable step/bench." }
-        ],
-        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 12 }
-      },
-      {
-        id: "db-rdl-home",
-        name: "Dumbbell Romanian Deadlift",
-        muscleGroup: "hamstrings",
-        type: "compound",
-        targetWeightKg: 10,
-        targetSets: 3,
-        targetReps: "10-15",
-        targetRir: 3,
-        restSeconds: 60,
-        durationMinutes: 7,
-        met: 4.5,
-        note: "Use one or two 10 kg dumbbells if available. Hinge, keep ribs down.",
-        alternatives: [
-          { id: "single-leg-rdl", name: "Single Leg RDL", note: "Use bodyweight or one dumbbell." },
-          { id: "hip-hinge-drill", name: "Hip Hinge Drill", note: "Use if hamstrings are sore." }
-        ],
-        progressionRule: { kind: "reps-first", incrementKg: 0, topRepTarget: 15 }
-      },
-      {
-        id: "db-farmer-carry-walk",
-        name: "Dumbbell Farmer Carry / Brisk Walk",
+        id: "walk-sat-optional",
+        name: "Optional Light Walk",
         muscleGroup: "cardio",
         type: "cardio",
-        targetWeightKg: 10,
-        targetSets: 3,
-        targetReps: "30-45 sec carry + walk",
+        targetWeightKg: 0,
+        targetSets: 1,
+        targetReps: "15-20 min",
         targetRir: 4,
-        restSeconds: 45,
-        durationMinutes: 25,
-        met: 5,
-        note: "Carry the 10 kg dumbbell in the garden, switch hands evenly, then finish with brisk walking.",
+        restSeconds: 0,
+        durationMinutes: 20,
+        met: 3.5,
+        note: "Optional only. Easy walk for recovery and blood flow, not conditioning pressure.",
         alternatives: [
-          { id: "outdoor-walk", name: "Outdoor Walk", note: "Simple Zone 2 option." },
-          { id: "suitcase-carry", name: "Suitcase Carry", note: "One side at a time, ribs level." }
+          { id: "garden-walk", name: "Garden Walk", note: "Keep it relaxed." },
+          { id: "skip-conditioning", name: "Skip Conditioning", note: "Use this if recovery needs priority." }
         ],
         progressionRule: { kind: "cardio", incrementKg: 0 }
       }

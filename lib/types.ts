@@ -8,6 +8,7 @@ export type MuscleGroup =
   | "triceps"
   | "quads"
   | "hamstrings"
+  | "glutes"
   | "calves"
   | "core"
   | "cardio"
