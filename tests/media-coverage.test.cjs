@@ -51,6 +51,26 @@ for (const exercise of exercises) {
 }
 
 {
+  const representativePatterns = {
+    "shoulder-press": "overhead-press",
+    "low-incline-cable-fly": "cable-fly",
+    "leg-press": "leg-press",
+    "leg-curl": "leg-curl",
+    "seated-calf": "seated-calf",
+    "chin-tuck": "chin-tuck",
+    "thoracic-extension": "thoracic",
+    "hip-90-90": "hip-rotation",
+    "ankle-knee-to-wall": "ankle-mobility",
+    "wall-slide": "wall-slide",
+    "doorway-stretch": "doorway-stretch"
+  };
+  for (const [exerciseId, pattern] of Object.entries(representativePatterns)) {
+    const exercise = exercises.find((item) => item.id === exerciseId);
+    assert.strictEqual(getExerciseMedia(exercise).pattern, pattern, `${exerciseId}: identifiable movement pattern`);
+  }
+}
+
+{
   const fallback = getExerciseMedia({
     id: "unconfigured-exercise",
     name: "Unconfigured Exercise",

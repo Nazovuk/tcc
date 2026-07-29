@@ -2,18 +2,29 @@ import { Exercise } from "@/lib/types";
 
 export type ExerciseMediaPattern =
   | "press"
+  | "overhead-press"
+  | "cable-fly"
   | "pull"
   | "row"
   | "raise"
   | "curl"
   | "triceps"
   | "squat"
+  | "leg-press"
+  | "leg-curl"
   | "hinge"
   | "lunge"
   | "calf"
+  | "seated-calf"
   | "bridge"
   | "core"
   | "mobility"
+  | "chin-tuck"
+  | "thoracic"
+  | "hip-rotation"
+  | "ankle-mobility"
+  | "wall-slide"
+  | "doorway-stretch"
   | "hang"
   | "walk";
 
@@ -45,8 +56,8 @@ const mediaSeeds: Record<string, MediaSeed> = {
   "bench-press": media("press", "Bench press setup and press path", ["chest"], ["triceps", "shoulders"], ["barbell", "bench"], ["Shoulder blades set", "Touch lower chest", "Press in a slight arc"]),
   "lat-pulldown": media("pull", "Lat pulldown from overhead to upper chest", ["back"], ["biceps"], ["cable pulldown"], ["Ribs down", "Elbows drive to pockets", "No torso swing"]),
   "seated-row": media("row", "Seated cable row with neutral torso", ["back"], ["biceps"], ["cable row"], ["Chest tall", "Pull elbows back", "Pause without leaning"]),
-  "shoulder-press": media("press", "Machine shoulder press path", ["shoulders"], ["triceps"], ["shoulder press machine"], ["Stack wrists over elbows", "Stop before irritation", "Control the lower"]),
-  "low-incline-cable-fly": media("press", "Low incline cable fly arc", ["chest"], ["shoulders"], ["cables", "incline bench"], ["Soft elbows", "Meet hands above chest", "Stop before shoulders roll"]),
+  "shoulder-press": media("overhead-press", "Machine shoulder press path", ["shoulders"], ["triceps"], ["shoulder press machine"], ["Stack wrists over elbows", "Stop before irritation", "Control the lower"]),
+  "low-incline-cable-fly": media("cable-fly", "Low incline cable fly arc", ["chest"], ["shoulders"], ["cables", "incline bench"], ["Soft elbows", "Meet hands above chest", "Stop before shoulders roll"]),
   "incline-walk-mon": media("walk", "Incline treadmill walking posture", ["cardio"], ["calves", "glutes"], ["treadmill"], ["Tall posture", "Easy breathing", "Smooth stride"]),
   "lateral-raise": media("raise", "Cable lateral raise to shoulder height", ["shoulders"], [], ["cable"], ["Lead with elbows", "Pause at shoulder height", "No shrugging"]),
   "db-curl": media("curl", "Standing dumbbell curl", ["biceps"], ["forearms"], ["dumbbells"], ["Elbows stay near ribs", "No swinging", "Lower slowly"]),
@@ -55,13 +66,13 @@ const mediaSeeds: Record<string, MediaSeed> = {
   "overhead-triceps-extension": media("triceps", "Overhead cable triceps extension", ["triceps"], ["core"], ["cable stack"], ["Elbows forward", "Stretch long head", "Brace ribs down"]),
   "face-pull": media("pull", "Face pull to eye level", ["shoulders"], ["upper back"], ["cable stack"], ["Pull toward eyes", "Elbows high", "Rotate thumbs back"]),
   "incline-walk-tue": media("walk", "Incline treadmill walking posture", ["cardio"], ["calves", "glutes"], ["treadmill"], ["Tall posture", "Easy breathing", "Smooth stride"]),
-  "leg-press": media("squat", "Leg press with controlled knee bend", ["quads"], ["glutes"], ["leg press"], ["Mid-foot pressure", "Knees track toes", "No hip lift"]),
+  "leg-press": media("leg-press", "Leg press with controlled knee bend", ["quads"], ["glutes"], ["leg press"], ["Mid-foot pressure", "Knees track toes", "No hip lift"]),
   rdl: media("hinge", "Romanian deadlift hip hinge", ["hamstrings"], ["glutes", "back"], ["barbell"], ["Hips back", "Soft knees", "Lats tight"]),
-  "leg-curl": media("hinge", "Seated leg curl", ["hamstrings"], [], ["leg curl machine"], ["Line knee with pivot", "Curl smoothly", "Control the return"]),
+  "leg-curl": media("leg-curl", "Seated leg curl", ["hamstrings"], [], ["leg curl machine"], ["Line knee with pivot", "Curl smoothly", "Control the return"]),
   "bulgarian-split-squat": media("lunge", "Rear-foot elevated split squat", ["quads"], ["glutes"], ["dumbbells", "bench"], ["Front foot planted", "Torso controlled", "Knee tracks toes"]),
   "back-extension": media("hinge", "Back extension hip hinge", ["hamstrings"], ["glutes", "lower back"], ["back extension bench"], ["Move through hips", "Neutral neck", "Squeeze glutes at top"]),
   "standing-calf": media("calf", "Standing calf raise", ["calves"], [], ["calf raise machine"], ["Full stretch", "Rise tall", "Pause at top"]),
-  "seated-calf": media("calf", "Seated calf raise", ["calves"], [], ["seated calf machine"], ["Load over knees", "Full stretch", "Slow lower"]),
+  "seated-calf": media("seated-calf", "Seated calf raise", ["calves"], [], ["seated calf machine"], ["Load over knees", "Full stretch", "Slow lower"]),
   "incline-walk-thu": media("walk", "Incline treadmill walking posture", ["cardio"], ["calves", "glutes"], ["treadmill"], ["Tall posture", "Easy breathing", "Smooth stride"]),
   "incline-db-press": media("press", "Incline dumbbell press", ["chest"], ["shoulders", "triceps"], ["dumbbells", "incline bench"], ["Elbows under wrists", "Press slightly inward", "Control depth"]),
   "chest-supported-row": media("row", "Chest supported row", ["back"], ["biceps"], ["row machine"], ["Chest stays planted", "Pull elbows back", "No neck strain"]),
@@ -69,12 +80,12 @@ const mediaSeeds: Record<string, MediaSeed> = {
   "superset-arms": media("curl", "Curl and pushdown arm superset", ["biceps", "triceps"], ["forearms"], ["cable", "dumbbells"], ["Strict curl", "Elbows still", "Smooth pushdown"]),
   "cable-crunch-fri": media("core", "Cable crunch", ["core"], [], ["cable stack"], ["Curl ribs toward pelvis", "Hips stay quiet", "Exhale into crunch"]),
   "incline-walk-fri": media("walk", "Incline treadmill walking posture", ["cardio"], ["calves", "glutes"], ["treadmill"], ["Tall posture", "Easy breathing", "Smooth stride"]),
-  "chin-tuck": media("mobility", "Standing chin tuck", ["neck posture"], ["upper back"], ["bodyweight"], ["Long neck", "Slide chin back", "Do not tilt head"]),
-  "thoracic-extension": media("mobility", "Thoracic extension mobility", ["thoracic spine"], ["lats"], ["bench or chair"], ["Extend upper back", "Breathe slowly", "Keep ribs controlled"]),
-  "hip-90-90": media("mobility", "90/90 hip switch", ["hips"], ["glutes"], ["bodyweight"], ["Sit tall", "Rotate under control", "Use hands if needed"]),
-  "ankle-knee-to-wall": media("mobility", "Knee to wall ankle rock", ["ankles"], ["calves"], ["wall"], ["Heel stays down", "Knee tracks toes", "Gentle range"]),
-  "wall-slide": media("mobility", "Wall slide shoulder mobility", ["shoulders"], ["upper back"], ["wall"], ["Ribs down", "Slide smoothly", "Keep wrists close"]),
-  "doorway-stretch": media("mobility", "Doorway chest stretch", ["chest"], ["shoulders"], ["doorway"], ["Forearm on frame", "Step through gently", "No shoulder pinch"]),
+  "chin-tuck": media("chin-tuck", "Standing chin tuck", ["neck posture"], ["upper back"], ["bodyweight"], ["Long neck", "Slide chin back", "Do not tilt head"]),
+  "thoracic-extension": media("thoracic", "Thoracic extension mobility", ["thoracic spine"], ["lats"], ["bench or chair"], ["Extend upper back", "Breathe slowly", "Keep ribs controlled"]),
+  "hip-90-90": media("hip-rotation", "90/90 hip switch", ["hips"], ["glutes"], ["bodyweight"], ["Sit tall", "Rotate under control", "Use hands if needed"]),
+  "ankle-knee-to-wall": media("ankle-mobility", "Knee to wall ankle rock", ["ankles"], ["calves"], ["wall"], ["Heel stays down", "Knee tracks toes", "Gentle range"]),
+  "wall-slide": media("wall-slide", "Wall slide shoulder mobility", ["shoulders"], ["upper back"], ["wall"], ["Ribs down", "Slide smoothly", "Keep wrists close"]),
+  "doorway-stretch": media("doorway-stretch", "Doorway chest stretch", ["chest"], ["shoulders"], ["doorway"], ["Forearm on frame", "Step through gently", "No shoulder pinch"]),
   "dead-bug-home": media("core", "Dead bug core control", ["core"], ["hip flexors"], ["bodyweight"], ["Low back quiet", "Opposite arm and leg", "Slow exhale"]),
   "dead-hang": media("hang", "Dead hang from pull-up bar", ["grip", "lats"], ["shoulders"], ["pull-up bar"], ["Active shoulders if needed", "Breathe calmly", "Feet assist if needed"]),
   "scapular-pull-up": media("hang", "Scapular pull-up", ["upper back"], ["lats"], ["pull-up bar"], ["Arms straight", "Pull shoulder blades down", "Small controlled range"]),
@@ -196,20 +207,32 @@ function movementArt(pattern: ExerciseMediaPattern, width: number, height: numbe
   const body = `stroke="url(#body)" stroke-width="${large ? 28 : 10}" stroke-linecap="round" stroke-linejoin="round" fill="none"`;
   const equip = `stroke="#f97316" stroke-width="${large ? 18 : 7}" stroke-linecap="round" stroke-linejoin="round" fill="none"`;
   const head = `<circle cx="${cx}" cy="${cy - 120 * s}" r="${24 * s}" fill="#e5e7eb"/>`;
+  const start = stage === "start";
   const common = {
     press: `${bench(cx, cy, s, equip)}${head}<path ${body} d="M${cx - 70*s} ${cy - 60*s}L${cx} ${cy - 20*s}L${cx + 70*s} ${cy - 60*s}M${cx} ${cy - 20*s}L${cx} ${cy + 85*s}M${cx - 72*s} ${cy - 150*s}H${cx + 72*s}M${cx - 72*s} ${cy - 150*s}L${cx - 70*s} ${cy - 60*s}M${cx + 72*s} ${cy - 150*s}L${cx + 70*s} ${cy - 60*s}"/>`,
+    "overhead-press": `${head}<path ${equip} d="M${cx - 125*s} ${cy + 170*s}V${cy - 210*s}M${cx + 125*s} ${cy + 170*s}V${cy - 210*s}M${cx - 95*s} ${cy + 95*s}H${cx + 95*s}"/><path ${body} d="M${cx} ${cy - 80*s}V${cy + 75*s}M${cx} ${cy + 75*s}L${cx - 55*s} ${cy + 165*s}M${cx} ${cy + 75*s}L${cx + 55*s} ${cy + 165*s}M${cx - 70*s} ${cy - 55*s}L${cx - 70*s} ${start ? cy - 5*s : cy - 145*s}M${cx + 70*s} ${cy - 55*s}L${cx + 70*s} ${start ? cy - 5*s : cy - 145*s}"/><path ${equip} d="M${cx - 105*s} ${start ? cy - 5*s : cy - 145*s}L${cx + 105*s} ${start ? cy - 5*s : cy - 145*s}"/>`,
+    "cable-fly": `${head}<path ${equip} d="M${cx - 180*s} ${cy - 205*s}V${cy + 180*s}M${cx + 180*s} ${cy - 205*s}V${cy + 180*s}M${cx - 180*s} ${cy - 120*s}L${start ? cx - 105*s : cx - 20*s} ${cy - 40*s}M${cx + 180*s} ${cy - 120*s}L${start ? cx + 105*s : cx + 20*s} ${cy - 40*s}"/><path ${body} d="M${cx} ${cy - 80*s}V${cy + 70*s}M${cx} ${cy + 70*s}L${cx - 55*s} ${cy + 175*s}M${cx} ${cy + 70*s}L${cx + 55*s} ${cy + 175*s}M${cx} ${cy - 40*s}L${start ? cx - 105*s : cx - 20*s} ${cy - 40*s}M${cx} ${cy - 40*s}L${start ? cx + 105*s : cx + 20*s} ${cy - 40*s}"/>`,
     pull: `${head}<path ${equip} d="M${cx - 120*s} ${cy - 205*s}H${cx + 120*s}"/><path ${body} d="M${cx - 95*s} ${cy - 190*s}L${cx - 55*s} ${cy - 65*s}L${cx} ${cy - 20*s}L${cx + 55*s} ${cy - 65*s}L${cx + 95*s} ${cy - 190*s}M${cx} ${cy - 20*s}L${cx} ${cy + 95*s}"/>`,
     row: `${bench(cx, cy + 80*s, s, equip)}${head}<path ${body} d="M${cx - 115*s} ${cy - 30*s}L${cx - 20*s} ${cy - 30*s}L${cx + 70*s} ${cy - 70*s}M${cx - 20*s} ${cy - 30*s}L${cx + 75*s} ${cy + 15*s}M${cx + 70*s} ${cy - 70*s}L${cx + 130*s} ${cy - 35*s}"/>`,
     raise: `${head}<path ${body} d="M${cx} ${cy - 80*s}L${cx} ${cy + 60*s}M${cx} ${cy - 40*s}L${cx - 135*s} ${cy - 120*s}M${cx} ${cy - 40*s}L${cx + 135*s} ${cy - 120*s}M${cx} ${cy + 60*s}L${cx - 60*s} ${cy + 170*s}M${cx} ${cy + 60*s}L${cx + 60*s} ${cy + 170*s}"/>`,
     curl: `${head}<path ${body} d="M${cx} ${cy - 70*s}L${cx} ${cy + 70*s}M${cx - 70*s} ${cy - 40*s}L${cx - 90*s} ${cy + 35*s}L${cx - 55*s} ${cy - 5*s}M${cx + 70*s} ${cy - 40*s}L${cx + 90*s} ${cy + 35*s}L${cx + 55*s} ${cy - 5*s}M${cx} ${cy + 70*s}L${cx - 55*s} ${cy + 170*s}M${cx} ${cy + 70*s}L${cx + 55*s} ${cy + 170*s}"/><path ${equip} d="M${cx - 80*s} ${cy - 5*s}h${45*s}M${cx + 35*s} ${cy - 5*s}h${45*s}"/>`,
     triceps: `${head}<path ${equip} d="M${cx} ${cy - 220*s}v${105*s}"/><path ${body} d="M${cx} ${cy - 85*s}L${cx} ${cy + 75*s}M${cx - 70*s} ${cy - 60*s}L${cx - 45*s} ${cy + 20*s}M${cx + 70*s} ${cy - 60*s}L${cx + 45*s} ${cy + 20*s}M${cx - 45*s} ${cy + 20*s}L${cx - 80*s} ${cy + 90*s}M${cx + 45*s} ${cy + 20*s}L${cx + 80*s} ${cy + 90*s}"/>`,
     squat: `${head}<path ${equip} d="M${cx - 110*s} ${cy - 135*s}H${cx + 110*s}"/><path ${body} d="M${cx - 80*s} ${cy - 120*s}L${cx} ${cy - 70*s}L${cx + 80*s} ${cy - 120*s}M${cx} ${cy - 70*s}L${cx - 20*s} ${cy + 40*s}L${cx - 100*s} ${cy + 120*s}M${cx - 20*s} ${cy + 40*s}L${cx + 75*s} ${cy + 115*s}"/>`,
+    "leg-press": `<circle cx="${cx - 105*s}" cy="${cy - 55*s}" r="${24*s}" fill="#e5e7eb"/><path ${equip} d="M${cx - 175*s} ${cy + 130*s}L${cx - 105*s} ${cy - 15*s}M${cx + 150*s} ${cy - 175*s}V${cy + 120*s}M${cx + 115*s} ${cy - 120*s}H${cx + 185*s}"/><path ${body} d="M${cx - 80*s} ${cy - 35*s}L${cx - 20*s} ${cy + 55*s}L${start ? cx + 35*s : cx + 105*s} ${start ? cy + 15*s : cy - 70*s}L${cx + 145*s} ${cy - 105*s}"/>`,
+    "leg-curl": `<circle cx="${cx - 80*s}" cy="${cy - 105*s}" r="${24*s}" fill="#e5e7eb"/><path ${equip} d="M${cx - 130*s} ${cy + 35*s}H${cx + 85*s}M${cx - 100*s} ${cy + 35*s}V${cy + 165*s}M${cx + 120*s} ${cy + 45*s}V${cy + 170*s}"/><path ${body} d="M${cx - 65*s} ${cy - 75*s}L${cx - 20*s} ${cy + 20*s}L${cx + 65*s} ${cy + 35*s}L${cx + 120*s} ${start ? cy + 125*s : cy + 55*s}"/><circle cx="${cx + 125*s}" cy="${start ? cy + 135*s : cy + 65*s}" r="${18*s}" fill="#f97316"/>`,
     hinge: `${head}<path ${body} d="M${cx - 120*s} ${cy - 40*s}L${cx - 20*s} ${cy - 20*s}L${cx + 95*s} ${cy + 5*s}M${cx - 20*s} ${cy - 20*s}L${cx - 55*s} ${cy + 135*s}M${cx - 20*s} ${cy - 20*s}L${cx + 55*s} ${cy + 135*s}M${cx + 35*s} ${cy - 5*s}L${cx + 70*s} ${cy + 90*s}"/><path ${equip} d="M${cx - 145*s} ${cy + 15*s}H${cx + 145*s}"/>`,
     lunge: `${head}<path ${body} d="M${cx} ${cy - 90*s}L${cx} ${cy + 30*s}M${cx - 70*s} ${cy - 40*s}L${cx} ${cy - 10*s}L${cx + 70*s} ${cy - 40*s}M${cx} ${cy + 30*s}L${cx - 115*s} ${cy + 130*s}M${cx} ${cy + 30*s}L${cx + 105*s} ${cy + 135*s}M${cx + 105*s} ${cy + 135*s}H${cx + 170*s}"/>`,
     calf: `${head}<path ${body} d="M${cx} ${cy - 80*s}L${cx} ${cy + 60*s}M${cx - 60*s} ${cy - 35*s}L${cx} ${cy - 20*s}L${cx + 60*s} ${cy - 35*s}M${cx} ${cy + 60*s}L${cx - 45*s} ${cy + 170*s}M${cx} ${cy + 60*s}L${cx + 45*s} ${cy + 170*s}"/><path ${equip} d="M${cx - 90*s} ${cy + 184*s}H${cx + 90*s}"/>`,
+    "seated-calf": `<circle cx="${cx - 70*s}" cy="${cy - 90*s}" r="${24*s}" fill="#e5e7eb"/><path ${equip} d="M${cx - 125*s} ${cy + 45*s}H${cx + 80*s}M${cx - 95*s} ${cy + 45*s}V${cy + 165*s}M${cx + 15*s} ${cy + 60*s}H${cx + 120*s}"/><path ${body} d="M${cx - 55*s} ${cy - 60*s}L${cx - 5*s} ${cy + 30*s}L${cx + 75*s} ${cy + 55*s}L${cx + 120*s} ${start ? cy + 155*s : cy + 125*s}"/><path ${equip} d="M${cx + 15*s} ${cy + 45*s}H${cx + 90*s}"/>`,
     bridge: `<circle cx="${cx - 160*s}" cy="${cy + 40*s}" r="${24*s}" fill="#e5e7eb"/><path ${body} d="M${cx - 125*s} ${cy + 65*s}L${cx - 20*s} ${cy - 25*s}L${cx + 100*s} ${cy + 60*s}M${cx + 100*s} ${cy + 60*s}L${cx + 160*s} ${cy + 60*s}M${cx - 20*s} ${cy - 25*s}L${cx + 35*s} ${cy + 80*s}"/>`,
     core: `<circle cx="${cx - 130*s}" cy="${cy - 70*s}" r="${24*s}" fill="#e5e7eb"/><path ${body} d="M${cx - 95*s} ${cy - 55*s}L${cx} ${cy}M${cx} ${cy}L${cx + 110*s} ${cy - 85*s}M${cx} ${cy}L${cx + 110*s} ${cy + 95*s}M${cx - 50*s} ${cy - 20*s}L${cx - 130*s} ${cy + 90*s}M${cx - 50*s} ${cy - 20*s}L${cx - 130*s} ${cy - 120*s}"/>`,
     mobility: `${head}<path ${body} d="M${cx} ${cy - 80*s}L${cx} ${cy + 70*s}M${cx - 95*s} ${cy - 40*s}L${cx} ${cy - 35*s}L${cx + 95*s} ${cy - 40*s}M${cx} ${cy + 70*s}L${cx - 70*s} ${cy + 175*s}M${cx} ${cy + 70*s}L${cx + 70*s} ${cy + 175*s}"/><path ${equip} d="M${cx - 150*s} ${cy + 190*s}H${cx + 150*s}"/>`,
+    "chin-tuck": `<circle cx="${cx + (start ? 28 : 0)*s}" cy="${cy - 115*s}" r="${28*s}" fill="#e5e7eb"/><path ${body} d="M${cx} ${cy - 80*s}V${cy + 80*s}M${cx} ${cy + 80*s}L${cx - 55*s} ${cy + 175*s}M${cx} ${cy + 80*s}L${cx + 55*s} ${cy + 175*s}"/><path ${equip} d="M${cx - 8*s} ${cy - 125*s}H${cx + 70*s}" marker-end="url(#arrow)"/>`,
+    thoracic: `<circle cx="${cx - 120*s}" cy="${cy - 30*s}" r="${24*s}" fill="#e5e7eb"/><path ${equip} d="M${cx + 10*s} ${cy + 25*s}H${cx + 170*s}M${cx + 30*s} ${cy + 25*s}V${cy + 175*s}"/><path ${body} d="M${cx - 90*s} ${cy - 15*s}Q${cx - 10*s} ${start ? cy + 15*s : cy - 75*s} ${cx + 70*s} ${cy + 20*s}M${cx - 45*s} ${cy + 20*s}L${cx - 105*s} ${cy + 145*s}M${cx + 45*s} ${cy + 15*s}L${cx + 80*s} ${cy - 5*s}"/>`,
+    "hip-rotation": `${head}<path ${body} d="M${cx} ${cy - 80*s}V${cy + 45*s}M${cx} ${cy + 45*s}L${cx + (start ? -85 : 85)*s} ${cy + 100*s}L${cx + (start ? -145 : 145)*s} ${cy + 165*s}M${cx} ${cy + 45*s}L${cx + (start ? 80 : -80)*s} ${cy + 90*s}L${cx + (start ? 145 : -145)*s} ${cy + 45*s}"/>`,
+    "ankle-mobility": `<path ${equip} d="M${cx + 145*s} ${cy - 210*s}V${cy + 190*s}"/><circle cx="${cx - 75*s}" cy="${cy - 105*s}" r="${24*s}" fill="#e5e7eb"/><path ${body} d="M${cx - 55*s} ${cy - 75*s}L${cx - 5*s} ${cy + 35*s}L${start ? cx + 45*s : cx + 110*s} ${cy + 115*s}M${cx - 5*s} ${cy + 35*s}L${cx - 110*s} ${cy + 150*s}M${start ? cx + 45*s : cx + 110*s} ${cy + 115*s}L${cx + 130*s} ${cy + 175*s}"/>`,
+    "wall-slide": `<path ${equip} d="M${cx + 130*s} ${cy - 220*s}V${cy + 190*s}"/>${head}<path ${body} d="M${cx} ${cy - 80*s}V${cy + 75*s}M${cx} ${cy + 75*s}L${cx - 55*s} ${cy + 175*s}M${cx} ${cy + 75*s}L${cx + 55*s} ${cy + 175*s}M${cx} ${cy - 45*s}L${start ? cx - 75*s : cx - 35*s} ${start ? cy + 10*s : cy - 155*s}M${cx} ${cy - 45*s}L${start ? cx + 75*s : cx + 35*s} ${start ? cy + 10*s : cy - 155*s}"/>`,
+    "doorway-stretch": `<path ${equip} d="M${cx - 140*s} ${cy - 220*s}V${cy + 190*s}M${cx + 140*s} ${cy - 220*s}V${cy + 190*s}M${cx - 140*s} ${cy - 220*s}H${cx + 140*s}"/>${head}<path ${body} d="M${cx + (start ? -25 : 20)*s} ${cy - 80*s}V${cy + 75*s}M${cx} ${cy + 75*s}L${cx - 55*s} ${cy + 175*s}M${cx} ${cy + 75*s}L${cx + 65*s} ${cy + 175*s}M${cx} ${cy - 45*s}L${cx - 120*s} ${cy - 95*s}M${cx} ${cy - 45*s}L${cx + 85*s} ${cy + 5*s}"/>`,
     hang: `<path ${equip} d="M${cx - 140*s} ${cy - 230*s}H${cx + 140*s}"/><circle cx="${cx}" cy="${cy - 115*s}" r="${24*s}" fill="#e5e7eb"/><path ${body} d="M${cx - 80*s} ${cy - 215*s}L${cx - 35*s} ${cy - 135*s}L${cx} ${cy - 80*s}L${cx + 35*s} ${cy - 135*s}L${cx + 80*s} ${cy - 215*s}M${cx} ${cy - 80*s}L${cx} ${cy + 70*s}M${cx} ${cy + 70*s}L${cx - 55*s} ${cy + 170*s}M${cx} ${cy + 70*s}L${cx + 55*s} ${cy + 170*s}"/>`,
     walk: `${head}<path ${body} d="M${cx} ${cy - 85*s}L${cx} ${cy + 45*s}M${cx - 75*s} ${cy - 25*s}L${cx} ${cy - 15*s}L${cx + 75*s} ${cy - 60*s}M${cx} ${cy + 45*s}L${cx - 95*s} ${cy + 170*s}M${cx} ${cy + 45*s}L${cx + 110*s} ${cy + 150*s}"/><path ${equip} d="M${cx - 190*s} ${cy + 190*s}H${cx + 190*s}"/>`
   };
