@@ -1764,7 +1764,7 @@ function SettingsScreen({
   return (
     <section className="space-y-4 pt-4">
       <h2 className="text-2xl font-bold">Settings</h2>
-      <AccountSettingsPanel />
+      <AccountSettingsPanel state={state} onHydrate={setState} onExportBackup={exportBackup} />
       <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-aqua">AI Coach</h3>
       <AICoachSettingsPanel state={state} setState={setState} />
       <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Personal and training values</h3>

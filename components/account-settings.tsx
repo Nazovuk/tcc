@@ -1,19 +1,21 @@
 "use client";
 
-import { Cloud, ExternalLink, Loader2, LogIn, LogOut, ShieldAlert, Trash2 } from "lucide-react";
+import { Cloud, Download, ExternalLink, Loader2, LogIn, LogOut, RefreshCcw, ShieldAlert, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import type { AuthViewState } from "@/lib/auth";
+import { clearCloudMutations, cloudSchemaIsReady, fetchCloudState, hydrateCloudState, summarizeLocalData, syncLocalState, type CloudDataStatus, type CloudImportReport } from "@/lib/cloud-sync";
+import type { AppState } from "@/lib/types";
 
 function userLabel(user: User) {
   const metadataName = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name : "";
   return metadataName || user.email || "TCC member";
 }
 
-export function AccountSettingsPanel() {
+export function AccountSettingsPanel({ state, onHydrate, onExportBackup }: { state: AppState; onHydrate: (state: AppState) => void; onExportBackup: () => void }) {
   const capability = getSupabaseCapability();
   const [viewState, setViewState] = useState<AuthViewState>(capability.configured ? "loading" : "unavailable");
   const [user, setUser] = useState<User | null>(null);
@@ -21,6 +23,8 @@ export function AccountSettingsPanel() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [clearLocalOpen, setClearLocalOpen] = useState(false);
+  const [clearLocalConfirmation, setClearLocalConfirmation] = useState("");
 
   useEffect(() => {
     const supabase = createSupabaseBrowserClient();
@@ -70,12 +74,14 @@ export function AccountSettingsPanel() {
       setMessage("Sign-out could not complete. Refresh this page and try again.");
       return;
     }
+    if (user) await clearCloudMutations(user.id);
     setUser(null);
     setViewState("signed-out");
   }
 
   async function deleteAccount() {
     if (deleteConfirmation !== "DELETE") return;
+    const cloudUserId = user?.id;
     setDeleting(true);
     setMessage("");
     try {
@@ -87,6 +93,7 @@ export function AccountSettingsPanel() {
       });
       const payload = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(payload.error || "Account deletion could not complete.");
+      if (cloudUserId) await clearCloudMutations(cloudUserId);
       await createSupabaseBrowserClient()?.auth.signOut();
       setUser(null);
       setViewState("signed-out");
@@ -98,6 +105,14 @@ export function AccountSettingsPanel() {
     } finally {
       setDeleting(false);
     }
+  }
+
+  async function clearLocalDeviceData() {
+    if (clearLocalConfirmation !== "CLEAR LOCAL") return;
+    if (user) await clearCloudMutations(user.id);
+    window.localStorage.removeItem("tcc-state-v1");
+    window.localStorage.removeItem("tcc-workout-cursor-v1");
+    window.location.reload();
   }
 
   return (
@@ -140,6 +155,7 @@ export function AccountSettingsPanel() {
             <div className="min-w-0"><p className="truncate font-semibold text-white">{userLabel(user)}</p><p className="truncate text-xs text-white/55">{user.email}</p></div>
           </div>
           <p className="rounded-md border border-aqua/20 bg-aqua/5 p-3 text-xs text-white/70"><strong className="text-aqua">Cloud synchronisation: Not enabled yet.</strong> Your TCC workout and body data are still stored only on this device.</p>
+          <CloudMigrationPanel user={user} state={state} onHydrate={onHydrate} onExportBackup={onExportBackup} />
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={signOut} className="flex h-11 items-center justify-center gap-2 rounded-lg bg-white/[0.08] font-bold text-white"><LogOut size={16} /> Sign out</button>
             <a href="https://myaccount.google.com/" target="_blank" rel="noreferrer" className="flex h-11 items-center justify-center gap-2 rounded-lg bg-white/[0.08] font-bold text-white"><ExternalLink size={16} /> Google account</a>
@@ -152,6 +168,8 @@ export function AccountSettingsPanel() {
               <button type="button" disabled={deleteConfirmation !== "DELETE" || deleting} onClick={deleteAccount} className="flex h-10 w-full items-center justify-center rounded-md bg-ember font-bold text-night disabled:opacity-40">{deleting ? "Deleting..." : "Confirm deletion"}</button>
             </div>
           )}
+          <button type="button" onClick={() => setClearLocalOpen((open) => !open)} className="h-10 w-full rounded-lg border border-white/15 bg-white/[0.04] font-bold text-white/80">Clear local device data</button>
+          {clearLocalOpen && <div className="space-y-2 rounded-md border border-white/15 bg-night/70 p-3"><p className="text-xs text-white/65">This only clears this browser&apos;s TCC state and pending sync markers. It does not delete your cloud account or cloud data.</p><label className="block text-xs text-white/65">Type CLEAR LOCAL to confirm<input value={clearLocalConfirmation} onChange={(event) => setClearLocalConfirmation(event.target.value)} className="mt-1 h-10 w-full rounded-md border border-white/10 bg-night px-3 text-white outline-none focus:border-ember" /></label><button type="button" disabled={clearLocalConfirmation !== "CLEAR LOCAL"} onClick={clearLocalDeviceData} className="h-10 w-full rounded-md bg-white/[0.12] font-bold text-white disabled:opacity-40">Clear this device</button></div>}
         </div>
       )}
 
@@ -161,4 +179,90 @@ export function AccountSettingsPanel() {
       </div>
     </section>
   );
+}
+
+function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user: User; state: AppState; onHydrate: (state: AppState) => void; onExportBackup: () => void }) {
+  const [ready, setReady] = useState<boolean | null>(null);
+  const [status, setStatus] = useState<CloudDataStatus>("signed-in-unsynced");
+  const [report, setReport] = useState<CloudImportReport | null>(null);
+  const [message, setMessage] = useState("");
+  const [reviewing, setReviewing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [working, setWorking] = useState(false);
+  const summary = summarizeLocalData(state);
+
+  useEffect(() => {
+    const client = createSupabaseBrowserClient();
+    if (!client) return;
+    let active = true;
+    cloudSchemaIsReady(client).then(async (schemaReady) => {
+      if (!active) return;
+      setReady(schemaReady);
+      if (!schemaReady) return;
+      try {
+        const snapshot = await fetchCloudState(client, user.id);
+        if (!active) return;
+        setStatus(snapshot.state?.migration_status === "complete" ? "synced" : "signed-in-unsynced");
+      } catch {
+        if (active) setStatus("sync-error");
+      }
+    });
+    return () => { active = false; };
+  }, [user.id]);
+
+  async function migrateOrSync() {
+    const client = createSupabaseBrowserClient();
+    if (!client) return;
+    setWorking(true);
+    setStatus("migration-in-progress");
+    setMessage("");
+    try {
+      const nextReport = await syncLocalState(client, user.id, state);
+      setReport(nextReport);
+      setStatus("synced");
+      setMessage("Cloud migration completed. Local TCC data remains on this device.");
+    } catch {
+      setStatus(typeof navigator !== "undefined" && !navigator.onLine ? "offline-cached" : "sync-error");
+      setMessage("Cloud migration did not complete. Nothing was cleared; review the backup and retry when connected.");
+    } finally {
+      setWorking(false);
+      setConfirming(false);
+    }
+  }
+
+  async function hydrate() {
+    const client = createSupabaseBrowserClient();
+    if (!client) return;
+    setWorking(true);
+    try {
+      const snapshot = await fetchCloudState(client, user.id);
+      if (!snapshot.state) throw new Error("No cloud state");
+      onHydrate(hydrateCloudState(state, snapshot));
+      setStatus("synced");
+      setMessage("Cloud data loaded into this device cache. Photos remain local to their original device.");
+    } catch {
+      setStatus("sync-error");
+      setMessage("Cloud data could not be loaded. Your current device data is unchanged.");
+    } finally { setWorking(false); }
+  }
+
+  if (ready === false) return <p className="rounded-md border border-white/10 bg-night/50 p-3 text-xs text-white/60">Cloud migration is prepared but unavailable until the Phase B Supabase migration is applied.</p>;
+  if (ready === null) return <p className="text-xs text-white/55">Checking cloud migration availability...</p>;
+
+  return <div className="space-y-3 rounded-md border border-aqua/20 bg-night/45 p-3 text-xs">
+    {status === "synced" ? <>
+      <p className="font-semibold text-aqua">Cloud synchronisation: Active</p>
+      <p className="text-white/65">Cloud data is available for this account. This device retains a local offline cache.</p>
+      <div className="grid grid-cols-2 gap-2"><button type="button" onClick={hydrate} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><RefreshCcw size={15} /> Load cloud</button><button type="button" onClick={migrateOrSync} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><RefreshCcw size={15} /> Sync now</button></div>
+    </> : <>
+      <p className="font-semibold text-white">Cloud migration is not started</p>
+      <p className="text-white/65">Detected on this device: {summary.sessions} sessions, {summary.exerciseResults} exercise results, and {summary.bodyMeasurements} body measurements. Existing browser data will remain available.</p>
+      <p className="text-white/55">Progress photographs ({summary.progressPhotosKeptLocal}) remain local; only safe metadata can be synced.</p>
+      <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setReviewing((value) => !value)} className="h-10 rounded-md bg-white/[0.08] font-bold text-white">Review local data</button><button type="button" onClick={onExportBackup} className="flex h-10 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><Download size={15} /> Export backup</button></div>
+      {reviewing && <p className="rounded-md bg-white/[0.05] p-2 text-white/65">Only durable sessions/results, measurements, settings, programme/progression, notes, deload history, AI Coach preferences, and photo metadata will be uploaded. No Google Health data is involved.</p>}
+      {!confirming ? <button type="button" onClick={() => setConfirming(true)} className="h-10 w-full rounded-md bg-aqua font-bold text-night">Migrate to cloud</button> : <div className="space-y-2 rounded-md border border-aqua/30 p-2"><p className="text-white/70">Confirm migration. This uploads the reviewed local data but does not clear this device.</p><button type="button" onClick={migrateOrSync} disabled={working} className="h-10 w-full rounded-md bg-aqua font-bold text-night">{working ? "Migrating..." : "Confirm cloud migration"}</button></div>}
+    </>}
+    {report && <p className="text-white/60">Imported {report.sessions} sessions, {report.exerciseResults} results, and {report.bodyMeasurements} measurements. Skipped duplicates: {report.skippedDuplicates}. Invalid: {report.invalidRecords}.</p>}
+    {message && <p role="status" className="text-white/70">{message}</p>}
+  </div>;
 }
