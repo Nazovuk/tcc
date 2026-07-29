@@ -36,7 +36,7 @@ export function ExternalCoachExportPanel({ state }: { state: AppState }) {
 
   return (
     <div className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
-      <h3 className="font-bold">Export for External Coach</h3>
+      <h3 className="font-bold">Export for External Review</h3>
       <p className="mt-1 text-xs text-white/55">
         Manual fallback only. TCC does not analyse this export.
       </p>

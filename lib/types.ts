@@ -79,6 +79,8 @@ export interface ScheduledWorkout {
 
 export interface ExerciseSessionResult {
   exerciseId: string;
+  /** Retained when a legacy identifier is migrated to the current programme ID. */
+  legacyExerciseId?: string;
   exerciseName: string;
   status: ResultStatus | LegacyResultStatus;
   selectedAlternative?: string;
@@ -300,4 +302,13 @@ export interface AppState {
   progression: Record<string, ExerciseProgressionState>;
   aiCoach: AICoachState;
   lastBackupAt?: string;
+  backup?: BackupState;
+  doneHelpDismissed?: boolean;
+  doneSuccessCount?: number;
+}
+
+export interface BackupState {
+  lastExportAt?: string;
+  lastMeaningfulChangeAt?: string;
+  reminderSnoozedUntil?: string;
 }

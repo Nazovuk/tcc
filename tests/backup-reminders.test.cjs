@@ -1,0 +1,15 @@
+const assert = require("node:assert/strict");
+require("./register-typescript.cjs");
+const { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } = require("../lib/backup-reminders.ts");
+const base = { sessions: [], metrics: [], exerciseNotes: {}, templates: [], settings: {}, deloadDates: [], progression: {}, aiCoach: {} };
+const now = new Date("2026-07-20T12:00:00.000Z");
+assert.equal(backupReminderDue(base, now), false, "no data should not prompt");
+const changed = { ...base, sessions: [{ results: [{}] }], backup: recordMeaningfulChange({}, "2026-07-01T12:00:00.000Z") };
+assert.equal(backupReminderDue(changed, now), true, "changed data without export should prompt");
+const exported = { ...changed, backup: recordBackupExport(changed.backup, "2026-07-20T12:00:00.000Z") };
+assert.equal(backupReminderDue(exported, now), false, "export clears prompt");
+const snoozed = { ...changed, backup: snoozeBackupReminder(changed.backup, now) };
+assert.equal(backupReminderDue(snoozed, now), false, "snooze hides prompt");
+const stale = { ...exported, backup: recordMeaningfulChange(exported.backup, "2026-07-21T12:00:00.000Z") };
+assert.equal(backupReminderDue(stale, new Date("2026-08-01T12:00:00.000Z")), true, "stale export plus changed data should prompt");
+console.log("backup reminder tests passed");

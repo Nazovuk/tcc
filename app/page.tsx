@@ -36,7 +36,10 @@ import {
   workoutConsistency
 } from "@/lib/date-context";
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
+import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
+import { canonicalExerciseId, reconcileWorkoutHistory } from "@/lib/history-continuity";
 import { migratePackage2State } from "@/lib/state-migration";
+import { transformationSummary } from "@/lib/transformation-summary";
 import {
   AppState,
   BodyMetric,
@@ -119,7 +122,9 @@ const emptyState: AppState = {
   exerciseNotes: {},
   deloadDates: [],
   progression: buildInitialProgression(workoutTemplates),
-  aiCoach: defaultAICoachState
+  aiCoach: defaultAICoachState,
+  backup: {},
+  doneSuccessCount: 0
 };
 
 export default function Home() {
@@ -152,6 +157,7 @@ export default function Home() {
   });
   const [restoreText, setRestoreText] = useState("");
   const [savedMetricDate, setSavedMetricDate] = useState("");
+  const [backupReminderOpen, setBackupReminderOpen] = useState(false);
 
   useEffect(() => {
     const localToday = localDateKey();
@@ -161,7 +167,9 @@ export default function Home() {
     if (saved) {
       try {
         const parsed = JSON.parse(saved) as AppState;
-        setState(normalizeState(parsed));
+        const restored = normalizeState(parsed);
+        setState(restored);
+        setBackupReminderOpen(backupReminderDue(restored));
       } catch {
         setState(emptyState);
       }
@@ -215,7 +223,11 @@ export default function Home() {
   const currentCoachReport = latestCoachReport && isCurrentCoachReport(latestCoachReport.generatedAt) ? latestCoachReport : undefined;
 
   function updateSetting<K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) {
-    setState((current) => ({ ...current, settings: { ...current.settings, [key]: value } }));
+    setState((current) => ({
+      ...current,
+      settings: { ...current.settings, [key]: value },
+      backup: recordMeaningfulChange(current.backup, new Date().toISOString())
+    }));
   }
 
   function recordResult(status: ResultStatus) {
@@ -291,6 +303,8 @@ export default function Home() {
         ...current,
         templates: nextTemplates,
         progression: finalProgression,
+        doneSuccessCount: normalizedStatus === "done" ? (current.doneSuccessCount || 0) + 1 : current.doneSuccessCount,
+        backup: recordMeaningfulChange(current.backup, new Date().toISOString()),
         sessions: [
           ...current.sessions.filter((item) => item.id !== session.id),
           { ...session, readiness: defaultReadiness, results, completed }
@@ -402,7 +416,8 @@ export default function Home() {
     };
     setState((current) => ({
       ...current,
-      metrics: [...current.metrics.filter((item) => item.date !== date), metric]
+      metrics: [...current.metrics.filter((item) => item.date !== date), metric],
+      backup: recordMeaningfulChange(current.backup, new Date().toISOString())
     }));
     setSavedMetricDate(date);
   }
@@ -418,9 +433,11 @@ export default function Home() {
   }
 
   function exportBackup() {
-    const backupState = { ...state, lastBackupAt: new Date().toISOString() };
+    const exportedAt = new Date().toISOString();
+    const backupState = { ...state, lastBackupAt: exportedAt, backup: recordBackupExport(state.backup, exportedAt) };
     download("transformation-backup.json", JSON.stringify(backupState, null, 2), "application/json");
     setState(backupState);
+    setBackupReminderOpen(false);
   }
 
   function restoreBackup() {
@@ -498,10 +515,8 @@ export default function Home() {
 
       {activeTab === "today" && (
         <section className="space-y-4 pt-4">
-          <HeroStats latest={latestMetric} start={startMetric} state={state} />
-          <WaistMilestoneCard latest={latestMetric} start={startMetric} state={state} />
           {checkInMissing && <CheckInReminder />}
-          <BackupReminder state={state} />
+          <HealthSummaryReserved />
           <AICoachTodayCard report={currentCoachReport} onOpen={() => setActiveTab("dashboard")} />
           {!viewedTemplate ? (
             <RestDayCard
@@ -521,7 +536,6 @@ export default function Home() {
                 date={viewedDate}
                 viewingMode={viewedMode}
               />
-              <DoneMeaning />
               <button
                 onClick={undoLastAction}
                 disabled={!canUndoLastAction}
@@ -542,6 +556,8 @@ export default function Home() {
                   viewedDate={viewedDateIso}
                   onOpenMedia={() => setMediaExercise(activeExercise)}
                   onResult={requestResult}
+                  showDoneHelp={!state.doneHelpDismissed && (state.doneSuccessCount || 0) < 3}
+                  onDismissDoneHelp={() => setState((current) => ({ ...current, doneHelpDismissed: true }))}
                   onNext={
                     activeIndex < viewedTemplate.exercises.length - 1
                       ? () => setActiveIndex((index) => Math.min(index + 1, viewedTemplate.exercises.length - 1))
@@ -594,6 +610,16 @@ export default function Home() {
         <ExerciseMediaModal
           exercise={mediaExercise}
           onClose={() => setMediaExercise(null)}
+        />
+      )}
+      {backupReminderOpen && (
+        <BackupReminderSheet
+          onExport={exportBackup}
+          onSnooze={() => {
+            setState((current) => ({ ...current, backup: snoozeBackupReminder(current.backup) }));
+            setBackupReminderOpen(false);
+          }}
+          onClose={() => setBackupReminderOpen(false)}
         />
       )}
       {pendingResult && viewedTemplate && activeExercise && (
@@ -676,15 +702,32 @@ function CheckInReminder() {
   );
 }
 
-function BackupReminder({ state }: { state: AppState }) {
-  const daysSinceBackup = state.lastBackupAt
-    ? Math.floor((Date.now() - new Date(state.lastBackupAt).getTime()) / (1000 * 60 * 60 * 24))
-    : 999;
-  if (daysSinceBackup < 30) return null;
+function HealthSummaryReserved() {
   return (
-    <div className="flex items-center gap-3 rounded-lg border border-aqua/25 bg-aqua/10 p-3 text-sm text-cyan-50">
-      <DatabaseBackup size={20} className="shrink-0 text-aqua" />
-      Backup recommended. Use Settings / JSON export so your transformation log stays safe.
+    <div className="flex min-h-14 items-center gap-3 rounded-lg border border-dashed border-white/10 bg-white/[0.03] px-4 text-sm text-white/45">
+      <HeartPulse size={18} className="text-aqua" />
+      Health summary will appear here when a data source is connected.
+    </div>
+  );
+}
+
+function BackupReminderSheet({ onExport, onSnooze, onClose }: { onExport: () => void; onSnooze: () => void; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-end bg-night/75 p-4 backdrop-blur-sm sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-labelledby="backup-reminder-title">
+      <div className="w-full max-w-sm rounded-lg border border-white/10 bg-graphite p-5 shadow-glow">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs uppercase tracking-[0.14em] text-aqua">Data backup</p>
+            <h3 id="backup-reminder-title" className="mt-1 text-xl font-bold">Export your latest TCC data</h3>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close backup reminder" className="flex h-10 w-10 items-center justify-center rounded-lg bg-white/[0.08]"><X size={18} /></button>
+        </div>
+        <p className="mt-3 text-sm text-white/65">Your locally stored training data has changed since the last JSON export.</p>
+        <div className="mt-5 grid grid-cols-2 gap-2">
+          <button type="button" onClick={onSnooze} className="h-12 rounded-lg bg-white/[0.08] font-bold">Tomorrow</button>
+          <button type="button" onClick={onExport} className="flex h-12 items-center justify-center gap-2 rounded-lg bg-aqua font-bold text-night"><DatabaseBackup size={18} />Export JSON</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -790,11 +833,12 @@ function WorkoutHeader({
   );
 }
 
-function DoneMeaning() {
+function DoneMeaning({ onDismiss }: { onDismiss: () => void }) {
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-xs text-cyan-50">
-      <Info size={16} className="mt-0.5 shrink-0 text-aqua" />
+    <div className="mt-2 flex items-start gap-2 rounded-lg border border-aqua/20 bg-aqua/10 p-2 text-xs text-cyan-50">
+      <Info size={15} className="mt-0.5 shrink-0 text-aqua" />
       <p>Done means all prescribed working sets were completed at or above the minimum repetition target with acceptable form.</p>
+      <button type="button" onClick={onDismiss} className="shrink-0 text-aqua underline" aria-label="Dismiss Done help">Hide</button>
     </div>
   );
 }
@@ -851,7 +895,9 @@ function ExerciseCard({
   viewedDate,
   onOpenMedia,
   onResult,
-  onNext
+  onNext,
+  showDoneHelp,
+  onDismissDoneHelp
 }: {
   exercise: Exercise;
   progress?: ExerciseProgressionState;
@@ -863,6 +909,8 @@ function ExerciseCard({
   onOpenMedia: () => void;
   onResult: (status: ResultStatus) => void;
   onNext?: () => void;
+  showDoneHelp: boolean;
+  onDismissDoneHelp: () => void;
 }) {
   const lastPerformance = getLastPerformance(sessions, exercise.id);
   const media = getExerciseMedia(exercise);
@@ -923,6 +971,11 @@ function ExerciseCard({
         <ActionButton label="Done" tone="moss" disabled={completed} onClick={() => onResult("done")} />
         <ActionButton label="Fail" tone="dark" disabled={completed} onClick={() => onResult("failed")} />
       </div>
+      {!completed && showDoneHelp && <DoneMeaning onDismiss={onDismissDoneHelp} />}
+      <details className="mt-2 text-xs text-white/55">
+        <summary className="inline-flex cursor-pointer items-center gap-1 text-aqua"><Info size={14} /> Done help</summary>
+        <p className="mt-1">Use Done only when the prescribed working sets and minimum reps were completed with acceptable form.</p>
+      </details>
       {completed && (
         <div className="mt-3 space-y-2">
           <p className="flex items-center gap-2 rounded-lg bg-moss/10 p-3 text-sm font-semibold text-moss">
@@ -1320,11 +1373,13 @@ function DashboardScreen({
   const strengthProgressionSessions = state.sessions.filter((session) =>
     session.results.some((result) => result.status === "done" && result.nextWeightKg > result.targetWeightKg)
   ).length;
+  const transformation = transformationSummary(state.metrics, state.settings.goalWaistMinCm, state.settings.goalWaistMaxCm);
 
   return (
     <section className="space-y-4 pt-4">
       <h2 className="text-2xl font-bold">Progress Dashboard</h2>
       <AICoachProgressPanel state={state} setState={setState} onOpenSettings={onOpenSettings} />
+      <TransformationSummaryCard summary={transformation} state={state} bodyFat={bodyFat} consistency={consistency} weeksLeft={weeksUntil(state.settings.targetDate, currentDate)} />
       <div className="grid grid-cols-2 gap-2">
         <StatCard label="Current week" value={`${currentWeekNumber(new Date("2026-05-24"), currentDate)}`} tone="aqua" />
         <StatCard label="Weeks left" value={`${weeksUntil(state.settings.targetDate, currentDate)}`} tone="moss" />
@@ -1381,7 +1436,6 @@ function DashboardScreen({
           Upper body volume stays stable. Lower body now has one heavy strength day plus a low-fatigue Saturday pump for development and recovery.
         </p>
       </div>
-      <ExternalCoachExportPanel state={state} />
       <div className="grid grid-cols-2 gap-2">
         <StatCard label="Workout calories" value={`${totalCalories}`} tone="ember" />
         <StatCard label="Cardio sessions" value={`${cardioDone}`} tone="aqua" />
@@ -1421,6 +1475,42 @@ function VolumeAuditRow({ item }: { item: ReturnType<typeof volumeAudit>[number]
           {item.contributingExercises.length > 0 && <p>{item.contributingExercises.join(", ")}</p>}
         </div>
       </details>
+    </div>
+  );
+}
+
+function TransformationSummaryCard({
+  summary,
+  state,
+  bodyFat,
+  consistency,
+  weeksLeft
+}: {
+  summary: ReturnType<typeof transformationSummary>;
+  state: AppState;
+  bodyFat: number | null;
+  consistency: number;
+  weeksLeft: number;
+}) {
+  return (
+    <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div><p className="text-xs uppercase tracking-[0.14em] text-moss">Transformation summary</p><h3 className="mt-1 font-bold">Waist target {state.settings.goalWaistMinCm}-{state.settings.goalWaistMaxCm} cm</h3></div>
+        <span className="text-xs text-white/55">{weeksLeft} weeks left</span>
+      </div>
+      {summary.state === "insufficient" ? (
+        <p className="mt-3 text-sm text-white/65">{summary.message}</p>
+      ) : (
+        <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+          <TargetBox label="Current / baseline" value={`${summary.current} / ${summary.baseline} cm`} />
+          <TargetBox label="Change" value={`${summary.change > 0 ? "+" : ""}${summary.change} cm`} />
+          <TargetBox label="Goal progress" value={`${summary.progressPercent}%`} />
+          <TargetBox label="Remaining" value={summary.state === "above" ? `${summary.remainingCm} cm` : summary.state === "inside" ? "In range" : "Below range"} />
+          <TargetBox label="Trend" value={summary.trend} />
+          <TargetBox label="Est. body fat" value={bodyFat ? `${bodyFat}%` : "Add neck"} />
+        </div>
+      )}
+      <p className="mt-3 text-xs text-white/55">Consistency {consistency}% · Trend uses recorded waist measurements only.</p>
     </div>
   );
 }
@@ -1688,6 +1778,11 @@ function SettingsScreen({
         <ChevronRight size={20} />
       </button>
       <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Backup and restore</h3>
+      <div className="rounded-lg border border-white/10 bg-white/[0.06] p-3 text-sm text-white/65">
+        <p className="font-semibold text-white">{state.backup?.lastExportAt || state.lastBackupAt ? "Backup recorded" : "No JSON export recorded"}</p>
+        <p className="mt-1 text-xs">Last export: {state.backup?.lastExportAt || state.lastBackupAt ? new Date(state.backup?.lastExportAt || state.lastBackupAt!).toLocaleString() : "Never"}</p>
+        <p className="mt-1 text-xs">{state.backup?.lastMeaningfulChangeAt && (!state.backup.lastExportAt || new Date(state.backup.lastMeaningfulChangeAt) > new Date(state.backup.lastExportAt)) ? "Changes are waiting for backup." : "No pending backup reminder."}</p>
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <button
           onClick={exportBackup}
@@ -1714,6 +1809,8 @@ function SettingsScreen({
         <Upload size={18} />
         Restore Backup
       </button>
+      <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Data export</h3>
+      <ExternalCoachExportPanel state={state} />
       <div className="rounded-lg border border-white/10 bg-white/[0.06] p-4 text-sm text-white/65">
         <div className="mb-2 flex items-center gap-2 font-bold text-white">
           <Wand2 size={18} className="text-moss" />
@@ -1741,9 +1838,10 @@ function SettingNumber({ label, value, onChange }: { label: string; value: numbe
 }
 
 function getLastPerformance(sessions: WorkoutSession[], exerciseId: string) {
+  const exercises = workoutTemplates.flatMap((template) => template.exercises);
   return [...sessions]
     .flatMap((session) => session.results.map((result) => ({ ...result, date: session.date })))
-    .filter((result) => result.exerciseId === exerciseId)
+    .filter((result) => canonicalExerciseId(result.exerciseId, result.exerciseName, exercises) === exerciseId)
     .sort((a, b) => b.completedAt.localeCompare(a.completedAt))[0];
 }
 
@@ -1820,19 +1918,27 @@ function formatShortDate(date: string): string {
 function normalizeState(state: Partial<AppState>): AppState {
   const migrated = migratePackage2State(state);
   const templates = mergeTemplates(migrated.templates || [], workoutTemplates);
-  const progression = mergeProgression(migrated.progression || {}, templates, migrated.deloadDates || []);
+  const history = reconcileWorkoutHistory(migrated, templates);
+  const progression = mergeProgression(history.progression, templates, migrated.deloadDates || []);
   const syncedTemplates = syncTemplatesWithProgression(templates, progression);
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     templates: syncedTemplates,
-    sessions: migrated.sessions || [],
+    sessions: history.sessions,
     metrics: dedupeMetrics(migrated.metrics || defaultMetrics),
     settings: { ...defaultSettings, ...(migrated.settings || {}) },
     exerciseNotes: migrated.exerciseNotes || {},
     deloadDates: migrated.deloadDates || [],
     progression,
     aiCoach: normalizeAICoachState(migrated.aiCoach),
-    lastBackupAt: migrated.lastBackupAt
+    lastBackupAt: migrated.lastBackupAt,
+    backup: {
+      lastExportAt: migrated.backup?.lastExportAt || migrated.lastBackupAt,
+      lastMeaningfulChangeAt: migrated.backup?.lastMeaningfulChangeAt,
+      reminderSnoozedUntil: migrated.backup?.reminderSnoozedUntil
+    },
+    doneHelpDismissed: migrated.doneHelpDismissed,
+    doneSuccessCount: migrated.doneSuccessCount || 0
   };
 }
 
