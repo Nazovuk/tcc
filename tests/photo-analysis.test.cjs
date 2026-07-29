@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 require("./register-typescript.cjs");
 
 const {
@@ -64,6 +66,15 @@ function appState(metrics) {
       preferences: { includeProgressPhotos: true }
     })
   };
+}
+
+{
+  const pageSource = fs.readFileSync(path.join(__dirname, "../app/page.tsx"), "utf8");
+  assert.match(
+    pageSource,
+    /useState<MetricDraft>\(\{/,
+    "photo comparability draft values must retain their union types before metadata assignment"
+  );
 }
 
 {

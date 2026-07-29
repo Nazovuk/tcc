@@ -118,7 +118,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<TabId>("today");
   const [activeIndex, setActiveIndex] = useState(0);
   const [mediaExercise, setMediaExercise] = useState<Exercise | null>(null);
-  const [metricDraft, setMetricDraft] = useState({
+  const [metricDraft, setMetricDraft] = useState<MetricDraft>({
     date: latestSundayIso(),
     weightKg: "88",
     waistCm: "94",
