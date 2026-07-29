@@ -44,6 +44,8 @@ for (const exercise of exercises) {
   assert.ok(media.primaryMuscles.length >= 1, `${exercise.id}: primary muscles`);
   assert.ok(media.equipment.length >= 1, `${exercise.id}: equipment`);
   assert.ok(media.formCues.length >= 3, `${exercise.id}: form cues`);
+  assert.strictEqual(media.mediaType, "two-position-original-svg", `${exercise.id}: media type`);
+  assert.strictEqual(media.qualityStatus, "approved", `${exercise.id}: quality approved`);
   assert.strictEqual(media.attribution.source, "original-generated", `${exercise.id}: source`);
   assert.match(media.attribution.licence, /Project-owned/, `${exercise.id}: licence`);
 }

@@ -34,6 +34,8 @@ export interface ExerciseMedia {
   pattern: ExerciseMediaPattern;
   startFrame?: string;
   endFrame?: string;
+  mediaType: "two-position-original-svg";
+  qualityStatus: "approved" | "placeholder-incomplete";
   fallbackSrc: string;
 }
 
@@ -103,6 +105,8 @@ export function getExerciseMedia(exercise: Exercise): ExerciseMedia {
     thumbnailSrc: svgDataUri(exercise.name, seed.pattern, "thumb"),
     demonstrationSrc: svgDataUri(exercise.name, seed.pattern, "demo"),
     fallbackSrc: svgDataUri(exercise.name, "mobility", "thumb"),
+    mediaType: "two-position-original-svg",
+    qualityStatus: mediaSeeds[exercise.id] ? "approved" : "placeholder-incomplete",
     attribution: {
       source: "original-generated",
       licence: "Project-owned original SVG illustration",
@@ -117,12 +121,13 @@ function svgDataUri(title: string, pattern: ExerciseMediaPattern, size: "thumb" 
   const large = size === "demo";
   const width = large ? 960 : 320;
   const height = large ? 1280 : 320;
-  const art = movementArt(pattern, width, height, large);
+  const art = large ? largeMovementGuide(pattern, width, height) : thumbnailGuide(pattern, width, height);
   const font = large ? 44 : 24;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(title)} demonstration">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#111827"/><stop offset="1" stop-color="#26332b"/></linearGradient>
     <linearGradient id="body" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#c9f27a"/><stop offset="1" stop-color="#7dd3fc"/></linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#f97316"/></marker>
   </defs>
   <rect width="${width}" height="${height}" rx="${large ? 36 : 18}" fill="url(#bg)"/>
   <g opacity=".22">${grid(width, height)}</g>
@@ -133,6 +138,32 @@ function svgDataUri(title: string, pattern: ExerciseMediaPattern, size: "thumb" 
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+function thumbnailGuide(pattern: ExerciseMediaPattern, width: number, height: number): string {
+  return `${movementArt(pattern, width, height, false, "finish")}
+  <path d="M${width * 0.2} ${height * 0.78}C${width * 0.42} ${height * 0.64} ${width * 0.58} ${height * 0.42} ${width * 0.76} ${height * 0.24}" stroke="#f97316" stroke-width="8" stroke-linecap="round" fill="none" marker-end="url(#arrow)"/>
+  <text x="${width - 20}" y="${height - 54}" text-anchor="end" fill="#f8fafc" font-family="Arial, sans-serif" font-size="13" font-weight="700">START -> FINISH</text>`;
+}
+
+function largeMovementGuide(pattern: ExerciseMediaPattern, width: number, height: number): string {
+  const panelY = 180;
+  const panelH = 780;
+  const panelW = (width - 144) / 2;
+  const leftX = 48;
+  const rightX = leftX + panelW + 48;
+  const label = (text: string, x: number) =>
+    `<text x="${x + 28}" y="${panelY + 56}" fill="#f8fafc" font-family="Arial, sans-serif" font-size="28" font-weight="700">${text}</text>`;
+  return `
+  <rect x="${leftX}" y="${panelY}" width="${panelW}" height="${panelH}" rx="28" fill="#0b1120" stroke="#ffffff" stroke-opacity=".14"/>
+  <rect x="${rightX}" y="${panelY}" width="${panelW}" height="${panelH}" rx="28" fill="#0b1120" stroke="#ffffff" stroke-opacity=".14"/>
+  ${label("START", leftX)}
+  ${label("FINISH", rightX)}
+  <g transform="translate(${leftX - width * 0.25} ${panelY - height * 0.16}) scale(.82)" opacity=".74">${movementArt(pattern, width, height, true, "start")}</g>
+  <g transform="translate(${rightX - width * 0.25} ${panelY - height * 0.16}) scale(.82)">${movementArt(pattern, width, height, true, "finish")}</g>
+  <path d="M${width * 0.43} ${panelY + panelH * 0.52}C${width * 0.49} ${panelY + panelH * 0.42} ${width * 0.51} ${panelY + panelH * 0.42} ${width * 0.57} ${panelY + panelH * 0.52}" stroke="#f97316" stroke-width="18" stroke-linecap="round" fill="none" marker-end="url(#arrow)"/>
+  <text x="${width / 2}" y="${height - 190}" text-anchor="middle" fill="#f8fafc" font-family="Arial, sans-serif" font-size="32" font-weight="700">Movement path</text>
+  <text x="${width / 2}" y="${height - 145}" text-anchor="middle" fill="#bae6fd" font-family="Arial, sans-serif" font-size="24">Match the setup, move smoothly to the finish, then return under control.</text>`;
+}
+
 function grid(width: number, height: number) {
   const lines = [];
   for (let x = 0; x <= width; x += width / 8) lines.push(`<path d="M${x} 0v${height}" stroke="#ffffff"/>`);
@@ -140,10 +171,10 @@ function grid(width: number, height: number) {
   return lines.join("");
 }
 
-function movementArt(pattern: ExerciseMediaPattern, width: number, height: number, large: boolean): string {
+function movementArt(pattern: ExerciseMediaPattern, width: number, height: number, large: boolean, stage: "start" | "finish" = "finish"): string {
   const s = large ? 2.9 : 1;
   const cx = width / 2;
-  const cy = height / 2 + (large ? 80 : 20);
+  const cy = height / 2 + (large ? 80 : 20) + (stage === "start" ? 22 * s : -8 * s);
   const body = `stroke="url(#body)" stroke-width="${large ? 28 : 10}" stroke-linecap="round" stroke-linejoin="round" fill="none"`;
   const equip = `stroke="#f97316" stroke-width="${large ? 18 : 7}" stroke-linecap="round" stroke-linejoin="round" fill="none"`;
   const head = `<circle cx="${cx}" cy="${cy - 120 * s}" r="${24 * s}" fill="#e5e7eb"/>`;
