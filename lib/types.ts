@@ -17,6 +17,9 @@ export type MuscleGroup =
 export type ExerciseType = "compound" | "isolation" | "cardio" | "core";
 export type ResultStatus = "done" | "failed";
 export type LegacyResultStatus = "tooEasy" | "tooHard";
+export type ProgressionMode = "load" | "repetition-first" | "bodyweight" | "none";
+export type EquipmentType = "barbell" | "dumbbell-pair" | "cable-stack" | "machine" | "bodyweight" | "cardio" | "mobility";
+export type NextSessionPlan = "repeat" | "increase" | "retry" | "deload" | "quality";
 
 export interface ExerciseAlternative {
   id: string;
@@ -75,6 +78,7 @@ export interface ExerciseSessionResult {
   calories: number;
   progressionNote?: string;
   previousProgression?: ExerciseProgressionState;
+  previousProgressionSnapshot?: Record<string, ExerciseProgressionState>;
 }
 
 export interface WorkoutSession {
@@ -130,8 +134,29 @@ export interface ExerciseProgressionState {
   lastProgressionDate?: string;
   lastDeloadDate?: string;
   currentTargetWeightKg: number;
+  lastConfirmedLoadKg: number;
+  previousAttemptedLoadKg?: number;
+  requiredSuccesses: number;
+  loadIncrementKg: number;
+  progressionMode: ProgressionMode;
+  equipmentType: EquipmentType;
+  minimumLoadKg: number;
+  maximumLoadKg?: number;
+  availableLoadsKg?: number[];
+  lastAttemptDate?: string;
+  outcomeHistory: ExerciseProgressionOutcome[];
+  newlyIncreased: boolean;
+  nextSessionPlan: NextSessionPlan;
   deloadUntilDate?: string;
   tempoProgressionCount?: number;
+}
+
+export interface ExerciseProgressionOutcome {
+  date: string;
+  status: ResultStatus;
+  attemptedLoadKg: number;
+  nextLoadKg: number;
+  note: string;
 }
 
 export interface AppState {

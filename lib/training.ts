@@ -2,10 +2,13 @@ import {
   AppState,
   BodyMetric,
   DayKey,
+  EquipmentType,
   Exercise,
   ExerciseProgressionState,
   ExerciseSessionResult,
   MuscleGroup,
+  NextSessionPlan,
+  ProgressionMode,
   ResultStatus,
   WorkoutTemplate
 } from "@/lib/types";
@@ -73,19 +76,26 @@ export function maxAvailableWeight(exercise: Exercise): number | undefined {
 export function progressionThreshold(exercise: Exercise): number {
   if (!isWeightProgressionEligible(exercise)) return Number.POSITIVE_INFINITY;
   if (isSaturdayPumpExercise(exercise)) return 4;
-  if (exercise.type === "compound") return 3;
   return 2;
 }
 
 export function progressionStatusText(exercise: Exercise, progress: ExerciseProgressionState | undefined, today = isoDate()): string {
   if (!isWeightProgressionEligible(exercise)) return "Repeat current work.";
   if (isAutomaticDeloadActive(progress, today)) return "Automatic deload active.";
-  const threshold = progressionThreshold(exercise);
+  const threshold = progress?.requiredSuccesses || progressionThreshold(exercise);
   const doneCount = progress?.consecutiveDoneCount ?? 0;
   const remaining = Math.max(1, threshold - doneCount);
   if ((progress?.consecutiveFailCount ?? 0) === 1) return "Repeat current weight.";
-  if (remaining === 1) return `${doneCount} successful sessions - increase after next Done.`;
-  return `${doneCount} successful sessions - increase after ${remaining} Done results.`;
+  if (progress?.newlyIncreased) return `${progress.currentTargetWeightKg} kg newly increased - confirm with Done.`;
+  const currentLoad = progress?.currentTargetWeightKg ?? exercise.targetWeightKg;
+  const nextLoad = clampToAvailableWeight(exercise, currentLoad + exercise.progressionRule.incrementKg);
+  if (doneCount > 0) {
+    return remaining === 1
+      ? `Confirmed ${doneCount}/${threshold}. One more success -> ${nextLoad} kg.`
+      : `Confirmed ${doneCount}/${threshold}. ${remaining} more successes -> ${nextLoad} kg.`;
+  }
+  if (remaining === 1) return `Confirmed 0/${threshold}. Increase after next Done.`;
+  return `Confirmed 0/${threshold}.`;
 }
 
 export function createResult(
@@ -96,7 +106,8 @@ export function createResult(
   targetWeightKg: number,
   nextWeightKg: number,
   progressionNote?: string,
-  previousProgression?: ExerciseProgressionState
+  previousProgression?: ExerciseProgressionState,
+  previousProgressionSnapshot?: Record<string, ExerciseProgressionState>
 ): ExerciseSessionResult {
   return {
     exerciseId: exercise.id,
@@ -108,7 +119,8 @@ export function createResult(
     nextWeightKg,
     calories: estimateCalories(exercise, bodyweightKg),
     progressionNote,
-    previousProgression
+    previousProgression,
+    previousProgressionSnapshot
   };
 }
 
@@ -143,6 +155,31 @@ function progressionIncrement(exercise: Exercise): number {
   return exercise.progressionRule.incrementKg;
 }
 
+function equipmentType(exercise: Exercise): EquipmentType {
+  if (exercise.type === "cardio") return "cardio";
+  if (exercise.muscleGroup === "recovery") return "mobility";
+  if (exercise.targetWeightKg <= 0) return "bodyweight";
+  if (exercise.id.includes("db") || exercise.name.toLowerCase().includes("dumbbell")) return "dumbbell-pair";
+  if (exercise.id.includes("cable") || exercise.name.toLowerCase().includes("cable")) return "cable-stack";
+  if (exercise.name.toLowerCase().includes("bench press") || exercise.name.toLowerCase().includes("deadlift")) return "barbell";
+  return "machine";
+}
+
+function progressionMode(exercise: Exercise): ProgressionMode {
+  if (!isWeightProgressionEligible(exercise)) return exercise.targetWeightKg <= 0 ? "bodyweight" : "none";
+  if (maxAvailableWeight(exercise) !== undefined && exercise.targetWeightKg >= maxAvailableWeight(exercise)!) {
+    return "repetition-first";
+  }
+  return "load";
+}
+
+function nextPlan(progress: ExerciseProgressionState, activeDeload: boolean): NextSessionPlan {
+  if (activeDeload) return "deload";
+  if (progress.newlyIncreased) return "retry";
+  if (progress.consecutiveFailCount > 0) return "retry";
+  return "repeat";
+}
+
 function clampToAvailableWeight(exercise: Exercise, weight: number): number {
   const max = maxAvailableWeight(exercise);
   if (max === undefined) return weight;
@@ -150,11 +187,48 @@ function clampToAvailableWeight(exercise: Exercise, weight: number): number {
 }
 
 export function initialProgressionState(exercise: Exercise): ExerciseProgressionState {
+  const requiredSuccesses = progressionThreshold(exercise);
+  const finiteSuccesses = Number.isFinite(requiredSuccesses) ? requiredSuccesses : 0;
   return {
     consecutiveDoneCount: 0,
     consecutiveFailCount: 0,
     currentTargetWeightKg: exercise.targetWeightKg,
+    lastConfirmedLoadKg: exercise.targetWeightKg,
+    previousAttemptedLoadKg: undefined,
+    requiredSuccesses: finiteSuccesses,
+    loadIncrementKg: progressionIncrement(exercise),
+    progressionMode: progressionMode(exercise),
+    equipmentType: equipmentType(exercise),
+    minimumLoadKg: 0,
+    maximumLoadKg: maxAvailableWeight(exercise),
+    availableLoadsKg: undefined,
+    outcomeHistory: [],
+    newlyIncreased: false,
+    nextSessionPlan: "repeat",
     tempoProgressionCount: 0
+  };
+}
+
+export function normalizeProgressionState(exercise: Exercise, progress?: Partial<ExerciseProgressionState>): ExerciseProgressionState {
+  const base = initialProgressionState(exercise);
+  const currentTargetWeightKg = progress?.currentTargetWeightKg ?? base.currentTargetWeightKg;
+  return {
+    ...base,
+    ...progress,
+    consecutiveDoneCount: progress?.consecutiveDoneCount ?? 0,
+    consecutiveFailCount: progress?.consecutiveFailCount ?? 0,
+    currentTargetWeightKg,
+    lastConfirmedLoadKg: progress?.lastConfirmedLoadKg ?? currentTargetWeightKg,
+    requiredSuccesses: progress?.requiredSuccesses ?? base.requiredSuccesses,
+    loadIncrementKg: progress?.loadIncrementKg ?? base.loadIncrementKg,
+    progressionMode: progress?.progressionMode ?? base.progressionMode,
+    equipmentType: progress?.equipmentType ?? base.equipmentType,
+    minimumLoadKg: progress?.minimumLoadKg ?? base.minimumLoadKg,
+    maximumLoadKg: progress?.maximumLoadKg ?? base.maximumLoadKg,
+    outcomeHistory: progress?.outcomeHistory ?? [],
+    newlyIncreased: progress?.newlyIncreased ?? false,
+    nextSessionPlan: progress?.nextSessionPlan ?? base.nextSessionPlan,
+    tempoProgressionCount: progress?.tempoProgressionCount ?? 0
   };
 }
 
@@ -172,12 +246,13 @@ export function applyProgressionResult({
   history: ResultLike[];
 }): { progress: ExerciseProgressionState; nextWeightKg: number; note: string } {
   const normalizedStatus = status === "done" ? "done" : "failed";
-  const startingTarget = progress.currentTargetWeightKg;
-  const activeDeload = isAutomaticDeloadActive(progress, today);
+  const currentProgress = normalizeProgressionState(exercise, progress);
+  const startingTarget = currentProgress.currentTargetWeightKg;
+  const activeDeload = isAutomaticDeloadActive(currentProgress, today);
 
   let nextProgress: ExerciseProgressionState = activeDeload
-    ? { ...progress, currentTargetWeightKg: startingTarget, consecutiveDoneCount: 0, consecutiveFailCount: 0 }
-    : { ...progress };
+    ? { ...currentProgress, currentTargetWeightKg: startingTarget, consecutiveDoneCount: 0, consecutiveFailCount: 0, newlyIncreased: false }
+    : { ...currentProgress };
   let note = activeDeload ? "Automatic deload active." : "Repeat current weight.";
 
   if (!isWeightProgressionEligible(exercise)) {
@@ -191,18 +266,22 @@ export function applyProgressionResult({
   if (!activeDeload) {
     if (normalizedStatus === "done") {
       const doneCount = nextProgress.consecutiveDoneCount + 1;
-      const threshold = progressionThreshold(exercise);
+      const threshold = nextProgress.requiredSuccesses || progressionThreshold(exercise);
       if (doneCount >= threshold) {
-        const increment = progressionIncrement(exercise);
+        const increment = nextProgress.loadIncrementKg || progressionIncrement(exercise);
         const requestedWeight = startingTarget + increment;
         const cappedWeight = clampToAvailableWeight(exercise, requestedWeight);
         const tempoProgression = cappedWeight === startingTarget && maxAvailableWeight(exercise) !== undefined;
         nextProgress = {
           ...nextProgress,
           currentTargetWeightKg: cappedWeight,
+          lastConfirmedLoadKg: startingTarget,
+          previousAttemptedLoadKg: startingTarget,
           consecutiveDoneCount: 0,
           consecutiveFailCount: 0,
           lastProgressionDate: today,
+          newlyIncreased: !tempoProgression,
+          nextSessionPlan: tempoProgression ? "quality" : "increase",
           tempoProgressionCount: tempoProgression ? (nextProgress.tempoProgressionCount ?? 0) + 1 : nextProgress.tempoProgressionCount
         };
         note = tempoProgression ? "Load capped; quality progression recorded." : "Weight increased for next session.";
@@ -210,27 +289,51 @@ export function applyProgressionResult({
         nextProgress = {
           ...nextProgress,
           consecutiveDoneCount: doneCount,
-          consecutiveFailCount: 0
+          consecutiveFailCount: 0,
+          lastConfirmedLoadKg: startingTarget,
+          previousAttemptedLoadKg: startingTarget,
+          newlyIncreased: false,
+          nextSessionPlan: "repeat"
         };
         note = `${doneCount} successful sessions - increase after ${threshold - doneCount} Done result${threshold - doneCount === 1 ? "" : "s"}.`;
       }
     } else {
-      const failCount = nextProgress.consecutiveFailCount + 1;
-      if (failCount >= 2) {
+      const failedNewIncrease = nextProgress.newlyIncreased && startingTarget > nextProgress.lastConfirmedLoadKg;
+      const failCount = failedNewIncrease ? 0 : nextProgress.consecutiveFailCount + 1;
+      if (failedNewIncrease) {
         nextProgress = {
           ...nextProgress,
-          currentTargetWeightKg: Math.max(0, startingTarget - progressionIncrement(exercise)),
+          currentTargetWeightKg: nextProgress.lastConfirmedLoadKg,
+          previousAttemptedLoadKg: startingTarget,
           consecutiveDoneCount: 0,
-          consecutiveFailCount: 0
+          consecutiveFailCount: 0,
+          newlyIncreased: false,
+          nextSessionPlan: "retry"
+        };
+        note = `${startingTarget} kg not completed. Next session: ${nextProgress.lastConfirmedLoadKg} kg.`;
+      } else if (failCount >= 2) {
+        const reducedLoad = Math.max(nextProgress.minimumLoadKg, startingTarget - (nextProgress.loadIncrementKg || progressionIncrement(exercise)));
+        nextProgress = {
+          ...nextProgress,
+          currentTargetWeightKg: reducedLoad,
+          lastConfirmedLoadKg: Math.min(nextProgress.lastConfirmedLoadKg, reducedLoad),
+          previousAttemptedLoadKg: startingTarget,
+          consecutiveDoneCount: 0,
+          consecutiveFailCount: 0,
+          newlyIncreased: false,
+          nextSessionPlan: "retry"
         };
         note = "Second Fail - weight reduced by one increment.";
       } else {
         nextProgress = {
           ...nextProgress,
+          previousAttemptedLoadKg: startingTarget,
           consecutiveDoneCount: 0,
-          consecutiveFailCount: failCount
+          consecutiveFailCount: failCount,
+          newlyIncreased: false,
+          nextSessionPlan: "retry"
         };
-        note = "Repeat current weight.";
+        note = `Retry ${startingTarget} kg next session.`;
       }
     }
   }
@@ -245,6 +348,22 @@ export function applyProgressionResult({
     nextProgress = startAutomaticDeload(nextProgress, today);
     note = "Automatic deload active.";
   }
+
+  nextProgress = {
+    ...nextProgress,
+    lastAttemptDate: today,
+    outcomeHistory: [
+      ...(nextProgress.outcomeHistory || []),
+      {
+        date: today,
+        status: normalizedStatus,
+        attemptedLoadKg: startingTarget,
+        nextLoadKg: nextProgress.currentTargetWeightKg,
+        note
+      }
+    ].slice(-20),
+    nextSessionPlan: nextPlan(nextProgress, isAutomaticDeloadActive(nextProgress, today))
+  };
 
   return {
     progress: nextProgress,
@@ -279,13 +398,18 @@ export function startAutomaticDeload(
   progress: ExerciseProgressionState,
   today = isoDate()
 ): ExerciseProgressionState {
+  const deloadLoad = deloadedWeight(progress.currentTargetWeightKg);
   return {
     ...progress,
-    currentTargetWeightKg: deloadedWeight(progress.currentTargetWeightKg),
+    currentTargetWeightKg: deloadLoad,
+    lastConfirmedLoadKg: deloadLoad,
+    previousAttemptedLoadKg: progress.currentTargetWeightKg,
     consecutiveDoneCount: 0,
     consecutiveFailCount: 0,
     lastDeloadDate: today,
-    deloadUntilDate: addDays(today, deloadDays - 1)
+    deloadUntilDate: addDays(today, deloadDays - 1),
+    newlyIncreased: false,
+    nextSessionPlan: "deload"
   };
 }
 

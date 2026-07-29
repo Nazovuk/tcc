@@ -1,0 +1,98 @@
+# Progression Engine
+
+Date: 2026-07-29
+
+## User interaction
+
+The workout card only asks for one result per exercise:
+
+- `Done`
+- `Fail`
+
+`Done` means the user completed every prescribed working set at or above the lower end of the listed repetition range with acceptable form. TCC does not currently record per-set repetitions, so this is a trusted user confirmation rather than an independently verified result.
+
+## Stored state
+
+Each exercise stores progression state in `AppState.progression[exercise.id]`:
+
+- `currentTargetWeightKg`
+- `lastConfirmedLoadKg`
+- `previousAttemptedLoadKg`
+- `consecutiveDoneCount`
+- `consecutiveFailCount`
+- `requiredSuccesses`
+- `loadIncrementKg`
+- `progressionMode`
+- `equipmentType`
+- `minimumLoadKg`
+- `maximumLoadKg`
+- `availableLoadsKg`
+- `lastAttemptDate`
+- `lastProgressionDate`
+- `lastDeloadDate`
+- `deloadUntilDate`
+- `outcomeHistory`
+- `newlyIncreased`
+- `nextSessionPlan`
+- `tempoProgressionCount`
+
+Existing `tcc-state-v1` localStorage data is migrated by filling missing fields with safe defaults while preserving target weights, sessions, check-ins, photos, notes and previous deload dates.
+
+## Default progression
+
+For eligible loaded exercises:
+
+- First `Done` at a load keeps the same target and marks it confirmed.
+- Second consecutive `Done` schedules a load increase for the next occurrence.
+- Saturday low-fatigue pump exercises require 4 consecutive `Done` results.
+- Increases use the exercise's configured `progressionRule.incrementKg`.
+- Load is capped where equipment is known to be capped, such as Saturday dumbbells.
+- When load cannot increase because of a cap, TCC records an internal quality/tempo progression without requiring extra user input.
+
+## Failures
+
+If the first attempt at a newly increased load is marked `Fail`:
+
+- The next target returns to the last confirmed load.
+- The failed attempt remains in history.
+- The previously confirmed progression is preserved.
+
+If a confirmed load fails:
+
+- First isolated `Fail`: retry the same load.
+- Second consecutive `Fail`: reduce by one configured increment.
+- Three failures in the latest four exercise attempts: start an automatic exercise deload.
+
+## Automatic deload
+
+Automatic deload begins when:
+
+- An exercise records 3 failure events in its latest 4 attempts.
+- The programme records 5 Fail results within 14 days.
+- At least 6 weeks have passed since the latest deload and recent performance is declining.
+
+Deload behavior:
+
+- Target load is reduced by 10%.
+- Displayed sets are reduced by 40%.
+- Deload lasts 7 calendar days inclusive.
+- Counters reset.
+- No progression occurs during the deload.
+- After the deload, the reduced target remains the working target.
+
+## Undo
+
+Each result stores the previous exercise progression and a full previous progression snapshot. `Undo Last` restores:
+
+- Exercise history for the undone result.
+- Workout completion state.
+- Exercise target load.
+- Counters.
+- Program-level progression changes, including program deload effects.
+
+## Known limitations
+
+- TCC still does not record per-set reps, pain, or actual set quality.
+- Exercise equipment metadata is inferred from current exercises rather than fully authored per exercise.
+- Available load ladders are not yet modelled for every machine/cable/dumbbell.
+- The current app remains localStorage-only.

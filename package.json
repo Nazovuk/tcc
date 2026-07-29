@@ -7,7 +7,8 @@
     "dev:phone": "next dev -H 0.0.0.0",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "node tests/progression-engine.test.cjs"
   },
   "dependencies": {
     "@types/node": "^20.12.12",

@@ -35,6 +35,7 @@ import {
   initialProgressionState,
   isAutomaticDeloadActive,
   isWeightProgressionEligible,
+  normalizeProgressionState,
   isoDate,
   navyBodyFatEstimate,
   plateauDetected,
@@ -167,13 +168,14 @@ export default function Home() {
     const normalizedStatus: ResultStatus = status === "done" ? "done" : "failed";
     setState((current) => {
       const history = current.sessions.flatMap((session) => session.results);
+      const existing = current.sessions.find(
+        (session) => session.date === todayIso && session.templateId === todaysTemplate.id
+      );
+      if (existing?.results.some((result) => result.exerciseId === activeExercise.id)) {
+        return current;
+      }
       const previousProgression =
-        current.progression[activeExercise.id] || {
-          consecutiveDoneCount: 0,
-          consecutiveFailCount: 0,
-          currentTargetWeightKg: activeExercise.targetWeightKg,
-          tempoProgressionCount: 0
-        };
+        current.progression[activeExercise.id] || initialProgressionState(activeExercise);
       const progressionResult = applyProgressionResult({
         exercise: activeExercise,
         progress: previousProgression,
@@ -204,10 +206,8 @@ export default function Home() {
         previousProgression.currentTargetWeightKg,
         nextWeightKg,
         progressionNote,
-        previousProgression
-      );
-      const existing = current.sessions.find(
-        (session) => session.date === todayIso && session.templateId === todaysTemplate.id
+        previousProgression,
+        current.progression
       );
       const session: WorkoutSession =
         existing ||
@@ -248,26 +248,36 @@ export default function Home() {
       consecutiveDoneCount: 0,
       consecutiveFailCount: 0,
       currentTargetWeightKg: last.targetWeightKg,
+      lastConfirmedLoadKg: last.targetWeightKg,
+      previousAttemptedLoadKg: undefined,
+      requiredSuccesses: 0,
+      loadIncrementKg: 0,
+      progressionMode: "none",
+      equipmentType: "machine",
+      minimumLoadKg: 0,
+      outcomeHistory: [],
+      newlyIncreased: false,
+      nextSessionPlan: "repeat",
       tempoProgressionCount: 0
     };
-    setState((current) => ({
-      ...current,
-      templates: current.templates.map((template) => ({
-        ...template,
-        exercises: template.exercises.map((exercise) =>
-          exercise.id === last.exerciseId ? { ...exercise, targetWeightKg: last.targetWeightKg } : exercise
+    setState((current) => {
+      const restoredMap = last.previousProgressionSnapshot
+        ? last.previousProgressionSnapshot
+        : {
+            ...current.progression,
+            [last.exerciseId]: restoredProgression
+          };
+      return {
+        ...current,
+        templates: syncTemplatesWithProgression(current.templates, restoredMap),
+        progression: restoredMap,
+        sessions: current.sessions.map((session) =>
+          session.id === todaySession.id
+            ? { ...session, results: session.results.slice(0, -1), completed: false }
+            : session
         )
-      })),
-      progression: {
-        ...current.progression,
-        [last.exerciseId]: restoredProgression
-      },
-      sessions: current.sessions.map((session) =>
-        session.id === todaySession.id
-          ? { ...session, results: session.results.slice(0, -1), completed: false }
-          : session
-      )
-    }));
+      };
+    });
     const index = todaysTemplate.exercises.findIndex((exercise) => exercise.id === last.exerciseId);
     if (index >= 0) setActiveIndex(index);
   }
@@ -659,10 +669,13 @@ function ExerciseCard({
         <TargetBox label="Reps" value={exercise.targetReps} />
         <TargetBox label="Status" value={statusText} />
       </div>
+      <p className="mt-3 rounded-lg bg-white/[0.05] p-3 text-xs text-white/60">
+        Done means all working sets reached at least the low end of the rep range with acceptable form. The app trusts your tap; it does not verify reps automatically.
+      </p>
 
       <div className="mt-4 grid grid-cols-2 gap-2">
-        <ActionButton label="Done" tone="moss" onClick={() => onResult("done")} />
-        <ActionButton label="Fail" tone="dark" onClick={() => onResult("failed")} />
+        <ActionButton label="Done" tone="moss" disabled={completed} onClick={() => onResult("done")} />
+        <ActionButton label="Fail" tone="dark" disabled={completed} onClick={() => onResult("failed")} />
       </div>
       {completed && <p className="mt-3 rounded-lg bg-moss/10 p-3 text-sm text-moss">Logged. Progression updated automatically.</p>}
     </div>
@@ -843,7 +856,17 @@ function TargetBox({ label, value, icon }: { label: string; value: string; icon?
   );
 }
 
-function ActionButton({ label, tone, onClick }: { label: string; tone: "moss" | "aqua" | "ember" | "dark"; onClick: () => void }) {
+function ActionButton({
+  label,
+  tone,
+  disabled,
+  onClick
+}: {
+  label: string;
+  tone: "moss" | "aqua" | "ember" | "dark";
+  disabled?: boolean;
+  onClick: () => void;
+}) {
   const styles = {
     moss: "bg-moss text-night",
     aqua: "bg-aqua text-night",
@@ -851,7 +874,11 @@ function ActionButton({ label, tone, onClick }: { label: string; tone: "moss" | 
     dark: "bg-white/[0.08] text-white"
   };
   return (
-    <button onClick={onClick} className={`h-14 rounded-lg text-base font-bold ${styles[tone]}`}>
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`h-14 rounded-lg text-base font-bold ${styles[tone]} disabled:cursor-not-allowed disabled:opacity-45`}
+    >
       {label}
     </button>
   );
@@ -1485,17 +1512,24 @@ function mergeProgression(
   return Object.fromEntries(
     templates.flatMap((template) =>
       template.exercises.map((exercise) => {
-        const saved = savedProgression[exercise.id];
-        const base = initialProgressionState(exercise);
+        const saved = normalizeProgressionState(exercise, savedProgression[exercise.id]);
         return [
           exercise.id,
           {
-            ...base,
             ...saved,
             consecutiveDoneCount: saved?.consecutiveDoneCount ?? 0,
             consecutiveFailCount: saved?.consecutiveFailCount ?? 0,
             currentTargetWeightKg: saved?.currentTargetWeightKg ?? exercise.targetWeightKg,
+            lastConfirmedLoadKg: saved?.lastConfirmedLoadKg ?? saved?.currentTargetWeightKg ?? exercise.targetWeightKg,
             lastDeloadDate: saved?.lastDeloadDate ?? latestSavedDeload,
+            requiredSuccesses: saved?.requiredSuccesses ?? normalizeProgressionState(exercise).requiredSuccesses,
+            loadIncrementKg: saved?.loadIncrementKg ?? normalizeProgressionState(exercise).loadIncrementKg,
+            progressionMode: saved?.progressionMode ?? normalizeProgressionState(exercise).progressionMode,
+            equipmentType: saved?.equipmentType ?? normalizeProgressionState(exercise).equipmentType,
+            minimumLoadKg: saved?.minimumLoadKg ?? 0,
+            outcomeHistory: saved?.outcomeHistory ?? [],
+            newlyIncreased: saved?.newlyIncreased ?? false,
+            nextSessionPlan: saved?.nextSessionPlan ?? "repeat",
             tempoProgressionCount: saved?.tempoProgressionCount ?? 0
           }
         ];
