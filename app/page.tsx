@@ -21,7 +21,7 @@ import {
   Wand2,
   X
 } from "lucide-react";
-import { ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/components/ai-coach";
 import { AccountSettingsPanel } from "@/components/account-settings";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
@@ -1588,8 +1588,23 @@ function MetricsScreen({
 }) {
   const [validationMessage, setValidationMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [editingMetricId, setEditingMetricId] = useState<string>();
+  const checkInFormRef = useRef<HTMLFormElement>(null);
   const sorted = [...state.metrics].sort((a, b) => b.date.localeCompare(a.date));
   const existingForDate = state.metrics.find((metric) => metric.id === metricDraft.id) || state.metrics.find((metric) => metric.date === metricDraft.date);
+
+  useEffect(() => {
+    bodyEditDiagnostic("history-rendered", metricDraft.id, { historyCount: sorted.length });
+  }, [metricDraft.id, sorted.length]);
+
+  useEffect(() => {
+    if (!metricDraft.id || metricDraft.id !== editingMetricId) return;
+    bodyEditDiagnostic("form-hydrated", metricDraft.id);
+    checkInFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const dateControl = checkInFormRef.current?.querySelector<HTMLInputElement>('input[type="date"]');
+    dateControl?.focus({ preventScroll: true });
+    bodyEditDiagnostic("form-rendered", metricDraft.id);
+  }, [editingMetricId, metricDraft.id]);
 
   function applyDate(value: string) {
     const existing = state.metrics.find((metric) => metric.date === value);
@@ -1612,6 +1627,9 @@ function MetricsScreen({
   }
 
   function editMetric(metric: BodyMetric) {
+    bodyEditDiagnostic("edit-handler-entered", metric.id);
+    bodyEditDiagnostic("record-located", metric.id);
+    setEditingMetricId(metric.id);
     setMetricDraft({
       id: metric.id,
       date: metric.date,
@@ -1628,6 +1646,7 @@ function MetricsScreen({
       lightingConsistency: metric.photoMetadata?.front?.lightingConsistency || "unknown",
       postureConsistency: metric.photoMetadata?.front?.postureConsistency || "unknown"
     });
+    bodyEditDiagnostic("draft-update-requested", metric.id);
   }
 
   async function updatePhoto(key: "photoFront" | "photoSide" | "photoBack", file?: File) {
@@ -1663,7 +1682,12 @@ function MetricsScreen({
           ))}
         </div>
       </details>
-      <form onSubmit={submitMetric} noValidate>
+      <form ref={checkInFormRef} onSubmit={submitMetric} noValidate>
+      {editingMetricId && existingForDate?.id === editingMetricId && (
+        <p role="status" className="mb-3 rounded-lg border border-aqua/30 bg-aqua/10 p-3 text-sm font-semibold text-aqua">
+          Editing this historical check-in. Update the values below, then select Update Check-In.
+        </p>
+      )}
       <label className="block rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-sm">
         <span className="text-aqua">Check-in Sunday</span>
         <input
@@ -1740,7 +1764,7 @@ function MetricsScreen({
           <div key={metric.id} className="rounded-lg border border-white/10 bg-white/[0.06] p-3">
             <div className="flex items-center justify-between gap-2">
               <p className="font-bold">{metric.date}</p>
-              <div className="flex items-center gap-1"><p className="text-sm text-aqua">Est. body fat {navyBodyFatEstimate(metric, state.settings.heightCm) || "n/a"}%</p><button type="button" onClick={() => editMetric(metric)} className="flex h-9 w-9 items-center justify-center rounded-md bg-white/[0.08] text-aqua" aria-label={`Edit check-in for ${metric.date}`}><Pencil size={15} /></button><button type="button" onClick={() => { if (window.confirm(`Delete the body check-in for ${formatLongDate(metric.date)}? This will remove the measurement from synced devices. Local progress photos are handled separately.`)) deleteMetric(metric); }} className="flex h-9 w-9 items-center justify-center rounded-md bg-ember/10 text-ember" aria-label={`Delete check-in for ${metric.date}`}><Trash2 size={15} /></button></div>
+              <div className="flex items-center gap-1"><p className="text-sm text-aqua">Est. body fat {navyBodyFatEstimate(metric, state.settings.heightCm) || "n/a"}%</p><button type="button" onPointerDown={() => bodyEditDiagnostic("pointer-received", metric.id)} onClick={() => { bodyEditDiagnostic("react-click-received", metric.id); editMetric(metric); }} className="flex h-9 w-9 items-center justify-center rounded-md bg-white/[0.08] text-aqua" aria-label={`Edit check-in for ${metric.date}`}><Pencil size={15} /></button><button type="button" onClick={() => { if (window.confirm(`Delete the body check-in for ${formatLongDate(metric.date)}? This will remove the measurement from synced devices. Local progress photos are handled separately.`)) deleteMetric(metric); }} className="flex h-9 w-9 items-center justify-center rounded-md bg-ember/10 text-ember" aria-label={`Delete check-in for ${metric.date}`}><Trash2 size={15} /></button></div>
             </div>
             <p className="mt-1 text-sm text-white/65">Waist {metric.waistCm} cm, weight {metric.weightKg} kg</p>
             {metric.notes && <p className="mt-2 text-sm text-white/55">{metric.notes}</p>}
@@ -2064,6 +2088,18 @@ function bodySubmitDiagnostic(stage: string, id: string, editMode: boolean) {
   let hash = 0;
   for (let index = 0; index < id.length; index += 1) hash = Math.imul(31, hash) + id.charCodeAt(index) | 0;
   console.info("[TCC body submit]", { stage, editMode, recordIdHash: (hash >>> 0).toString(16) });
+}
+
+function bodyEditDiagnostic(stage: string, id?: string, details?: Record<string, number>) {
+  if (typeof window === "undefined" || window.localStorage.getItem("tcc-sync-debug") !== "1") return;
+  const recordIdHash = id ? hashDiagnosticId(id) : undefined;
+  console.info("[TCC body edit]", { stage, recordIdHash, ...details });
+}
+
+function hashDiagnosticId(id: string) {
+  let hash = 0;
+  for (let index = 0; index < id.length; index += 1) hash = Math.imul(31, hash) + id.charCodeAt(index) | 0;
+  return (hash >>> 0).toString(16);
 }
 
 function formatLongDate(value: string) {

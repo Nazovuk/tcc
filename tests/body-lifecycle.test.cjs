@@ -35,10 +35,16 @@ assert.match(page, /Check-in updated for/, "ordinary same-record edits report up
 assert.match(page, /same-date records were merged/, "duplicate messaging includes the actual merged count");
 assert.match(page, /Check-in for .* is unchanged/, "unchanged repeat submission is distinguished");
 assert.match(page, /Check-in deleted for/, "local deletion immediately reports a visible success message");
-assert.match(page, /<form onSubmit=\{submitMetric\} noValidate>/, "historical edit has one explicit form submission owner");
+assert.match(page, /<form ref=\{checkInFormRef\} onSubmit=\{submitMetric\} noValidate>/, "historical edit has one explicit form submission owner");
 assert.match(page, /<button type="submit" disabled=\{submitting\}/, "Update Check-In submits through the form exactly once while guarded");
 assert.match(page, /Enter a valid date, weight, and waist measurement/, "invalid historical edits show a visible validation error");
 assert.match(page, /bodySubmitDiagnostic\("submit-entered"/, "submit entry is diagnosable without body values");
+assert.match(page, /onPointerDown=\{\(\) => bodyEditDiagnostic\("pointer-received", metric\.id\)\}/, "history edit records pointer delivery behind the debug flag");
+assert.match(page, /bodyEditDiagnostic\("react-click-received", metric\.id\)/, "history edit records React click delivery behind the debug flag");
+assert.match(page, /setEditingMetricId\(metric\.id\)/, "history edit enters a distinct edit state before hydrating the draft");
+assert.match(page, /checkInFormRef\.current\?\.scrollIntoView/, "history edit brings the existing form into view");
+assert.match(page, /dateControl\?\.focus\(\{ preventScroll: true \}\)/, "history edit moves keyboard focus into the hydrated form");
+assert.match(page, /Editing this historical check-in/, "history edit has visible state feedback instead of a silent draft-only update");
 assert.match(page, /tombstones: \[\.\.\./, "delete immediately creates a durable local tombstone");
 assert.match(page, /window\.confirm\(`Delete the body check-in/, "delete requires explicit date-specific confirmation");
 
