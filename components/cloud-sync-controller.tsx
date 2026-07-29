@@ -9,6 +9,7 @@ import {
   fetchCloudState,
   hydrateCloudState,
   processCloudQueue,
+  retryCloudMutations,
   type CloudSyncTelemetry
 } from "@/lib/cloud-sync";
 import type { AppState } from "@/lib/types";
@@ -97,7 +98,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     }
   }, [onHydrate, telemetry]);
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async (forceRetry = false) => {
     const client = createSupabaseBrowserClient();
     const id = userId.current;
     if (!client || !id || !ready.current) return;
@@ -107,6 +108,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     }
     await telemetry(id, { state: "syncing" });
     try {
+      if (forceRetry) await retryCloudMutations(id);
       const result = await processCloudQueue(client, id, latestState.current);
       const syncedAt = result.report?.completedAt;
       await telemetry(id, { state: result.telemetry.pendingCount ? "pending" : "synced", lastSuccessfulSyncAt: syncedAt });
@@ -195,7 +197,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       const command = (event as CustomEvent<CloudCommand>).detail;
       if (command === "load") void refresh("load");
       else if (command === "refresh") void refresh("background");
-      else void flush();
+      else void flush(true);
     };
     window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVisibility);

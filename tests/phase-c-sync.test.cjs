@@ -12,6 +12,7 @@ assert.match(cloudSync, /syncLocalState\(client, userId, state\)/, "one queue fl
 assert.match(cloudSync, /queueLocks\.has\(userId\)/, "only one queue processor runs per browser context and user");
 assert.match(cloudSync, /retryCount: entry\.retryCount \+ 1/, "failed queue entries advance bounded retry state");
 assert.match(cloudSync, /new Date\("9999-12-31T00:00:00\.000Z"\)/, "permanent failures remain visible without a retry spin");
+assert.match(cloudSync, /export async function retryCloudMutations/, "manual recovery can explicitly retry retained queue entries");
 assert.doesNotMatch(cloudSync, /access_token|service_role|SUPABASE_SERVICE_ROLE_KEY/, "queue code never stores credentials");
 
 const controller = fs.readFileSync("components/cloud-sync-controller.tsx", "utf8");

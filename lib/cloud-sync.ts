@@ -374,6 +374,12 @@ export async function cloudQueueTelemetry(userId: string): Promise<Pick<CloudSyn
   return { pendingCount: entries.length, failedCount: entries.filter((entry) => Boolean(entry.lastError)).length, retryAt };
 }
 
+/** Manual recovery makes retained validation/network errors eligible for one deliberate retry. */
+export async function retryCloudMutations(userId: string) {
+  const now = new Date().toISOString();
+  await Promise.all((await queueEntries(userId)).map((entry) => putQueueEntry({ ...entry, nextRetryAt: now, lastError: undefined })));
+}
+
 /** A queued mutation is a delivery request for the current locally persisted canonical state, not a duplicate data payload. */
 export async function processCloudQueue(client: SupabaseClient, userId: string, state: AppState): Promise<{ processed: number; report?: CloudImportReport; telemetry: Pick<CloudSyncTelemetry, "pendingCount" | "failedCount" | "retryAt"> }> {
   if (queueLocks.has(userId)) return { processed: 0, telemetry: await cloudQueueTelemetry(userId) };
