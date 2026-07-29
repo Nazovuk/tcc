@@ -18,7 +18,17 @@ export type ExerciseType = "compound" | "isolation" | "cardio" | "core";
 export type ResultStatus = "done" | "failed";
 export type LegacyResultStatus = "tooEasy" | "tooHard";
 export type ProgressionMode = "load" | "repetition-first" | "bodyweight" | "none";
-export type EquipmentType = "barbell" | "dumbbell-pair" | "cable-stack" | "machine" | "bodyweight" | "cardio" | "mobility";
+export type EquipmentType =
+  | "barbell"
+  | "barbell-lower"
+  | "dumbbell-pair"
+  | "cable-stack"
+  | "plate-loaded-machine"
+  | "selectorised-machine"
+  | "bodyweight"
+  | "assisted-bodyweight"
+  | "cardio"
+  | "mobility";
 export type NextSessionPlan = "repeat" | "increase" | "retry" | "deload" | "quality";
 
 export interface ExerciseAlternative {

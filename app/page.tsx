@@ -10,6 +10,7 @@ import {
   Dumbbell,
   Flame,
   HeartPulse,
+  Info,
   LineChart,
   RefreshCcw,
   Settings,
@@ -255,7 +256,7 @@ export default function Home() {
       requiredSuccesses: 0,
       loadIncrementKg: 0,
       progressionMode: "none",
-      equipmentType: "machine",
+      equipmentType: "selectorised-machine",
       minimumLoadKg: 0,
       outcomeHistory: [],
       newlyIncreased: false,
@@ -692,15 +693,22 @@ function ExerciseCard({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2 text-sm">
+      <div className="grid grid-cols-3 gap-2 text-sm">
         <TargetBox label="Target weight" value={targetLabel} />
         <TargetBox label="Sets" value={`${displaySets}`} />
         <TargetBox label="Reps" value={exercise.targetReps} />
-        <TargetBox label="Status" value={statusText} />
       </div>
-      <p className="mt-3 rounded-lg bg-white/[0.05] p-3 text-xs text-white/60">
-        Done means all working sets reached at least the low end of the rep range with acceptable form. The app trusts your tap; it does not verify reps automatically.
-      </p>
+      <div className="mt-3 flex items-start gap-2 rounded-lg bg-white/[0.05] px-3 py-2 text-xs text-white/65">
+        <span className="min-w-0 flex-1">{statusText}</span>
+        <button
+          type="button"
+          className="shrink-0 rounded-full text-aqua focus:outline-none focus:ring-2 focus:ring-aqua"
+          title="Done means all working sets reached at least the low end of the rep range with acceptable form. The app trusts your tap; it does not verify reps automatically."
+          aria-label="What Done means"
+        >
+          <Info size={16} />
+        </button>
+      </div>
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <ActionButton label="Done" tone="moss" disabled={completed} onClick={() => onResult("done")} />

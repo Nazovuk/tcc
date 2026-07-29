@@ -38,16 +38,30 @@ Each exercise stores progression state in `AppState.progression[exercise.id]`:
 
 Existing `tcc-state-v1` localStorage data is migrated by filling missing fields with safe defaults while preserving target weights, sessions, check-ins, photos, notes and previous deload dates.
 
-## Default progression
+## State transitions
 
 For eligible loaded exercises:
 
-- First `Done` at a load keeps the same target and marks it confirmed.
-- Second consecutive `Done` schedules a load increase for the next occurrence.
+- First `Done` at a load keeps the same target and shows `Confirmed 1/2`.
+- Second consecutive `Done` schedules the next configured load for the next occurrence of that exercise.
+- The completed session keeps its attempted load in history; only the next target changes.
 - Saturday low-fatigue pump exercises require 4 consecutive `Done` results.
 - Increases use the exercise's configured `progressionRule.incrementKg`.
 - Load is capped where equipment is known to be capped, such as Saturday dumbbells.
 - When load cannot increase because of a cap, TCC records an internal quality/tempo progression without requiring extra user input.
+
+## Equipment-specific progression
+
+Progression is configured from each active exercise, not one global increment:
+
+- Barbell upper body: small fixed jumps from the exercise rule, usually 2.5 kg.
+- Barbell lower body: lower-body barbell jumps from the exercise rule, usually 2.5 kg.
+- Dumbbell pairs: dumbbell-pair loading with small jumps and known Saturday caps where relevant.
+- Cable stack: cable-stack loading using the exercise's cable increment.
+- Plate-loaded machine: larger machine-compatible jumps, such as leg press.
+- Selectorised machine: selector-stack compatible jumps for stable machine work.
+- Bodyweight, assisted bodyweight, mobility, rehabilitation and cardio: no automatic load increase.
+- Saturday capped dumbbell work: no increase beyond two 10 kg dumbbells; once capped, progression is tracked internally as quality/tempo progress.
 
 ## Failures
 
@@ -60,7 +74,8 @@ If the first attempt at a newly increased load is marked `Fail`:
 If a confirmed load fails:
 
 - First isolated `Fail`: retry the same load.
-- Second consecutive `Fail`: reduce by one configured increment.
+- Second consecutive `Fail`: reduce by one valid configured increment, or roughly 5% when no fixed increment exists.
+- The last known successful baseline is preserved even when the next target is reduced.
 - Three failures in the latest four exercise attempts: start an automatic exercise deload.
 
 ## Automatic deload

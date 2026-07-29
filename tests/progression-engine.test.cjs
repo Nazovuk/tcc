@@ -79,7 +79,24 @@ function runSequence(exercise, statuses, startDate = "2026-07-06") {
   const rows = runSequence(bench, ["failed", "failed"]);
   assert.strictEqual(rows[0].progress.currentTargetWeightKg, 70);
   assert.strictEqual(rows[1].progress.currentTargetWeightKg, 67.5);
+  assert.strictEqual(rows[1].progress.lastConfirmedLoadKg, 70);
   assert.strictEqual(rows[1].progress.consecutiveFailCount, 0);
+}
+
+{
+  const progress = training.initialProgressionState(bench);
+  assert.strictEqual(progress.equipmentType, "barbell");
+  assert.ok(progress.availableLoadsKg.includes(72.5));
+  assert.match(training.progressionStatusText(bench, progress), /Increase after 2 Done results/);
+}
+
+{
+  const legPress = templates
+    .find((template) => template.id === "lower-strength")
+    .exercises.find((exercise) => exercise.id === "leg-press");
+  const progress = training.initialProgressionState(legPress);
+  assert.strictEqual(progress.equipmentType, "plate-loaded-machine");
+  assert.ok(progress.availableLoadsKg.includes(155));
 }
 
 {
