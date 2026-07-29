@@ -17,7 +17,7 @@ html {
 }
 
 body {
-  min-height: 100%;
+  min-height: 100svh;
   margin: 0;
   background:
     radial-gradient(circle at 15% 0%, rgba(85, 214, 190, 0.12), transparent 28rem),
@@ -34,7 +34,38 @@ textarea {
 }
 
 .safe-bottom {
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* viewport-fit=cover is deliberate: the shell owns the device insets once. */
+.app-shell {
+  min-height: 100svh;
+  min-height: 100dvh;
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+}
+
+.app-header {
+  top: env(safe-area-inset-top, 0px);
+}
+
+.app-bottom-nav {
+  padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+  padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+}
+
+.app-dialog-backdrop {
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+}
+
+.app-fullscreen-sheet {
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
 }
 
 .scrollbar-none {

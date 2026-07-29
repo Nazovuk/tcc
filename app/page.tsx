@@ -467,9 +467,9 @@ export default function Home() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col px-4 pb-28 pt-4 text-chalk sm:max-w-lg">
-      <header className="sticky top-0 z-20 -mx-4 border-b border-white/10 bg-night/92 px-4 pb-3 pt-3 backdrop-blur">
-        <div className="flex items-start justify-between gap-3">
+    <main className="app-shell mx-auto flex w-full max-w-md flex-col text-chalk sm:max-w-lg">
+      <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-aqua/30 bg-aqua/10 text-xs font-black tracking-[0.08em] text-aqua" aria-hidden="true">
               TCC
@@ -479,25 +479,23 @@ export default function Home() {
               <p className="whitespace-nowrap text-[10px] text-white/60">by Nazov Ventures</p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <label className="flex h-11 items-center gap-2 rounded-lg border border-white/10 bg-white/[0.06] px-2 text-xs text-white/75">
+          <div className="shrink-0 rounded-lg border border-moss/40 bg-moss/10 px-2 py-1.5 text-right sm:col-start-3 sm:row-start-1">
+            <p className="text-[10px] text-white/60">Days left</p>
+            <p className="text-base font-bold text-moss">{daysUntil(state.settings.targetDate, today)}</p>
+          </div>
+          <label className="col-span-2 flex h-11 w-full items-center gap-2 rounded-lg border border-white/10 bg-white/[0.06] px-3 text-xs text-white/75 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:w-auto">
               <CalendarDays size={16} className="shrink-0 text-aqua" />
               <input
                 type="date"
                 value={viewedDateIso}
                 onChange={(event) => selectViewedDate(event.target.value)}
                 aria-label="View programme date"
-                className="w-[7.2rem] bg-transparent font-semibold outline-none"
+                className="min-w-0 flex-1 bg-transparent font-semibold outline-none sm:w-[7.2rem] sm:flex-none"
               />
-            </label>
-            <div className="rounded-lg border border-moss/40 bg-moss/10 px-2 py-1.5 text-right">
-              <p className="text-[10px] text-white/60">Days left</p>
-              <p className="text-base font-bold text-moss">{daysUntil(state.settings.targetDate, today)}</p>
-            </div>
-          </div>
+          </label>
         </div>
         {viewedMode !== "today" && (
-          <div className="mt-2 flex items-center justify-between gap-3 text-xs">
+          <div className="mt-2 flex flex-col items-start gap-2 text-xs sm:flex-row sm:items-center sm:justify-between">
             <span className="text-aqua">
               {viewedMode === "future" ? "Previewing future session" : "Reviewing past session"} ·{" "}
               {formatProgrammeDate(viewedDate)}
@@ -505,7 +503,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => selectViewedDate(todayIso)}
-              className="h-8 shrink-0 rounded-md bg-white/[0.08] px-3 font-bold text-white"
+              className="h-9 shrink-0 rounded-md bg-white/[0.08] px-3 font-bold text-white"
             >
               Return to today
             </button>
@@ -637,7 +635,7 @@ export default function Home() {
         />
       )}
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-white/10 bg-night/95 px-2 pb-2 pt-2 backdrop-blur sm:max-w-lg">
+      <nav className="app-bottom-nav fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-white/10 bg-night/95 pb-2 pt-2 backdrop-blur sm:max-w-lg">
         <div className="grid grid-cols-5 gap-1 safe-bottom">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -713,7 +711,7 @@ function HealthSummaryReserved() {
 
 function BackupReminderSheet({ onExport, onSnooze, onClose }: { onExport: () => void; onSnooze: () => void; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-end bg-night/75 p-4 backdrop-blur-sm sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-labelledby="backup-reminder-title">
+    <div className="app-dialog-backdrop fixed inset-0 z-[60] flex items-end bg-night/75 p-4 backdrop-blur-sm sm:items-center sm:justify-center" role="dialog" aria-modal="true" aria-labelledby="backup-reminder-title">
       <div className="w-full max-w-sm rounded-lg border border-white/10 bg-graphite p-5 shadow-glow">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -1014,7 +1012,7 @@ function ResultConfirmationDialog({
   onConfirm: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-night/90 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div className="app-dialog-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-night/90 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
       <div className="w-full max-w-sm rounded-lg border border-white/10 bg-graphite p-5 shadow-glow">
         <p className="text-xs uppercase tracking-[0.15em] text-aqua">
           {viewingMode === "future" ? "Future session" : "Past session"}
@@ -1047,7 +1045,7 @@ function ExerciseMediaModal({ exercise, onClose }: { exercise: Exercise; onClose
   }, []);
   return (
     <div
-      className="fixed inset-0 z-50 flex bg-night/90 backdrop-blur-sm sm:items-center sm:justify-center"
+      className="app-fullscreen-sheet fixed inset-0 z-50 flex bg-night/90 backdrop-blur-sm sm:items-center sm:justify-center"
       role="dialog"
       aria-modal="true"
       aria-labelledby="exercise-media-title"

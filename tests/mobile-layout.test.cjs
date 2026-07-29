@@ -1,0 +1,19 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+
+const layout = fs.readFileSync("app/layout.tsx", "utf8");
+const css = fs.readFileSync("app/globals.css", "utf8");
+const page = fs.readFileSync("app/page.tsx", "utf8");
+
+assert.match(layout, /viewportFit:\s*"cover"/, "cover viewport requires shell compensation");
+assert.match(css, /\.app-shell[\s\S]*safe-area-inset-top/, "shell protects the status-bar area");
+assert.match(css, /\.app-shell[\s\S]*safe-area-inset-right[\s\S]*safe-area-inset-bottom[\s\S]*safe-area-inset-left/, "shell protects every edge");
+assert.match(css, /min-height:\s*100dvh/, "shell uses dynamic mobile viewport height");
+assert.match(css, /\.app-bottom-nav[\s\S]*safe-area-inset-left/, "bottom navigation protects horizontal insets");
+assert.match(css, /\.safe-bottom[\s\S]*safe-area-inset-bottom/, "bottom navigation clears the home indicator");
+assert.match(page, /app-shell/, "page uses the safe application shell");
+assert.match(page, /grid-cols-\[minmax\(0,1fr\)_auto\]/, "narrow header uses deliberate rows");
+assert.match(page, /col-span-2 flex h-11 w-full/, "date control expands onto its own narrow-screen row");
+assert.doesNotMatch(page, /min-h-screen/, "page does not rely on legacy 100vh utility");
+
+console.log("mobile layout tests passed");
