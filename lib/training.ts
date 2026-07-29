@@ -291,7 +291,7 @@ export function applyProgressionResult({
   today: string;
   history: ResultLike[];
 }): { progress: ExerciseProgressionState; nextWeightKg: number; note: string } {
-  const normalizedStatus = status === "done" ? "done" : "failed";
+  const normalizedStatus: ResultStatus = status === "done" ? "done" : "failed";
   const currentProgress = normalizeProgressionState(exercise, progress);
   const startingTarget = currentProgress.currentTargetWeightKg;
   const activeDeload = isAutomaticDeloadActive(currentProgress, today);
