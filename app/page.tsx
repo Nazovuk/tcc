@@ -19,7 +19,7 @@ import {
   Wand2,
   X
 } from "lucide-react";
-import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/components/ai-coach";
 import { AccountSettingsPanel } from "@/components/account-settings";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
@@ -131,6 +131,7 @@ const emptyState: AppState = {
 
 export default function Home() {
   const [state, setState] = useState<AppState>(emptyState);
+  const [cloudIsolated, setCloudIsolated] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>("today");
   const [activeIndex, setActiveIndex] = useState(0);
   const [mediaExercise, setMediaExercise] = useState<Exercise | null>(null);
@@ -194,8 +195,14 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    if (cloudIsolated) return;
     window.localStorage.setItem(storageKey, JSON.stringify(state));
-  }, [state]);
+  }, [cloudIsolated, state]);
+
+  const isolateCloudAccount = useCallback(() => {
+    setCloudIsolated(true);
+    setState(emptyState);
+  }, []);
 
   const today = useMemo(() => parseLocalDate(todayIso), [todayIso]);
   const viewedDate = useMemo(() => parseLocalDate(viewedDateIso), [viewedDateIso]);
@@ -474,7 +481,7 @@ export default function Home() {
 
   return (
     <main className="app-shell mx-auto flex w-full max-w-md flex-col text-chalk sm:max-w-lg">
-      <CloudSyncController state={state} onHydrate={setState} />
+      <CloudSyncController state={state} onHydrate={setState} onAccountIsolation={isolateCloudAccount} />
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
         <div className="app-header-grid grid items-center gap-2">
           <div className="flex min-w-0 items-center gap-1.5">

@@ -22,6 +22,7 @@ assert.match(controller, /document\.addEventListener\("visibilitychange"/, "fore
 assert.match(controller, /REFRESH_INTERVAL_MS = 5 \* 60_000/, "background refresh has a bounded five-minute freshness interval rather than polling");
 assert.match(controller, /Sync pending changes before loading cloud data/, "manual load refuses to overwrite pending local changes");
 assert.match(controller, /OWNER_KEY/, "hydrated cache ownership is tracked per signed-in account");
+assert.match(controller, /onAccountIsolation\(\)/, "a second account cannot retain another account's in-memory cache");
 assert.doesNotMatch(controller, /Google Health|fitness\.activity|fitness\.body/i, "Phase C introduces no Google Health code");
 
 console.log("phase C sync tests passed");

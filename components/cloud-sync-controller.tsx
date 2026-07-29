@@ -53,7 +53,7 @@ function mutationSummary(state: AppState) {
  * A single browser-context coordinator: local state is written first by Home,
  * then this component coalesces an idempotent canonical-state delivery request.
  */
-export function CloudSyncController({ state, onHydrate }: { state: AppState; onHydrate: (state: AppState) => void }) {
+export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { state: AppState; onHydrate: (state: AppState) => void; onAccountIsolation: () => void }) {
   const latestState = useRef(state);
   const userId = useRef<string>();
   const ready = useRef(false);
@@ -147,6 +147,7 @@ export function CloudSyncController({ state, onHydrate }: { state: AppState; onH
       } else if (!owner || owner === data.user.id) {
         window.localStorage.setItem(OWNER_KEY, data.user.id);
       } else {
+        onAccountIsolation();
         await telemetry(data.user.id, { state: "attention", lastError: "This device cache belongs to another TCC account. Load cloud only after switching devices or clearing local device data." });
         return;
       }
@@ -165,7 +166,7 @@ export function CloudSyncController({ state, onHydrate }: { state: AppState; onH
       if (session.user.id !== userId.current) void start(browserClient);
     });
     return () => { active = false; subscription.subscription.unsubscribe(); window.clearTimeout(timer.current); };
-  }, [flush, onHydrate, telemetry]);
+  }, [flush, onAccountIsolation, onHydrate, telemetry]);
 
   useEffect(() => {
     if (!ready.current || !userId.current) return;
