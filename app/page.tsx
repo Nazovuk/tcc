@@ -20,7 +20,9 @@ import {
   Wand2
 } from "lucide-react";
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/components/ai-coach";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
+import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { AppState, BodyMetric, Exercise, ExerciseProgressionState, ResultStatus, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 import {
@@ -85,13 +87,15 @@ const defaultReadiness: WorkoutSession["readiness"] = {
 };
 
 const emptyState: AppState = {
+  schemaVersion: 2,
   templates: workoutTemplates,
   sessions: [],
   metrics: defaultMetrics,
   settings: defaultSettings,
   exerciseNotes: {},
   deloadDates: [],
-  progression: buildInitialProgression(workoutTemplates)
+  progression: buildInitialProgression(workoutTemplates),
+  aiCoach: defaultAICoachState
 };
 
 export default function Home() {
@@ -159,6 +163,8 @@ export default function Home() {
   const startMetric = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date))[0];
   const consistency = workoutConsistency(state);
   const plateau = plateauDetected(state.metrics, consistency);
+  const latestCoachReport = latestAICoachReport(state.aiCoach);
+  const currentCoachReport = latestCoachReport && isCurrentCoachReport(latestCoachReport.generatedAt) ? latestCoachReport : undefined;
 
   function updateSetting<K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) {
     setState((current) => ({ ...current, settings: { ...current.settings, [key]: value } }));
@@ -361,6 +367,7 @@ export default function Home() {
           <WaistMilestoneCard latest={latestMetric} start={startMetric} state={state} />
           {checkInMissing && <CheckInReminder />}
           <BackupReminder state={state} />
+          <AICoachTodayCard report={currentCoachReport} onOpen={() => setActiveTab("dashboard")} />
           {!todaysTemplate ? (
             <RestDayCard />
           ) : (
@@ -406,6 +413,7 @@ export default function Home() {
           plateau={plateau}
           latestMetric={latestMetric}
           startMetric={startMetric}
+          setState={setState}
         />
       )}
       {activeTab === "metrics" && (
@@ -426,6 +434,7 @@ export default function Home() {
           restoreText={restoreText}
           setRestoreText={setRestoreText}
           restoreBackup={restoreBackup}
+          setState={setState}
         />
       )}
 
@@ -1016,13 +1025,15 @@ function DashboardScreen({
   consistency,
   plateau,
   latestMetric,
-  startMetric
+  startMetric,
+  setState
 }: {
   state: AppState;
   consistency: number;
   plateau: boolean;
   latestMetric?: BodyMetric;
   startMetric?: BodyMetric;
+  setState: React.Dispatch<React.SetStateAction<AppState>>;
 }) {
   const [copiedExport, setCopiedExport] = useState(false);
   const bodyFat = latestMetric ? navyBodyFatEstimate(latestMetric, state.settings.heightCm) : null;
@@ -1043,6 +1054,7 @@ function DashboardScreen({
   return (
     <section className="space-y-4 pt-4">
       <h2 className="text-2xl font-bold">Progress Dashboard</h2>
+      <AICoachProgressPanel state={state} setState={setState} />
       <div className="grid grid-cols-2 gap-2">
         <StatCard label="Current week" value={`${currentWeekNumber()}`} tone="aqua" />
         <StatCard label="Weeks left" value={`${weeksUntil(state.settings.targetDate)}`} tone="moss" />
@@ -1079,7 +1091,8 @@ function DashboardScreen({
         </div>
       )}
       <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
-        <h3 className="font-bold text-moss">Coach Review</h3>
+        <h3 className="font-bold text-moss">TCC Rule-Based Review</h3>
+        <p className="mt-1 text-xs text-white/50">Calculated locally from simple app rules; this is not AI analysis.</p>
         <div className="mt-3 space-y-2 text-sm text-white/75">
           {coachNotes.map((note) => (
             <p key={note} className="rounded-md bg-night/60 p-3">{note}</p>
@@ -1410,7 +1423,8 @@ function SettingsScreen({
   exportBackup,
   restoreText,
   setRestoreText,
-  restoreBackup
+  restoreBackup,
+  setState
 }: {
   state: AppState;
   updateSetting: <K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) => void;
@@ -1419,10 +1433,12 @@ function SettingsScreen({
   restoreText: string;
   setRestoreText: (value: string) => void;
   restoreBackup: () => void;
+  setState: React.Dispatch<React.SetStateAction<AppState>>;
 }) {
   return (
     <section className="space-y-4 pt-4">
       <h2 className="text-2xl font-bold">Settings</h2>
+      <AICoachSettingsPanel state={state} setState={setState} />
       <div className="grid grid-cols-2 gap-2">
         <SettingNumber label="Bodyweight kg" value={state.settings.bodyweightKg} onChange={(value) => updateSetting("bodyweightKg", value)} />
         <SettingNumber label="Height cm" value={state.settings.heightCm} onChange={(value) => updateSetting("heightCm", value)} />
@@ -1563,6 +1579,7 @@ function normalizeState(state: Partial<AppState>): AppState {
   const progression = mergeProgression(state.progression || {}, templates, state.deloadDates || []);
   const syncedTemplates = syncTemplatesWithProgression(templates, progression);
   return {
+    schemaVersion: 2,
     templates: syncedTemplates,
     sessions: state.sessions || [],
     metrics: dedupeMetrics(state.metrics || defaultMetrics),
@@ -1570,8 +1587,14 @@ function normalizeState(state: Partial<AppState>): AppState {
     exerciseNotes: state.exerciseNotes || {},
     deloadDates: state.deloadDates || [],
     progression,
+    aiCoach: normalizeAICoachState(state.aiCoach),
     lastBackupAt: state.lastBackupAt
   };
+}
+
+function isCurrentCoachReport(generatedAt: string): boolean {
+  const generated = new Date(generatedAt).getTime();
+  return Number.isFinite(generated) && Date.now() - generated <= 8 * 24 * 60 * 60 * 1000;
 }
 
 function dedupeMetrics(metrics: BodyMetric[]): BodyMetric[] {

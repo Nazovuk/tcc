@@ -1,0 +1,169 @@
+# TCC AI Coach
+
+## Architecture
+
+TCC keeps workouts, progression, check-ins, photos and reports in the existing browser state under `tcc-state-v1`. The AI Coach adds one server-side Next.js route:
+
+1. The browser builds a small, consent-filtered snapshot from selected TCC categories.
+2. The user reviews those categories and explicitly confirms the request.
+3. `POST /api/ai-coach` enforces request, snapshot, photo and response limits.
+4. `lib/ai-coach-provider.ts` calls the configured provider from the server.
+5. The route validates the structured report before returning it.
+6. The browser stores the valid report only when report-history retention is enabled.
+
+The browser never receives the API key. The key is not written to local storage, JSON backups, exported summaries or provider payloads.
+
+The provider adapter currently supports the OpenAI Responses API. The UI and stored report depend on the TCC report schema rather than the provider's native response shape, so another adapter can be added without changing report rendering.
+
+## Environment Variables
+
+Configure these only in the local server environment or Vercel project settings:
+
+```text
+AI_COACH_PROVIDER=openai
+AI_COACH_API_KEY=your-separately-issued-api-key
+AI_COACH_MODEL=gpt-4.1-mini
+```
+
+Optional:
+
+```text
+AI_COACH_BASE_URL=https://api.openai.com/v1
+AI_COACH_MOCK_MODE=true
+```
+
+`AI_COACH_MOCK_MODE=true` is honoured only outside production. Mock reports are visibly labelled and are never presented as real provider analysis.
+
+An API key and API billing are separate from a ChatGPT subscription. TCC does not store or configure that key in its browser UI.
+
+## Consent Model
+
+AI Coach is disabled by default. Progress-photo sharing is also off by default.
+
+Settings independently control:
+
+- AI Coach enabled
+- Body measurements
+- Workout and progression history
+- Weekly Volume Audit
+- Check-in notes
+- Progress photos
+- AI report-history retention
+
+Every request opens a review screen showing the selected categories. Nothing is sent until the user chooses `Consent and send`. Disabling AI does not affect workouts, automatic progression, volume audit, check-ins, backup or export.
+
+## Data Sent
+
+Depending on consent, the snapshot can contain:
+
+- Recomposition goal, goal date and waist target
+- Current and previous seven-day completion summaries
+- Up to 12 recent measurement check-ins
+- Check-in notes
+- Up to 28 days of workout results
+- Done/Fail results, target and next load, and progression notes
+- Per-exercise progression and deload summaries
+- Current Weekly Volume Audit values
+- A short summary of the previous AI report
+- Selected, prepared progress photos and non-sensitive comparison metadata
+
+TCC does not send the complete application state, backups, API credentials or unselected categories.
+
+There is no Google Health integration in this package. Sleep, HRV, resting heart rate and imported steps are explicitly described as unavailable and are never fabricated.
+
+## Report Schema
+
+A valid report contains:
+
+- Covered period
+- Overall status and confidence
+- Summary
+- Typed evidence
+- Progress, training, volume, body and photo assessments
+- Recovery limitations
+- Structured recommendations with evidence, priority, confirmation requirement and review date
+- Items to keep unchanged
+- Missing data
+- Safety notes
+
+Allowed overall statuses are `Good progress`, `Slow progress`, `Stalled`, `Possible recovery issue` and `Insufficient data`. Confidence is `Low`, `Moderate` or `High`.
+
+Provider output is rejected unless it matches this schema. Malformed text is never rendered as trusted coaching. A failed refresh does not delete or replace the latest valid report.
+
+## Cost Control and Caching
+
+- No background AI requests
+- User-triggered analysis only
+- Same-period regeneration warning
+- Deterministic fingerprint over selected input
+- Existing report reused without an API call when the fingerprint matches
+- Concise bounded snapshots
+- At most six prepared photos
+- Provider response capped at 100 KB
+- One provider attempt with a 25-second timeout
+- At most 26 retained weekly reports
+
+A report is marked stale when the selected TCC input no longer matches its stored fingerprint.
+
+## Privacy and Logging
+
+The server logs only operational metadata: provider label, mock flag, duration, photo count and selected-category booleans. It does not log prompts, photos, measurements, check-in notes or complete reports.
+
+Reports and original photos remain local to the current browser unless the user exports a backup. Browser local storage is not encrypted cloud storage and remains subject to browser quota and device access.
+
+## Error Handling
+
+The UI has explicit states for:
+
+- AI disabled
+- Provider not configured
+- Too little check-in history
+- Analysis in progress
+- Request too large
+- Provider timeout
+- Provider failure
+- Invalid structured response
+- Successful completion
+- Previous report retained after a failed refresh
+
+There is no automatic retry loop.
+
+## Safety Controls
+
+The controlled system prompt requires the provider to:
+
+- Use only supplied TCC evidence
+- Separate fact, calculated metric, inference, recommendation and missing evidence
+- State uncertainty
+- Avoid medical diagnosis and dangerous training advice
+- Avoid extreme calorie restriction or eating-disorder encouragement
+- Avoid exact body-fat estimates from photos
+- Avoid programme rewriting without user approval
+- Avoid treating a photograph alone as grounds for a programme change
+
+## Local Setup
+
+1. Add the environment variables to `.env.local`. This file is ignored by Git.
+2. Start the existing Next.js development server.
+3. Open Settings and enable AI Coach.
+4. Select the permitted categories.
+5. Run the report from Progress and review the consent screen.
+
+For cost-free UI testing, set `AI_COACH_MOCK_MODE=true` in local development and omit the real provider call.
+
+## Deployment Setup
+
+Add `AI_COACH_PROVIDER`, `AI_COACH_API_KEY` and `AI_COACH_MODEL` to the existing Vercel project's server-side environment settings, then redeploy through the normal Git integration. Do not prefix these variables with `NEXT_PUBLIC_`.
+
+No deployment is performed as part of Package 2.
+
+## Known Limitations
+
+- TCC has no account system or cross-device report sync.
+- Reports and consent preferences live in browser local storage.
+- The provider sees selected personal fitness data during a requested analysis.
+- AI output can be incomplete or wrong despite schema validation.
+- Recovery interpretation is limited because objective recovery integrations do not exist.
+- Photo comparison quality depends on matching view, lighting, distance, posture and clothing.
+- AI Coach recommendations do not directly modify the workout programme.
+

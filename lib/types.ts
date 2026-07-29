@@ -118,6 +118,94 @@ export interface BodyMetric {
   photoBack?: string;
 }
 
+export type AICoachOverallStatus =
+  | "Good progress"
+  | "Slow progress"
+  | "Stalled"
+  | "Possible recovery issue"
+  | "Insufficient data";
+
+export type AICoachConfidence = "Low" | "Moderate" | "High";
+export type AICoachPriority = "Low" | "Medium" | "High";
+
+export interface AICoachEvidence {
+  kind: "Observed fact" | "Calculated TCC metric" | "Inference" | "Missing evidence";
+  statement: string;
+  source: string;
+}
+
+export interface AICoachRecommendation {
+  recommendation: string;
+  reason: string;
+  evidenceUsed: string[];
+  priority: AICoachPriority;
+  requiresUserConfirmation: boolean;
+  reviewOn: string;
+}
+
+export interface AICoachPhotoUsed {
+  checkInId: string;
+  date: string;
+  view: "front" | "side" | "back";
+  role: "latest" | "comparison";
+}
+
+export interface AICoachPhotoAssessment {
+  included: boolean;
+  comparability: "Not assessed" | "Low" | "Moderate" | "High";
+  observations: string[];
+  limitations: string[];
+  relationshipToMeasurements: string;
+  photosUsed: AICoachPhotoUsed[];
+}
+
+export interface AICoachReport {
+  id: string;
+  generatedAt: string;
+  periodStart: string;
+  periodEnd: string;
+  overallStatus: AICoachOverallStatus;
+  confidence: AICoachConfidence;
+  summary: string;
+  evidence: AICoachEvidence[];
+  progressAssessment: string;
+  trainingAssessment: string;
+  volumeAssessment: string;
+  bodyAssessment: string;
+  photoAssessment: AICoachPhotoAssessment;
+  recoveryLimitations: string[];
+  recommendations: AICoachRecommendation[];
+  keepUnchanged: string[];
+  missingData: string[];
+  safetyNotes: string[];
+  inputFingerprint: string;
+  isMock: boolean;
+}
+
+export interface AICoachPreferences {
+  enabled: boolean;
+  includeBodyMeasurements: boolean;
+  includeWorkoutHistory: boolean;
+  includeWeeklyVolumeAudit: boolean;
+  includeCheckInNotes: boolean;
+  includeProgressPhotos: boolean;
+  retainAnalysisHistory: boolean;
+  consentAcceptedAt?: string;
+}
+
+export interface AICoachProviderState {
+  configured: boolean;
+  providerLabel: string;
+  mockMode: boolean;
+  lastCheckedAt?: string;
+}
+
+export interface AICoachState {
+  preferences: AICoachPreferences;
+  provider: AICoachProviderState;
+  reports: AICoachReport[];
+}
+
 export interface WeeklyReport {
   weekStart: string;
   completedWorkouts: number;
@@ -188,6 +276,7 @@ export interface ExerciseProgressionOutcome {
 }
 
 export interface AppState {
+  schemaVersion?: number;
   templates: WorkoutTemplate[];
   sessions: WorkoutSession[];
   metrics: BodyMetric[];
@@ -195,5 +284,6 @@ export interface AppState {
   exerciseNotes: Record<string, string>;
   deloadDates: string[];
   progression: Record<string, ExerciseProgressionState>;
+  aiCoach: AICoachState;
   lastBackupAt?: string;
 }
