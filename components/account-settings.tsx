@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { cloudSyncEvents } from "@/components/cloud-sync-controller";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import type { AuthViewState } from "@/lib/auth";
-import { clearCloudMutations, cloudSchemaIsReady, fetchCloudState, hydrateCloudState, summarizeLocalData, syncLocalState, type CloudDataStatus, type CloudImportReport } from "@/lib/cloud-sync";
+import { clearCloudMutations, cloudSchemaIsReady, fetchCloudState, hydrateCloudState, summarizeLocalData, syncLocalState, type CloudDataStatus, type CloudImportReport, type CloudSyncTelemetry } from "@/lib/cloud-sync";
 import type { AppState } from "@/lib/types";
 
 function userLabel(user: User) {
@@ -188,6 +189,7 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
   const [reviewing, setReviewing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [working, setWorking] = useState(false);
+  const [telemetry, setTelemetry] = useState<CloudSyncTelemetry | null>(null);
   const summary = summarizeLocalData(state);
 
   useEffect(() => {
@@ -209,6 +211,16 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
     return () => { active = false; };
   }, [user.id]);
 
+  useEffect(() => {
+    const receiveTelemetry = (event: Event) => setTelemetry((event as CustomEvent<CloudSyncTelemetry>).detail);
+    window.addEventListener(cloudSyncEvents.telemetry, receiveTelemetry);
+    return () => window.removeEventListener(cloudSyncEvents.telemetry, receiveTelemetry);
+  }, []);
+
+  function command(command: "sync" | "load" | "refresh") {
+    window.dispatchEvent(new CustomEvent(cloudSyncEvents.command, { detail: command }));
+  }
+
   async function migrateOrSync() {
     const client = createSupabaseBrowserClient();
     if (!client) return;
@@ -220,6 +232,7 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
       setReport(nextReport);
       setStatus("synced");
       setMessage("Cloud migration completed. Local TCC data remains on this device.");
+      command("refresh");
     } catch {
       setStatus(typeof navigator !== "undefined" && !navigator.onLine ? "offline-cached" : "sync-error");
       setMessage("Cloud migration did not complete. Nothing was cleared; review the backup and retry when connected.");
@@ -252,7 +265,7 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
     {status === "synced" ? <>
       <p className="font-semibold text-aqua">Cloud synchronisation: Active</p>
       <p className="text-white/65">Cloud data is available for this account. This device retains a local offline cache.</p>
-      <div className="grid grid-cols-2 gap-2"><button type="button" onClick={hydrate} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><RefreshCcw size={15} /> Load cloud</button><button type="button" onClick={migrateOrSync} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><RefreshCcw size={15} /> Sync now</button></div>
+      <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => command("load")} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><RefreshCcw size={15} /> Load cloud</button><button type="button" onClick={() => command("sync")} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><RefreshCcw size={15} /> Sync now</button></div>
     </> : <>
       <p className="rounded-md border border-aqua/20 bg-aqua/5 p-3 text-xs text-white/70"><strong className="text-aqua">Cloud synchronisation: Not enabled yet.</strong> Your TCC workout and body data are still stored only on this device.</p>
       <p className="font-semibold text-white">Cloud migration is not started</p>
@@ -263,6 +276,7 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
       {!confirming ? <button type="button" onClick={() => setConfirming(true)} className="h-10 w-full rounded-md bg-aqua font-bold text-night">Migrate to cloud</button> : <div className="space-y-2 rounded-md border border-aqua/30 p-2"><p className="text-white/70">Confirm migration. This uploads the reviewed local data but does not clear this device.</p><button type="button" onClick={migrateOrSync} disabled={working} className="h-10 w-full rounded-md bg-aqua font-bold text-night">{working ? "Migrating..." : "Confirm cloud migration"}</button></div>}
     </>}
     {report && <p className="text-white/60">Imported {report.sessions} sessions, {report.exerciseResults} results, and {report.bodyMeasurements} measurements. Skipped duplicates: {report.skippedDuplicates}. Invalid: {report.invalidRecords}.</p>}
+    {status === "synced" && telemetry && <div className="space-y-1 rounded-md bg-white/[0.05] p-2 text-white/60"><p>Offline cache: available</p><p>{telemetry.state === "offline" ? "Sync paused while offline." : telemetry.state === "syncing" ? "Synchronising changes..." : telemetry.pendingCount ? `${telemetry.pendingCount} pending change${telemetry.pendingCount === 1 ? "" : "s"}.` : telemetry.lastSuccessfulSyncAt ? `Last synced: ${new Date(telemetry.lastSuccessfulSyncAt).toLocaleString()}` : "Changes sync automatically when available."}</p>{telemetry.failedCount > 0 && <p className="text-ember">{telemetry.failedCount} change${telemetry.failedCount === 1 ? "" : "s"} need attention. {telemetry.lastError || "Try Sync now."}</p>}</div>}
     {message && <p role="status" className="text-white/70">{message}</p>}
   </div>;
 }

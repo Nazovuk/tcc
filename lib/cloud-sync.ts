@@ -259,25 +259,150 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
   };
 }
 
-export interface QueuedCloudMutation { id: string; userId: string; createdAt: string; }
+export type CloudMutationType = "session" | "exercise-result" | "body-measurement" | "cloud-state" | "tombstone";
 
-export async function enqueueCloudMutation(userId: string): Promise<QueuedCloudMutation> {
-  const mutation = { id: crypto.randomUUID(), userId, createdAt: new Date().toISOString() };
-  if (typeof indexedDB === "undefined") return mutation;
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.open(CLOUD_QUEUE_DATABASE, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(CLOUD_QUEUE_STORE, { keyPath: "id" });
+export interface QueuedCloudMutation {
+  id: string;
+  userId: string;
+  entityType: CloudMutationType;
+  entityId: string;
+  operation: "upsert" | "delete";
+  createdAt: string;
+  retryCount: number;
+  nextRetryAt: string;
+  schemaVersion: number;
+  lastError?: string;
+}
+
+export interface CloudSyncTelemetry {
+  state: "synced" | "syncing" | "pending" | "offline" | "error" | "attention";
+  pendingCount: number;
+  failedCount: number;
+  lastSuccessfulSyncAt?: string;
+  lastCloudRefreshAt?: string;
+  lastError?: string;
+  retryAt?: string;
+}
+
+const queueLocks = new Set<string>();
+
+function retryDelayMs(retryCount: number) {
+  const capped = Math.min(6, retryCount);
+  const base = Math.min(5 * 60_000, 1_000 * 2 ** capped);
+  return base + Math.round(base * (0.1 + Math.random() * 0.2));
+}
+
+function isRetryable(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return !/violates|invalid|foreign key|permission|rls/i.test(message);
+}
+
+function openQueue() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(CLOUD_QUEUE_DATABASE, 2);
+    request.onupgradeneeded = () => {
+      const store = request.result.objectStoreNames.contains(CLOUD_QUEUE_STORE)
+        ? request.transaction!.objectStore(CLOUD_QUEUE_STORE)
+        : request.result.createObjectStore(CLOUD_QUEUE_STORE, { keyPath: "id" });
+      if (!store.indexNames.contains("userId")) store.createIndex("userId", "userId", { unique: false });
+      if (!store.indexNames.contains("userEntity")) store.createIndex("userEntity", ["userId", "entityType", "entityId"], { unique: false });
+    };
     request.onerror = () => reject(request.error);
-    request.onsuccess = () => { const transaction = request.result.transaction(CLOUD_QUEUE_STORE, "readwrite"); transaction.objectStore(CLOUD_QUEUE_STORE).put(mutation); transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error); };
+    request.onsuccess = () => resolve(request.result);
   });
+}
+
+async function queueEntries(userId: string): Promise<QueuedCloudMutation[]> {
+  if (typeof indexedDB === "undefined") return [];
+  const database = await openQueue();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(CLOUD_QUEUE_STORE, "readonly");
+    const request = transaction.objectStore(CLOUD_QUEUE_STORE).index("userId").getAll(userId);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result as QueuedCloudMutation[]);
+  });
+}
+
+async function putQueueEntry(entry: QueuedCloudMutation) {
+  if (typeof indexedDB === "undefined") return;
+  const database = await openQueue();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(CLOUD_QUEUE_STORE, "readwrite");
+    transaction.objectStore(CLOUD_QUEUE_STORE).put(entry);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+async function deleteQueueEntries(ids: string[]) {
+  if (typeof indexedDB === "undefined" || !ids.length) return;
+  const database = await openQueue();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction(CLOUD_QUEUE_STORE, "readwrite");
+    ids.forEach((id) => transaction.objectStore(CLOUD_QUEUE_STORE).delete(id));
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+export async function enqueueCloudMutation(
+  userId: string,
+  input: Partial<Pick<QueuedCloudMutation, "entityType" | "entityId" | "operation">> = {}
+): Promise<QueuedCloudMutation> {
+  const entityType = input.entityType || "cloud-state";
+  const entityId = input.entityId || "current";
+  const operation = input.operation || "upsert";
+  const existing = (await queueEntries(userId)).find((item) => item.entityType === entityType && item.entityId === entityId);
+  const mutation: QueuedCloudMutation = existing || {
+    id: crypto.randomUUID(),
+    userId,
+    entityType,
+    entityId,
+    operation,
+    createdAt: new Date().toISOString(),
+    retryCount: 0,
+    nextRetryAt: new Date().toISOString(),
+    schemaVersion: CLOUD_SCHEMA_VERSION
+  };
+  await putQueueEntry({ ...mutation, operation, lastError: undefined, nextRetryAt: new Date().toISOString() });
   return mutation;
 }
 
+export async function cloudQueueTelemetry(userId: string): Promise<Pick<CloudSyncTelemetry, "pendingCount" | "failedCount" | "retryAt">> {
+  const entries = await queueEntries(userId);
+  const retryAt = entries.filter((entry) => entry.retryCount > 0).map((entry) => entry.nextRetryAt).sort()[0];
+  return { pendingCount: entries.length, failedCount: entries.filter((entry) => Boolean(entry.lastError)).length, retryAt };
+}
+
+/** A queued mutation is a delivery request for the current locally persisted canonical state, not a duplicate data payload. */
+export async function processCloudQueue(client: SupabaseClient, userId: string, state: AppState): Promise<{ processed: number; report?: CloudImportReport; telemetry: Pick<CloudSyncTelemetry, "pendingCount" | "failedCount" | "retryAt"> }> {
+  if (queueLocks.has(userId)) return { processed: 0, telemetry: await cloudQueueTelemetry(userId) };
+  if (typeof navigator !== "undefined" && !navigator.onLine) return { processed: 0, telemetry: await cloudQueueTelemetry(userId) };
+  queueLocks.add(userId);
+  try {
+    const due = (await queueEntries(userId)).filter((entry) => new Date(entry.nextRetryAt).getTime() <= Date.now());
+    if (!due.length) return { processed: 0, telemetry: await cloudQueueTelemetry(userId) };
+    try {
+      const report = await syncLocalState(client, userId, state);
+      await deleteQueueEntries(due.map((entry) => entry.id));
+      return { processed: due.length, report, telemetry: await cloudQueueTelemetry(userId) };
+    } catch (error) {
+      const retryable = isRetryable(error);
+      const message = error instanceof Error ? error.message.slice(0, 160) : "Sync request failed.";
+      await Promise.all(due.map((entry) => putQueueEntry({
+        ...entry,
+        retryCount: entry.retryCount + 1,
+        nextRetryAt: retryable ? new Date(Date.now() + retryDelayMs(entry.retryCount)).toISOString() : new Date("9999-12-31T00:00:00.000Z").toISOString(),
+        lastError: message
+      })));
+      throw error;
+    }
+  } finally {
+    queueLocks.delete(userId);
+  }
+}
+
 export async function clearCloudMutations(userId: string) {
-  if (typeof indexedDB === "undefined") return;
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.open(CLOUD_QUEUE_DATABASE, 1);
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => { const transaction = request.result.transaction(CLOUD_QUEUE_STORE, "readwrite"); const store = transaction.objectStore(CLOUD_QUEUE_STORE); const cursor = store.openCursor(); cursor.onsuccess = () => { const entry = cursor.result; if (!entry) return; if (entry.value.userId === userId) entry.delete(); entry.continue(); }; transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error); };
-  });
+  const entries = await queueEntries(userId);
+  await deleteQueueEntries(entries.map((entry) => entry.id));
 }

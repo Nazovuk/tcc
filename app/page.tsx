@@ -22,6 +22,7 @@ import {
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/components/ai-coach";
 import { AccountSettingsPanel } from "@/components/account-settings";
+import { CloudSyncController } from "@/components/cloud-sync-controller";
 import { ExternalCoachExportPanel } from "@/components/external-coach-export";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
@@ -473,6 +474,7 @@ export default function Home() {
 
   return (
     <main className="app-shell mx-auto flex w-full max-w-md flex-col text-chalk sm:max-w-lg">
+      <CloudSyncController state={state} onHydrate={setState} />
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
         <div className="app-header-grid grid items-center gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
