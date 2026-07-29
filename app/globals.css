@@ -51,6 +51,22 @@ textarea {
   top: env(safe-area-inset-top, 0px);
 }
 
+.app-header-grid {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+/* Only genuinely constrained widths get a second date row. */
+@media (max-width: 359px) {
+  .app-header-grid {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .app-header-date {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
+
 .app-bottom-nav {
   padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
   padding-left: max(0.5rem, env(safe-area-inset-left, 0px));

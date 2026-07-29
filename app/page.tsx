@@ -469,30 +469,30 @@ export default function Home() {
   return (
     <main className="app-shell mx-auto flex w-full max-w-md flex-col text-chalk sm:max-w-lg">
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-aqua/30 bg-aqua/10 text-xs font-black tracking-[0.08em] text-aqua" aria-hidden="true">
+        <div className="app-header-grid grid items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-aqua/30 bg-aqua/10 text-[10px] font-black tracking-[0.08em] text-aqua" aria-hidden="true">
               TCC
             </div>
             <div className="min-w-0 leading-tight">
-              <h1 className="text-lg font-bold">TCC</h1>
-              <p className="whitespace-nowrap text-[10px] text-white/60">by Nazov Ventures</p>
+              <h1 className="text-base font-bold">TCC</h1>
+              <p className="whitespace-nowrap text-[9px] text-white/60">by Nazov Ventures</p>
             </div>
           </div>
-          <div className="shrink-0 rounded-lg border border-moss/40 bg-moss/10 px-2 py-1.5 text-right sm:col-start-3 sm:row-start-1">
-            <p className="text-[10px] text-white/60">Days left</p>
-            <p className="text-base font-bold text-moss">{daysUntil(state.settings.targetDate, today)}</p>
-          </div>
-          <label className="col-span-2 flex h-11 w-full items-center gap-2 rounded-lg border border-white/10 bg-white/[0.06] px-3 text-xs text-white/75 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:w-auto">
-              <CalendarDays size={16} className="shrink-0 text-aqua" />
-              <input
-                type="date"
-                value={viewedDateIso}
-                onChange={(event) => selectViewedDate(event.target.value)}
-                aria-label="View programme date"
-                className="min-w-0 flex-1 bg-transparent font-semibold outline-none sm:w-[7.2rem] sm:flex-none"
-              />
+          <label className="app-header-date flex h-10 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.06] px-2 text-xs text-white/75">
+            <CalendarDays size={15} className="shrink-0 text-aqua" />
+            <input
+              type="date"
+              value={viewedDateIso}
+              onChange={(event) => selectViewedDate(event.target.value)}
+              aria-label="View programme date"
+              className="min-w-0 w-full bg-transparent font-semibold outline-none"
+            />
           </label>
+          <div className="shrink-0 whitespace-nowrap rounded-lg border border-moss/40 bg-moss/10 px-2 py-1 text-right">
+            <p className="text-[10px] text-white/60">Days left</p>
+            <p className="text-sm font-bold text-moss">{daysUntil(state.settings.targetDate, today)}</p>
+          </div>
         </div>
         {viewedMode !== "today" && (
           <div className="mt-2 flex flex-col items-start gap-2 text-xs sm:flex-row sm:items-center sm:justify-between">

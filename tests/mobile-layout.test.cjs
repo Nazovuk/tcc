@@ -12,8 +12,10 @@ assert.match(css, /min-height:\s*100dvh/, "shell uses dynamic mobile viewport he
 assert.match(css, /\.app-bottom-nav[\s\S]*safe-area-inset-left/, "bottom navigation protects horizontal insets");
 assert.match(css, /\.safe-bottom[\s\S]*safe-area-inset-bottom/, "bottom navigation clears the home indicator");
 assert.match(page, /app-shell/, "page uses the safe application shell");
-assert.match(page, /grid-cols-\[minmax\(0,1fr\)_auto\]/, "narrow header uses deliberate rows");
-assert.match(page, /col-span-2 flex h-11 w-full/, "date control expands onto its own narrow-screen row");
+assert.match(css, /grid-template-columns:\s*auto minmax\(0, 1fr\) auto/, "normal mobile headers use one deliberate grid row");
+assert.match(css, /@media \(max-width: 359px\)/, "only genuinely narrow widths move the date control to row two");
+assert.match(page, /app-header-date/, "date control participates in the responsive header grid");
+assert.match(page, /whitespace-nowrap rounded-lg border border-moss/, "days-left counter cannot wrap");
 assert.doesNotMatch(page, /min-h-screen/, "page does not rely on legacy 100vh utility");
 
 console.log("mobile layout tests passed");
