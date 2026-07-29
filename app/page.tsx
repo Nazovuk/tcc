@@ -453,9 +453,14 @@ export default function Home() {
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col px-4 pb-28 pt-4 text-chalk sm:max-w-lg">
       <header className="sticky top-0 z-20 -mx-4 border-b border-white/10 bg-night/92 px-4 pb-3 pt-3 backdrop-blur">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs uppercase tracking-[0.18em] text-aqua">Command Center</p>
-            <h1 className="text-xl font-bold sm:text-2xl">22 Oct Transformation</h1>
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-aqua/30 bg-aqua/10 text-xs font-black tracking-[0.08em] text-aqua" aria-hidden="true">
+              TCC
+            </div>
+            <div className="min-w-0 leading-tight">
+              <h1 className="text-lg font-bold">TCC</h1>
+              <p className="whitespace-nowrap text-[10px] text-white/60">by Nazov Ventures</p>
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <label className="flex h-11 items-center gap-2 rounded-lg border border-white/10 bg-white/[0.06] px-2 text-xs text-white/75">
