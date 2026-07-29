@@ -37,6 +37,7 @@ module.exports = {
 const templates = loadSeed();
 const training = loadTraining();
 const monday = templates.find((template) => template.id === "upper-strength");
+const tuesday = templates.find((template) => template.id === "arms-delts-pump");
 const thursday = templates.find((template) => template.id === "lower-strength");
 const saturday = templates.find((template) => template.id === "saturday-optional");
 const today = new Date(2026, 6, 29);
@@ -70,10 +71,50 @@ function auditByGroup(state, group) {
   return training.volumeAudit(state, today).find((item) => item.group === group);
 }
 
+function scheduledSession(id, template, date, exercises = template.exercises) {
+  return { ...session(id, date, exercises), templateId: template.id };
+}
+
 {
   const audit = training.volumeAudit({ templates, sessions: [] }, today);
   assert.strictEqual(audit.find((item) => item.group === "chest").effectiveSets, 0);
   assert.strictEqual(audit.find((item) => item.group === "chest").status, "Insufficient completed data");
+}
+
+{
+  const state = {
+    templates,
+    sessions: [scheduledSession("mon", monday, "2026-07-27"), scheduledSession("tue", tuesday, "2026-07-28")]
+  };
+  assert.strictEqual(auditByGroup(state, "quads").status, "In progress", "future lower-body sessions keep below-target quads in progress");
+  assert.strictEqual(auditByGroup(state, "calves").status, "In progress", "future calf work keeps calves in progress");
+}
+
+{
+  const state = { templates: [monday, thursday], sessions: [scheduledSession("mon", monday, "2026-07-27")] };
+  assert.strictEqual(auditByGroup(state, "chest").status, "Low", "below-target chest stays low when no remaining session contributes chest volume");
+  assert.strictEqual(auditByGroup(state, "quads").status, "In progress", "a remaining lower session is evaluated muscle-by-muscle");
+}
+
+{
+  const state = { templates: [monday], sessions: [scheduledSession("mon", monday, "2026-07-27")] };
+  assert.strictEqual(auditByGroup(state, "chest").status, "Low", "a completed weekly programme leaves below-target volume low");
+}
+
+{
+  const targetChestTemplate = {
+    ...monday,
+    id: "target-chest",
+    exercises: [{ ...monday.exercises.find((exercise) => exercise.id === "bench-press"), id: "target-chest-press", targetSets: 10 }]
+  };
+  const state = { templates: [targetChestTemplate], sessions: [scheduledSession("target", targetChestTemplate, "2026-07-27")] };
+  assert.strictEqual(auditByGroup(state, "chest").status, "On target", "target reached midweek remains on target");
+}
+
+{
+  const skippedLower = { ...scheduledSession("skipped", thursday, "2026-07-30", []), completed: true };
+  const state = { templates: [monday, thursday], sessions: [scheduledSession("mon", monday, "2026-07-27"), skippedLower] };
+  assert.strictEqual(auditByGroup(state, "quads").status, "Low", "a recorded skipped remaining session does not keep quads in progress");
 }
 
 {

@@ -52,6 +52,8 @@ assert.match(accountPanel, /signInWithOAuth\(\{ provider: "google", options: \{ 
 assert.doesNotMatch(accountPanel, /scopes\s*:/, "sign-in requests no Google Health scopes");
 assert.match(accountPanel, /Your TCC workout and body data are still stored only on this device/, "signed-in UI remains truthful before Phase B sync");
 assert.match(accountPanel, /deleteConfirmation !== "DELETE"/, "account deletion has explicit confirmation");
+assert.equal((accountPanel.match(/Cloud synchronisation: Not enabled yet/g) || []).length, 1, "only the non-migrated branch renders the inactive cloud status");
+assert.match(accountPanel, /status === "synced"[\s\S]*Cloud synchronisation: Active[\s\S]*<\/> : <>[\s\S]*Cloud synchronisation: Not enabled yet/, "cloud status branches are mutually exclusive and switch immediately after migration");
 
 const callback = fs.readFileSync("app/auth/callback/route.ts", "utf8");
 assert.match(callback, /exchangeCodeForSession/, "callback exchanges the OAuth code server-side");

@@ -616,8 +616,32 @@ function roundVolume(value: number): number {
   return Math.round((value + 1e-9) * 10) / 10;
 }
 
+function scheduledDateForTemplate(weekStart: string, template: WorkoutTemplate): string {
+  const dayOffset: Record<DayKey, number> = { monday: 0, tuesday: 1, wednesday: 2, thursday: 3, friday: 4, saturday: 5, sunday: 6 };
+  return addDays(weekStart, dayOffset[template.day]);
+}
+
+function remainingScheduledMuscles(state: Pick<AppState, "templates" | "sessions">, weekStart: string, weekEnd: string, today: string) {
+  const remaining = new Set<MuscleGroup>();
+  state.templates.forEach((template) => {
+    const scheduledDate = scheduledDateForTemplate(weekStart, template);
+    if (scheduledDate < today || scheduledDate > weekEnd) return;
+    const existing = state.sessions.find((session) => session.date === scheduledDate && session.templateId === template.id);
+    // A recorded session, whether completed or deliberately left incomplete, is no longer future planned volume.
+    if (existing) return;
+    template.exercises.forEach((exercise) => {
+      const contributions = exerciseContributions(exercise);
+      auditedMuscles.forEach((muscle) => {
+        if ((contributions[muscle] ?? 0) > 0) remaining.add(muscle);
+      });
+    });
+  });
+  return remaining;
+}
+
 export function volumeAudit(state: Pick<AppState, "templates" | "sessions">, today = new Date()): VolumeAuditItem[] {
   const { start, end } = localWeekBounds(today);
+  const todayKey = isoDate(today);
   const exercises = exerciseIndex(state.templates);
   const plannedDirect = emptyVolumeMap();
   const completedDirect = emptyVolumeMap();
@@ -668,6 +692,7 @@ export function volumeAudit(state: Pick<AppState, "templates" | "sessions">, tod
     .filter((session) => daysBetween(session.date, isoDate(today)) <= 14)
     .flatMap((session) => session.results.filter((result) => result.status === "failed"));
   const completedLiftingResults = auditedMuscles.reduce((sum, muscle) => sum + completedDirect[muscle], 0);
+  const remainingMuscles = remainingScheduledMuscles(state, start, end, todayKey);
 
   return auditedMuscles.map((muscle) => {
     const target = weeklyVolumeTargets[muscle]!;
@@ -682,7 +707,9 @@ export function volumeAudit(state: Pick<AppState, "templates" | "sessions">, tod
       completedLiftingResults === 0
         ? "Insufficient completed data"
         : effective < target.min
-          ? "Low"
+          ? remainingMuscles.has(muscle)
+            ? "In progress"
+            : "Low"
           : effective <= target.max
             ? "On target"
             : failuresForMuscle
@@ -695,6 +722,8 @@ export function volumeAudit(state: Pick<AppState, "templates" | "sessions">, tod
           ? plannedDirect[muscle] >= target.min
             ? "Planned volume is adequate; completion is the limiter."
             : "Programme volume may be low for this target."
+          : status === "In progress"
+            ? "Remaining scheduled sessions may still contribute volume this week."
           : status === "On target"
             ? "Completed volume fits the current recomposition target."
             : status === "High"

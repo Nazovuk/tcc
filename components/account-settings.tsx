@@ -154,7 +154,6 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup }: { sta
             ) : <div className="flex h-9 w-9 items-center justify-center rounded-full bg-aqua/15 font-bold text-aqua">{userLabel(user).slice(0, 1).toUpperCase()}</div>}
             <div className="min-w-0"><p className="truncate font-semibold text-white">{userLabel(user)}</p><p className="truncate text-xs text-white/55">{user.email}</p></div>
           </div>
-          <p className="rounded-md border border-aqua/20 bg-aqua/5 p-3 text-xs text-white/70"><strong className="text-aqua">Cloud synchronisation: Not enabled yet.</strong> Your TCC workout and body data are still stored only on this device.</p>
           <CloudMigrationPanel user={user} state={state} onHydrate={onHydrate} onExportBackup={onExportBackup} />
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={signOut} className="flex h-11 items-center justify-center gap-2 rounded-lg bg-white/[0.08] font-bold text-white"><LogOut size={16} /> Sign out</button>
@@ -255,6 +254,7 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
       <p className="text-white/65">Cloud data is available for this account. This device retains a local offline cache.</p>
       <div className="grid grid-cols-2 gap-2"><button type="button" onClick={hydrate} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><RefreshCcw size={15} /> Load cloud</button><button type="button" onClick={migrateOrSync} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><RefreshCcw size={15} /> Sync now</button></div>
     </> : <>
+      <p className="rounded-md border border-aqua/20 bg-aqua/5 p-3 text-xs text-white/70"><strong className="text-aqua">Cloud synchronisation: Not enabled yet.</strong> Your TCC workout and body data are still stored only on this device.</p>
       <p className="font-semibold text-white">Cloud migration is not started</p>
       <p className="text-white/65">Detected on this device: {summary.sessions} sessions, {summary.exerciseResults} exercise results, and {summary.bodyMeasurements} body measurements. Existing browser data will remain available.</p>
       <p className="text-white/55">Progress photographs ({summary.progressPhotosKeptLocal}) remain local; only safe metadata can be synced.</p>

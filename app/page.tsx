@@ -1372,6 +1372,7 @@ function DashboardScreen({
   const cardioDone = state.sessions.reduce((sum, session) => sum + session.results.filter((result) => result.exerciseName.includes("Treadmill") || result.exerciseName.includes("Walk")).length, 0);
   const totalCalories = state.sessions.reduce((sum, session) => sum + session.results.reduce((inner, result) => inner + result.calories, 0), 0);
   const audit = volumeAudit(state, currentDate);
+  const auditInProgress = audit.some((item) => item.status === "In progress");
   const coachNotes = coachReview(state, consistency, currentDate);
   const strengthWarnings = strengthRetentionWatch(state);
   const completedWorkouts = state.sessions.filter((session) => session.completed).length;
@@ -1437,6 +1438,7 @@ function DashboardScreen({
             <VolumeAuditRow key={item.group} item={item} />
           ))}
         </div>
+        {auditInProgress && <p className="mt-3 text-xs text-white/55">In progress means remaining scheduled sessions may still contribute to this muscle group.</p>}
         <p className="mt-3 text-xs text-white/45">
           Upper body volume stays stable. Lower body now has one heavy strength day plus a low-fatigue Saturday pump for development and recovery.
         </p>
@@ -1454,6 +1456,8 @@ function VolumeAuditRow({ item }: { item: ReturnType<typeof volumeAudit>[number]
   const tone =
     item.status === "On target"
       ? "border-moss/25 bg-moss/10 text-moss"
+      : item.status === "In progress"
+        ? "border-aqua/25 bg-aqua/10 text-aqua"
       : item.status === "Low" || item.status === "Potentially excessive"
         ? "border-ember/25 bg-ember/10 text-ember"
         : item.status === "Insufficient completed data"

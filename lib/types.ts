@@ -231,7 +231,7 @@ export interface WeeklyReport {
   muscleSets: Record<MuscleGroup, number>;
 }
 
-export type VolumeAuditStatus = "Low" | "On target" | "High" | "Potentially excessive" | "Insufficient completed data";
+export type VolumeAuditStatus = "Low" | "In progress" | "On target" | "High" | "Potentially excessive" | "Insufficient completed data";
 
 export interface VolumeAuditItem {
   group: MuscleGroup;
