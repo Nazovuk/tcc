@@ -11,9 +11,11 @@ import {
   HeartPulse,
   Info,
   LineChart,
+  Pencil,
   RefreshCcw,
   Settings,
   ShieldCheck,
+  Trash2,
   Undo2,
   Upload,
   Wand2,
@@ -89,6 +91,7 @@ const tabs = [
 
 type TabId = (typeof tabs)[number]["id"];
 type MetricDraft = {
+  id?: string;
   date: string;
   weightKg: string;
   waistCm: string;
@@ -103,6 +106,7 @@ type MetricDraft = {
   lightingConsistency: PhotoConsistency;
   postureConsistency: PhotoConsistency;
 };
+type CheckInNotice = { date: string; kind: "saved" | "updated" | "merged" | "unchanged"; mergedCount?: number };
 type WorkoutCursor = {
   date: string;
   templateId: string;
@@ -159,7 +163,7 @@ export default function Home() {
     postureConsistency: "unknown"
   });
   const [restoreText, setRestoreText] = useState("");
-  const [savedMetricDate, setSavedMetricDate] = useState("");
+  const [checkInNotice, setCheckInNotice] = useState<CheckInNotice>();
   const [backupReminderOpen, setBackupReminderOpen] = useState(false);
 
   useEffect(() => {
@@ -380,7 +384,8 @@ export default function Home() {
 
   function addMetric() {
     const date = metricDraft.date || latestSundayIso();
-    const existing = state.metrics.find((metric) => metric.date === date);
+    const sameDateMetrics = state.metrics.filter((metric) => metric.date === date);
+    const existing = state.metrics.find((metric) => metric.id === metricDraft.id) || sameDateMetrics.at(-1);
     const photoFront = metricDraft.photoFront || existing?.photoFront;
     const photoSide = metricDraft.photoSide || existing?.photoSide;
     const photoBack = metricDraft.photoBack || existing?.photoBack;
@@ -412,6 +417,7 @@ export default function Home() {
     const metric: BodyMetric = {
       id: metricId,
       date,
+      updatedAt: new Date().toISOString(),
       weightKg: Number(metricDraft.weightKg),
       waistCm: Number(metricDraft.waistCm),
       neckCm: metricDraft.neckCm ? Number(metricDraft.neckCm) : undefined,
@@ -423,12 +429,30 @@ export default function Home() {
       photoBack,
       photoMetadata
     };
+    const unchanged = existing && bodyMetricFingerprint(existing) === bodyMetricFingerprint(metric);
+    const mergedCount = sameDateMetrics.length > 1 ? sameDateMetrics.length : 0;
+    if (unchanged) {
+      setCheckInNotice({ date, kind: "unchanged" });
+      return;
+    }
     setState((current) => ({
       ...current,
-      metrics: [...current.metrics.filter((item) => item.date !== date), metric],
+      metrics: [...current.metrics.filter((item) => item.date !== date && item.id !== metricId), metric],
       backup: recordMeaningfulChange(current.backup, new Date().toISOString())
     }));
-    setSavedMetricDate(date);
+    setMetricDraft((draft) => ({ ...draft, id: metricId }));
+    setCheckInNotice({ date, kind: mergedCount ? "merged" : existing ? "updated" : "saved", mergedCount });
+  }
+
+  function deleteMetric(metric: BodyMetric) {
+    const deletedAt = new Date().toISOString();
+    setState((current) => ({
+      ...current,
+      metrics: current.metrics.filter((item) => item.id !== metric.id),
+      tombstones: [...(current.tombstones || []).filter((item) => item.clientEntityId !== metric.id), { id: crypto.randomUUID(), entityType: "body_measurement", clientEntityId: metric.id, deletedAt }],
+      backup: recordMeaningfulChange(current.backup, deletedAt)
+    }));
+    setCheckInNotice(undefined);
   }
 
   function download(filename: string, text: string, type: string) {
@@ -604,7 +628,8 @@ export default function Home() {
           metricDraft={metricDraft}
           setMetricDraft={setMetricDraft}
           addMetric={addMetric}
-          savedMetricDate={savedMetricDate}
+          checkInNotice={checkInNotice}
+          deleteMetric={deleteMetric}
         />
       )}
       {activeTab === "settings" && (
@@ -1547,20 +1572,23 @@ function MetricsScreen({
   metricDraft,
   setMetricDraft,
   addMetric,
-  savedMetricDate
+  checkInNotice,
+  deleteMetric
 }: {
   state: AppState;
   metricDraft: MetricDraft;
   setMetricDraft: (value: MetricDraft) => void;
   addMetric: () => void;
-  savedMetricDate: string;
+  checkInNotice?: CheckInNotice;
+  deleteMetric: (metric: BodyMetric) => void;
 }) {
   const sorted = [...state.metrics].sort((a, b) => b.date.localeCompare(a.date));
-  const existingForDate = state.metrics.find((metric) => metric.date === metricDraft.date);
+  const existingForDate = state.metrics.find((metric) => metric.id === metricDraft.id) || state.metrics.find((metric) => metric.date === metricDraft.date);
 
   function applyDate(value: string) {
     const existing = state.metrics.find((metric) => metric.date === value);
     setMetricDraft({
+      id: existing?.id,
       date: value,
       weightKg: existing ? String(existing.weightKg) : metricDraft.weightKg,
       waistCm: existing ? String(existing.waistCm) : metricDraft.waistCm,
@@ -1574,6 +1602,25 @@ function MetricsScreen({
       photoComparability: existing?.photoMetadata?.front?.userMarkedComparability || "unknown",
       lightingConsistency: existing?.photoMetadata?.front?.lightingConsistency || "unknown",
       postureConsistency: existing?.photoMetadata?.front?.postureConsistency || "unknown"
+    });
+  }
+
+  function editMetric(metric: BodyMetric) {
+    setMetricDraft({
+      id: metric.id,
+      date: metric.date,
+      weightKg: Number.isFinite(metric.weightKg) ? String(metric.weightKg) : "",
+      waistCm: Number.isFinite(metric.waistCm) ? String(metric.waistCm) : "",
+      neckCm: metric.neckCm === undefined ? "" : String(metric.neckCm),
+      chestCm: metric.chestCm === undefined ? "" : String(metric.chestCm),
+      thighCm: metric.thighCm === undefined ? "" : String(metric.thighCm),
+      notes: metric.notes || "",
+      photoFront: metric.photoFront || "",
+      photoSide: metric.photoSide || "",
+      photoBack: metric.photoBack || "",
+      photoComparability: metric.photoMetadata?.front?.userMarkedComparability || "unknown",
+      lightingConsistency: metric.photoMetadata?.front?.lightingConsistency || "unknown",
+      postureConsistency: metric.photoMetadata?.front?.postureConsistency || "unknown"
     });
   }
 
@@ -1657,17 +1704,20 @@ function MetricsScreen({
         <CheckCircle2 size={20} />
         {existingForDate ? "Update Check-In" : "Save Check-In"}
       </button>
-      {savedMetricDate === metricDraft.date && (
+      {checkInNotice && (
         <p className="rounded-lg border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">
-          Check-in saved for {metricDraft.date}. Same-date duplicates were merged.
+          {checkInNotice.kind === "saved" && `Check-in saved for ${checkInNotice.date}.`}
+          {checkInNotice.kind === "updated" && `Check-in updated for ${checkInNotice.date}.`}
+          {checkInNotice.kind === "merged" && `Check-in saved for ${checkInNotice.date}. ${checkInNotice.mergedCount} same-date records were merged.`}
+          {checkInNotice.kind === "unchanged" && `Check-in for ${checkInNotice.date} is unchanged.`}
         </p>
       )}
       <div className="space-y-2">
         {sorted.map((metric) => (
           <div key={metric.id} className="rounded-lg border border-white/10 bg-white/[0.06] p-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <p className="font-bold">{metric.date}</p>
-              <p className="text-sm text-aqua">Est. body fat {navyBodyFatEstimate(metric, state.settings.heightCm) || "n/a"}%</p>
+              <div className="flex items-center gap-1"><p className="text-sm text-aqua">Est. body fat {navyBodyFatEstimate(metric, state.settings.heightCm) || "n/a"}%</p><button type="button" onClick={() => editMetric(metric)} className="flex h-9 w-9 items-center justify-center rounded-md bg-white/[0.08] text-aqua" aria-label={`Edit check-in for ${metric.date}`}><Pencil size={15} /></button><button type="button" onClick={() => { if (window.confirm(`Delete the body check-in for ${formatLongDate(metric.date)}? This will remove the measurement from synced devices. Local progress photos are handled separately.`)) deleteMetric(metric); }} className="flex h-9 w-9 items-center justify-center rounded-md bg-ember/10 text-ember" aria-label={`Delete check-in for ${metric.date}`}><Trash2 size={15} /></button></div>
             </div>
             <p className="mt-1 text-sm text-white/65">Waist {metric.waistCm} cm, weight {metric.weightKg} kg</p>
             {metric.notes && <p className="mt-2 text-sm text-white/55">{metric.notes}</p>}
@@ -1945,6 +1995,7 @@ function normalizeState(state: Partial<AppState>): AppState {
     templates: syncedTemplates,
     sessions: history.sessions,
     metrics: dedupeMetrics(migrated.metrics || defaultMetrics),
+    tombstones: migrated.tombstones || [],
     settings: { ...defaultSettings, ...(migrated.settings || {}) },
     exerciseNotes: migrated.exerciseNotes || {},
     deloadDates: migrated.deloadDates || [],
@@ -1969,9 +2020,24 @@ function isCurrentCoachReport(generatedAt: string): boolean {
 function dedupeMetrics(metrics: BodyMetric[]): BodyMetric[] {
   const byDate = new Map<string, BodyMetric>();
   metrics.forEach((metric) => {
-    byDate.set(metric.date, metric);
+    const current = byDate.get(metric.date);
+    if (!current || bodyMetricSortKey(metric) >= bodyMetricSortKey(current)) byDate.set(metric.date, metric);
   });
   return Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function bodyMetricSortKey(metric: BodyMetric) {
+  const completeness = [metric.weightKg, metric.waistCm, metric.neckCm, metric.chestCm, metric.thighCm, metric.notes, metric.photoMetadata].filter((value) => value !== undefined && value !== null && value !== "").length;
+  return `${metric.updatedAt || metric.date}::${String(completeness).padStart(2, "0")}`;
+}
+
+function bodyMetricFingerprint(metric: BodyMetric) {
+  const { updatedAt: _updatedAt, ...durable } = metric;
+  return JSON.stringify(durable);
+}
+
+function formatLongDate(value: string) {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(parseLocalDate(value));
 }
 
 function mergeTemplates(savedTemplates: WorkoutTemplate[], seedTemplates: WorkoutTemplate[]): WorkoutTemplate[] {

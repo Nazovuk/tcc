@@ -109,6 +109,8 @@ export interface WorkoutSession {
 export interface BodyMetric {
   id: string;
   date: string;
+  /** Client-authored revision timestamp for deterministic cross-device body-record updates. */
+  updatedAt?: string;
   weightKg: number;
   waistCm: number;
   neckCm?: number;
@@ -119,6 +121,13 @@ export interface BodyMetric {
   photoSide?: string;
   photoBack?: string;
   photoMetadata?: Partial<Record<ProgressPhotoView, ProgressPhotoMetadata>>;
+}
+
+export interface TccTombstone {
+  id: string;
+  entityType: "body_measurement";
+  clientEntityId: string;
+  deletedAt: string;
 }
 
 export type ProgressPhotoView = "front" | "side" | "back";
@@ -296,6 +305,7 @@ export interface AppState {
   templates: WorkoutTemplate[];
   sessions: WorkoutSession[];
   metrics: BodyMetric[];
+  tombstones?: TccTombstone[];
   settings: AppSettings;
   exerciseNotes: Record<string, string>;
   deloadDates: string[];

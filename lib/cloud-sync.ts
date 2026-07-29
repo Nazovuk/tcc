@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canonicaliseSessions, reconcileProgressionFromHistory } from "@/lib/history-continuity";
-import type { AppState, BodyMetric, ExerciseSessionResult, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import type { AppState, BodyMetric, ExerciseSessionResult, TccTombstone, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 export type CloudDataStatus = "local-only" | "signed-in-unsynced" | "migration-in-progress" | "synced" | "offline-cached" | "sync-error" | "conflict";
 export const CLOUD_SCHEMA_VERSION = 1;
@@ -72,6 +72,15 @@ type CloudMetricRow = {
   thigh_cm: number | null;
   notes?: string | null;
   photo_metadata: BodyMetric["photoMetadata"] | null;
+  updated_at?: string;
+};
+
+type CloudTombstoneRow = {
+  id: string;
+  user_id: string;
+  entity_type: "body_measurement";
+  client_entity_id: string;
+  deleted_at: string;
 };
 
 function fnv1a(value: string) {
@@ -171,7 +180,14 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
       aiCoachPreferences: state.aiCoach.preferences
     }
   };
-  return { sessions, results, measurements, cloudState, report: { ...summary, skippedDuplicates: 0, warnings: summary.progressPhotosKeptLocal ? ["Progress photo files remain on this device; only their metadata is synced."] : [] } };
+  const tombstones: CloudTombstoneRow[] = (state.tombstones || []).map((tombstone) => ({
+    id: stableCloudId("tombstone", `${tombstone.entityType}:${tombstone.clientEntityId}`),
+    user_id: userId,
+    entity_type: tombstone.entityType,
+    client_entity_id: tombstone.clientEntityId,
+    deleted_at: tombstone.deletedAt
+  }));
+  return { sessions, results, measurements, tombstones, cloudState, report: { ...summary, skippedDuplicates: 0, warnings: summary.progressPhotosKeptLocal ? ["Progress photo files remain on this device; only their metadata is synced."] : [] } };
 }
 
 function chunks<T>(values: T[], size = 100) {
@@ -190,9 +206,23 @@ async function upsertBatches(client: SupabaseClient, table: string, rows: object
 
 export async function syncLocalState(client: SupabaseClient, userId: string, state: AppState): Promise<CloudImportReport> {
   const prepared = prepareCloudImport(state, userId);
+  await upsertBatches(client, "tcc_tombstones", prepared.tombstones, "user_id,entity_type,client_entity_id");
+  const [{ data: tombstones, error: tombstoneError }, { data: cloudMeasurements, error: measurementError }] = await Promise.all([
+    client.from("tcc_tombstones").select("client_entity_id,deleted_at").eq("user_id", userId).eq("entity_type", "body_measurement"),
+    client.from("body_measurements").select("client_id,updated_at").eq("user_id", userId)
+  ]);
+  if (tombstoneError || measurementError) throw tombstoneError || measurementError;
+  const deletedIds = new Set((tombstones || []).map((row) => row.client_entity_id));
+  const cloudUpdatedAt = new Map((cloudMeasurements || []).map((row) => [row.client_id, row.updated_at]));
+  const freshMeasurements = prepared.measurements.filter((metric) => {
+    if (deletedIds.has(metric.client_id)) return false;
+    const localUpdatedAt = state.metrics.find((item) => item.id === metric.client_id)?.updatedAt;
+    const remoteUpdatedAt = cloudUpdatedAt.get(metric.client_id);
+    return !remoteUpdatedAt || !localUpdatedAt || new Date(localUpdatedAt).getTime() >= new Date(remoteUpdatedAt).getTime();
+  });
   await upsertBatches(client, "workout_sessions", prepared.sessions, "user_id,client_id");
   await upsertBatches(client, "exercise_results", prepared.results, "user_id,client_result_id");
-  await upsertBatches(client, "body_measurements", prepared.measurements, "user_id,client_id");
+  await upsertBatches(client, "body_measurements", freshMeasurements, "user_id,client_id");
   const { error } = await client.from("cloud_user_state").upsert({ ...prepared.cloudState, last_successful_sync_at: new Date().toISOString() }, { onConflict: "user_id" });
   if (error) throw error;
   return { ...prepared.report, completedAt: new Date().toISOString() };
@@ -204,15 +234,16 @@ export async function cloudSchemaIsReady(client: SupabaseClient) {
 }
 
 export async function fetchCloudState(client: SupabaseClient, userId: string) {
-  const [state, sessions, results, measurements] = await Promise.all([
+  const [state, sessions, results, measurements, tombstones] = await Promise.all([
     client.from("cloud_user_state").select("*").eq("user_id", userId).maybeSingle(),
     client.from("workout_sessions").select("*").eq("user_id", userId).order("workout_date"),
     client.from("exercise_results").select("*").eq("user_id", userId).order("completed_at"),
-    client.from("body_measurements").select("*").eq("user_id", userId).order("measured_at")
+    client.from("body_measurements").select("*").eq("user_id", userId).order("measured_at"),
+    client.from("tcc_tombstones").select("*").eq("user_id", userId).eq("entity_type", "body_measurement").order("deleted_at")
   ]);
-  const error = state.error || sessions.error || results.error || measurements.error;
+  const error = state.error || sessions.error || results.error || measurements.error || tombstones.error;
   if (error) throw error;
-  return { state: state.data as CloudUserStateRow | null, sessions: (sessions.data || []) as CloudSessionRow[], results: (results.data || []) as CloudResultRow[], measurements: (measurements.data || []) as CloudMetricRow[] };
+  return { state: state.data as CloudUserStateRow | null, sessions: (sessions.data || []) as CloudSessionRow[], results: (results.data || []) as CloudResultRow[], measurements: (measurements.data || []) as CloudMetricRow[], tombstones: (tombstones.data || []) as CloudTombstoneRow[] };
 }
 
 export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnType<typeof fetchCloudState>>): AppState {
@@ -233,9 +264,12 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     results: resultsBySession.get(row.id) || [],
     completed: row.completed
   }));
-  const metrics: BodyMetric[] = snapshot.measurements.map((row) => ({
+  const cloudTombstones = snapshot.tombstones || [];
+  const deletedIds = new Set(cloudTombstones.map((tombstone) => tombstone.client_entity_id));
+  const metrics: BodyMetric[] = snapshot.measurements.filter((row) => !deletedIds.has(row.client_id)).map((row) => ({
     id: row.client_id,
     date: row.local_date,
+    updatedAt: row.updated_at,
     weightKg: row.weight_kg ?? Number.NaN,
     waistCm: row.waist_cm ?? Number.NaN,
     neckCm: row.neck_cm ?? undefined,
@@ -251,6 +285,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     templates,
     sessions: canonicalSessions,
     metrics,
+    tombstones: cloudTombstones.map((tombstone): TccTombstone => ({ id: tombstone.id, entityType: tombstone.entity_type, clientEntityId: tombstone.client_entity_id, deletedAt: tombstone.deleted_at })),
     settings: payload.settings || current.settings,
     exerciseNotes: payload.exerciseNotes || {},
     deloadDates: payload.deloadDates || [],

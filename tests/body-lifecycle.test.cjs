@@ -1,0 +1,46 @@
+require("./register-typescript.cjs");
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { defaultAICoachState } = require("../lib/ai-coach.ts");
+const { initialProgressionState } = require("../lib/training.ts");
+const { defaultSettings, workoutTemplates } = require("../data/seed.ts");
+const { hydrateCloudState, prepareCloudImport } = require("../lib/cloud-sync.ts");
+
+const progression = Object.fromEntries(workoutTemplates.flatMap((template) => template.exercises).map((exercise) => [exercise.id, initialProgressionState(exercise)]));
+const state = {
+  templates: workoutTemplates,
+  sessions: [],
+  metrics: [{ id: "body-1", date: "2026-07-29", updatedAt: "2026-07-29T10:00:00.000Z", weightKg: 80, waistCm: 90, neckCm: 40, chestCm: 100, thighCm: 58, notes: "Durable note", photoMetadata: { front: { viewType: "front", captureDate: "2026-07-29", checkInId: "body-1", userMarkedComparability: "comparable" } } }],
+  tombstones: [],
+  settings: defaultSettings,
+  exerciseNotes: {},
+  deloadDates: [],
+  progression,
+  aiCoach: defaultAICoachState,
+  backup: {}
+};
+
+const prepared = prepareCloudImport(state, "00000000-0000-4000-a000-000000000001", "Europe/London");
+assert.equal(prepared.measurements[0].client_id, "body-1", "same-date edits retain the stable body record identity");
+assert.equal(prepared.measurements[0].neck_cm, 40, "optional neck value round-trips");
+assert.equal(prepared.measurements[0].photo_metadata.front.viewType, "front", "safe photo metadata round-trips without a photo file");
+
+const deletedSnapshot = { ...prepared, state: prepared.cloudState, tombstones: [{ id: "tombstone-1", user_id: "00000000-0000-4000-a000-000000000001", entity_type: "body_measurement", client_entity_id: "body-1", deleted_at: "2026-07-30T10:00:00.000Z" }] };
+assert.equal(hydrateCloudState(state, deletedSnapshot).metrics.length, 0, "tombstones are applied before measurements hydrate");
+
+const page = fs.readFileSync("app/page.tsx", "utf8");
+assert.match(page, /kind: "saved" \| "updated" \| "merged" \| "unchanged"/, "check-in messaging records the actual save outcome");
+assert.match(page, /Check-in updated for/, "ordinary same-record edits report updated");
+assert.match(page, /same-date records were merged/, "duplicate messaging includes the actual merged count");
+assert.match(page, /Check-in for .* is unchanged/, "unchanged repeat submission is distinguished");
+assert.match(page, /tombstones: \[\.\.\./, "delete immediately creates a durable local tombstone");
+assert.match(page, /window\.confirm\(`Delete the body check-in/, "delete requires explicit date-specific confirmation");
+
+const cloud = fs.readFileSync("lib/cloud-sync.ts", "utf8");
+assert.match(cloud, /tcc_tombstones/, "sync writes and reads the existing tombstone table");
+assert.match(cloud, /deletedIds\.has\(metric\.client_id\)/, "remote tombstones block stale body upserts");
+assert.match(cloud, /cloudTombstones/, "hydration filters tombstoned records");
+assert.doesNotMatch(cloud, /Google Health|fitness\.activity|fitness\.body/i, "body lifecycle work introduces no health integration");
+
+console.log("body lifecycle tests passed");
