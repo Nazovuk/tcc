@@ -216,9 +216,9 @@ export async function syncLocalState(client: SupabaseClient, userId: string, sta
   const cloudUpdatedAt = new Map((cloudMeasurements || []).map((row) => [row.client_id, row.updated_at]));
   const freshMeasurements = prepared.measurements.filter((metric) => {
     if (deletedIds.has(metric.client_id)) return false;
-    const localUpdatedAt = state.metrics.find((item) => item.id === metric.client_id)?.updatedAt;
+    const cloudRevisionAtEditStart = state.metrics.find((item) => item.id === metric.client_id)?.cloudUpdatedAt;
     const remoteUpdatedAt = cloudUpdatedAt.get(metric.client_id);
-    return !remoteUpdatedAt || !localUpdatedAt || new Date(localUpdatedAt).getTime() >= new Date(remoteUpdatedAt).getTime();
+    return !remoteUpdatedAt || !cloudRevisionAtEditStart || remoteUpdatedAt === cloudRevisionAtEditStart;
   });
   await upsertBatches(client, "workout_sessions", prepared.sessions, "user_id,client_id");
   await upsertBatches(client, "exercise_results", prepared.results, "user_id,client_result_id");
@@ -270,6 +270,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     id: row.client_id,
     date: row.local_date,
     updatedAt: row.updated_at,
+    cloudUpdatedAt: row.updated_at,
     weightKg: row.weight_kg ?? Number.NaN,
     waistCm: row.waist_cm ?? Number.NaN,
     neckCm: row.neck_cm ?? undefined,
@@ -320,6 +321,17 @@ export interface CloudSyncTelemetry {
 }
 
 const queueLocks = new Set<string>();
+
+function syncDiagnostic(stage: string, entry: QueuedCloudMutation) {
+  if (typeof window === "undefined" || window.localStorage.getItem("tcc-sync-debug") !== "1") return;
+  console.info("[TCC sync]", {
+    stage,
+    mutationType: entry.entityType,
+    mutationId: entry.id.slice(0, 8),
+    entityId: stableCloudId("diagnostic", entry.entityId).slice(0, 8),
+    retryCount: entry.retryCount
+  });
+}
 
 function retryDelayMs(retryCount: number) {
   const capped = Math.min(6, retryCount);
@@ -424,8 +436,10 @@ export async function processCloudQueue(client: SupabaseClient, userId: string, 
     const due = (await queueEntries(userId)).filter((entry) => new Date(entry.nextRetryAt).getTime() <= Date.now());
     if (!due.length) return { processed: 0, telemetry: await cloudQueueTelemetry(userId) };
     try {
+      due.forEach((entry) => syncDiagnostic("processing", entry));
       const report = await syncLocalState(client, userId, state);
       await deleteQueueEntries(due.map((entry) => entry.id));
+      due.forEach((entry) => syncDiagnostic("acknowledged", entry));
       return { processed: due.length, report, telemetry: await cloudQueueTelemetry(userId) };
     } catch (error) {
       const retryable = isRetryable(error);
@@ -436,6 +450,7 @@ export async function processCloudQueue(client: SupabaseClient, userId: string, 
         nextRetryAt: retryable ? new Date(Date.now() + retryDelayMs(entry.retryCount)).toISOString() : new Date("9999-12-31T00:00:00.000Z").toISOString(),
         lastError: message
       })));
+      due.forEach((entry) => syncDiagnostic(retryable ? "retry-scheduled" : "permanent-failure", entry));
       throw error;
     }
   } finally {

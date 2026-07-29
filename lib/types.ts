@@ -111,6 +111,8 @@ export interface BodyMetric {
   date: string;
   /** Client-authored revision timestamp for deterministic cross-device body-record updates. */
   updatedAt?: string;
+  /** Server revision observed when this body record was last hydrated. */
+  cloudUpdatedAt?: string;
   weightKg: number;
   waistCm: number;
   neckCm?: number;

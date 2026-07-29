@@ -31,6 +31,7 @@ function durableFingerprint(state: AppState) {
     templates: state.templates,
     sessions: state.sessions,
     metrics: state.metrics.map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...metric }) => metric),
+    tombstones: state.tombstones || [],
     settings: state.settings,
     exerciseNotes: state.exerciseNotes,
     deloadDates: state.deloadDates,
@@ -46,7 +47,8 @@ function hasLocalTrainingData(state: AppState) {
 function mutationSummary(state: AppState) {
   return {
     completedSessions: state.sessions.filter((session) => session.completed).length,
-    metrics: state.metrics.length
+    metrics: state.metrics.length,
+    tombstones: state.tombstones?.length || 0
   };
 }
 
@@ -75,6 +77,14 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     });
   }, []);
 
+  const hydrateWithoutQueue = useCallback((snapshot: Awaited<ReturnType<typeof fetchCloudState>>) => {
+    const hydrated = hydrateCloudState(latestState.current, snapshot);
+    initialFingerprint.current = durableFingerprint(hydrated);
+    previousSummary.current = mutationSummary(hydrated);
+    latestState.current = hydrated;
+    onHydrate(hydrated);
+  }, [onHydrate]);
+
   const refresh = useCallback(async (mode: "load" | "background" = "background") => {
     const client = createSupabaseBrowserClient();
     const id = userId.current;
@@ -88,7 +98,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       const snapshot = await fetchCloudState(client, id);
       if (snapshot.state?.migration_status !== "complete") return;
       if (mode === "load" || window.localStorage.getItem(OWNER_KEY) === id) {
-        onHydrate(hydrateCloudState(latestState.current, snapshot));
+        hydrateWithoutQueue(snapshot);
       }
       const refreshedAt = new Date().toISOString();
       window.localStorage.setItem(FRESHNESS_KEY, refreshedAt);
@@ -96,7 +106,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     } catch (error) {
       await telemetry(id, { state: "error", lastError: error instanceof Error ? error.message.slice(0, 160) : "Cloud refresh failed." });
     }
-  }, [onHydrate, telemetry]);
+  }, [hydrateWithoutQueue, telemetry]);
 
   const flush = useCallback(async (forceRetry = false) => {
     const client = createSupabaseBrowserClient();
@@ -118,10 +128,10 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     }
   }, [refresh, telemetry]);
 
-  const queueCurrentState = useCallback(async (important = false) => {
+  const queueCurrentState = useCallback(async (important = false, mutation: { entityType?: "tombstone"; entityId?: string; operation?: "delete" } = {}) => {
     const id = userId.current;
     if (!id || !ready.current) return;
-    await enqueueCloudMutation(id, { entityType: "cloud-state", entityId: "current", operation: "upsert" });
+    await enqueueCloudMutation(id, mutation.entityType ? mutation : { entityType: "cloud-state", entityId: "current", operation: "upsert" });
     await telemetry(id);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { void flush(); }, important ? 150 : 1_500);
@@ -144,7 +154,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       previousSummary.current = mutationSummary(latestState.current);
       const owner = window.localStorage.getItem(OWNER_KEY);
       if (!owner && !hasLocalTrainingData(latestState.current)) {
-        onHydrate(hydrateCloudState(latestState.current, snapshot));
+        hydrateWithoutQueue(snapshot);
         window.localStorage.setItem(OWNER_KEY, data.user.id);
       } else if (!owner || owner === data.user.id) {
         window.localStorage.setItem(OWNER_KEY, data.user.id);
@@ -168,7 +178,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       if (session.user.id !== userId.current) void start(browserClient);
     });
     return () => { active = false; subscription.subscription.unsubscribe(); window.clearTimeout(timer.current); };
-  }, [flush, onAccountIsolation, onHydrate, telemetry]);
+  }, [flush, hydrateWithoutQueue, onAccountIsolation, telemetry]);
 
   useEffect(() => {
     if (!ready.current || !userId.current) return;
@@ -179,10 +189,11 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     }
     if (next === initialFingerprint.current) return;
     const nextSummary = mutationSummary(state);
-    const important = nextSummary.completedSessions > previousSummary.current.completedSessions || nextSummary.metrics !== previousSummary.current.metrics;
+    const important = nextSummary.completedSessions > previousSummary.current.completedSessions || nextSummary.metrics !== previousSummary.current.metrics || nextSummary.tombstones > previousSummary.current.tombstones;
+    const newestTombstone = nextSummary.tombstones > previousSummary.current.tombstones ? state.tombstones?.at(-1) : undefined;
     previousSummary.current = nextSummary;
     initialFingerprint.current = next;
-    void queueCurrentState(important);
+    void queueCurrentState(important, newestTombstone ? { entityType: "tombstone", entityId: newestTombstone.clientEntityId, operation: "delete" } : undefined);
   }, [queueCurrentState, state]);
 
   useEffect(() => {

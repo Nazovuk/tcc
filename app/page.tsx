@@ -106,7 +106,7 @@ type MetricDraft = {
   lightingConsistency: PhotoConsistency;
   postureConsistency: PhotoConsistency;
 };
-type CheckInNotice = { date: string; kind: "saved" | "updated" | "merged" | "unchanged"; mergedCount?: number };
+type CheckInNotice = { date: string; kind: "saved" | "updated" | "merged" | "unchanged" | "deleted"; mergedCount?: number };
 type WorkoutCursor = {
   date: string;
   templateId: string;
@@ -418,6 +418,7 @@ export default function Home() {
       id: metricId,
       date,
       updatedAt: new Date().toISOString(),
+      cloudUpdatedAt: existing?.cloudUpdatedAt,
       weightKg: Number(metricDraft.weightKg),
       waistCm: Number(metricDraft.waistCm),
       neckCm: metricDraft.neckCm ? Number(metricDraft.neckCm) : undefined,
@@ -452,7 +453,7 @@ export default function Home() {
       tombstones: [...(current.tombstones || []).filter((item) => item.clientEntityId !== metric.id), { id: crypto.randomUUID(), entityType: "body_measurement", clientEntityId: metric.id, deletedAt }],
       backup: recordMeaningfulChange(current.backup, deletedAt)
     }));
-    setCheckInNotice(undefined);
+    setCheckInNotice({ date: metric.date, kind: "deleted" });
   }
 
   function download(filename: string, text: string, type: string) {
@@ -1710,6 +1711,7 @@ function MetricsScreen({
           {checkInNotice.kind === "updated" && `Check-in updated for ${checkInNotice.date}.`}
           {checkInNotice.kind === "merged" && `Check-in saved for ${checkInNotice.date}. ${checkInNotice.mergedCount} same-date records were merged.`}
           {checkInNotice.kind === "unchanged" && `Check-in for ${checkInNotice.date} is unchanged.`}
+          {checkInNotice.kind === "deleted" && `Check-in deleted for ${checkInNotice.date}.`}
         </p>
       )}
       <div className="space-y-2">
@@ -2032,7 +2034,7 @@ function bodyMetricSortKey(metric: BodyMetric) {
 }
 
 function bodyMetricFingerprint(metric: BodyMetric) {
-  const { updatedAt: _updatedAt, ...durable } = metric;
+  const { updatedAt: _updatedAt, cloudUpdatedAt: _cloudUpdatedAt, ...durable } = metric;
   return JSON.stringify(durable);
 }
 
