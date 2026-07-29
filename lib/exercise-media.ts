@@ -92,21 +92,39 @@ function media(
   primaryMuscles: string[],
   secondaryMuscles: string[],
   equipment: string[],
-  formCues: string[]
+  formCues: string[],
+  qualityStatus: MediaSeed["qualityStatus"] = "approved"
 ): MediaSeed {
-  return { pattern, alt, primaryMuscles, secondaryMuscles, equipment, formCues };
+  return {
+    pattern,
+    alt,
+    primaryMuscles,
+    secondaryMuscles,
+    equipment,
+    formCues,
+    mediaType: "two-position-original-svg",
+    qualityStatus
+  };
 }
 
 export function getExerciseMedia(exercise: Exercise): ExerciseMedia {
-  const seed = mediaSeeds[exercise.id] || media("mobility", `${exercise.name} movement demonstration`, [exercise.muscleGroup], [], ["bodyweight"], ["Move smoothly", "Use comfortable range", "Stop if painful"]);
+  const seed =
+    mediaSeeds[exercise.id] ||
+    media(
+      "mobility",
+      `${exercise.name} movement demonstration`,
+      [exercise.muscleGroup],
+      [],
+      ["bodyweight"],
+      ["Move smoothly", "Use comfortable range", "Stop if painful"],
+      "placeholder-incomplete"
+    );
   return {
     exerciseId: exercise.id,
     ...seed,
     thumbnailSrc: svgDataUri(exercise.name, seed.pattern, "thumb"),
     demonstrationSrc: svgDataUri(exercise.name, seed.pattern, "demo"),
     fallbackSrc: svgDataUri(exercise.name, "mobility", "thumb"),
-    mediaType: "two-position-original-svg",
-    qualityStatus: mediaSeeds[exercise.id] ? "approved" : "placeholder-incomplete",
     attribution: {
       source: "original-generated",
       licence: "Project-owned original SVG illustration",

@@ -50,4 +50,14 @@ for (const exercise of exercises) {
   assert.match(media.attribution.licence, /Project-owned/, `${exercise.id}: licence`);
 }
 
+{
+  const fallback = getExerciseMedia({
+    id: "unconfigured-exercise",
+    name: "Unconfigured Exercise",
+    muscleGroup: "mobility"
+  });
+  assert.strictEqual(fallback.mediaType, "two-position-original-svg");
+  assert.strictEqual(fallback.qualityStatus, "placeholder-incomplete");
+}
+
 console.log("media coverage tests passed");
