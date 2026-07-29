@@ -158,4 +158,3 @@ function appState(metrics) {
 }
 
 console.log("Photo analysis tests passed.");
-

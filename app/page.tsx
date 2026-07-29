@@ -4,7 +4,6 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronRight,
-  Clipboard,
   DatabaseBackup,
   Download,
   Dumbbell,
@@ -21,10 +20,11 @@ import {
 } from "lucide-react";
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/components/ai-coach";
+import { ExternalCoachExportPanel } from "@/components/external-coach-export";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
-import { normalizeMetricPhotoMetadata } from "@/lib/photo-analysis";
+import { migratePackage2State } from "@/lib/state-migration";
 import {
   AppState,
   BodyMetric,
@@ -1082,21 +1082,13 @@ function DashboardScreen({
   startMetric?: BodyMetric;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
 }) {
-  const [copiedExport, setCopiedExport] = useState(false);
   const bodyFat = latestMetric ? navyBodyFatEstimate(latestMetric, state.settings.heightCm) : null;
   const waistDrop = latestMetric && startMetric ? startMetric.waistCm - latestMetric.waistCm : 0;
   const cardioDone = state.sessions.reduce((sum, session) => sum + session.results.filter((result) => result.exerciseName.includes("Treadmill") || result.exerciseName.includes("Walk")).length, 0);
   const totalCalories = state.sessions.reduce((sum, session) => sum + session.results.reduce((inner, result) => inner + result.calories, 0), 0);
   const audit = volumeAudit(state);
   const coachNotes = coachReview(state, consistency);
-  const coachExport = buildCoachExport(state, consistency, plateau);
   const strengthWarnings = strengthRetentionWatch(state);
-
-  async function copyCoachExport() {
-    await navigator.clipboard.writeText(coachExport);
-    setCopiedExport(true);
-    window.setTimeout(() => setCopiedExport(false), 1800);
-  }
 
   return (
     <section className="space-y-4 pt-4">
@@ -1157,26 +1149,7 @@ function DashboardScreen({
           Upper body volume stays stable. Lower body now has one heavy strength day plus a low-fatigue Saturday pump for development and recovery.
         </p>
       </div>
-      <div className="rounded-lg border border-aqua/25 bg-aqua/10 p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h3 className="font-bold text-aqua">Coach Export</h3>
-            <p className="mt-1 text-xs text-white/55">Copy this into ChatGPT with your progress photos.</p>
-          </div>
-          <button
-            onClick={copyCoachExport}
-            className="flex h-11 shrink-0 items-center gap-2 rounded-lg bg-aqua px-3 text-sm font-bold text-night"
-          >
-            <Clipboard size={16} />
-            {copiedExport ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <textarea
-          readOnly
-          value={coachExport}
-          className="mt-3 max-h-52 min-h-36 w-full rounded-lg border border-white/10 bg-night/80 p-3 text-xs text-white/70 outline-none"
-        />
-      </div>
+      <ExternalCoachExportPanel state={state} />
       <div className="grid grid-cols-2 gap-2">
         <StatCard label="Workout calories" value={`${totalCalories}`} tone="ember" />
         <StatCard label="Cardio sessions" value={`${cardioDone}`} tone="aqua" />
@@ -1223,96 +1196,6 @@ function KpiRow({ label, value }: { label: string; value: string }) {
       <span className="font-bold">{value}</span>
     </div>
   );
-}
-
-function buildCoachExport(state: AppState, consistency: number, plateau: boolean): string {
-  const metrics = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date));
-  const latest = metrics.at(-1);
-  const first = metrics[0];
-  const audit = volumeAudit(state);
-  const coachNotes = coachReview(state, consistency);
-  const strengthWarnings = strengthRetentionWatch(state);
-  const completedSessions = state.sessions.filter((session) => session.completed).length;
-  const cardioDone = state.sessions.reduce(
-    (sum, session) =>
-      sum + session.results.filter((result) => result.exerciseName.includes("Treadmill") || result.exerciseName.includes("Walk")).length,
-    0
-  );
-  const bodyFat = latest ? navyBodyFatEstimate(latest, state.settings.heightCm) : null;
-  const waistChange = latest && first ? (latest.waistCm - first.waistCm).toFixed(1) : "n/a";
-  const weightChange = latest && first ? (latest.weightKg - first.weightKg).toFixed(1) : "n/a";
-  const recentMetrics = metrics.slice(-6);
-  const recentWorkouts = [...state.sessions]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, 4);
-
-  return [
-    "Act as my evidence-based transformation coach.",
-    "",
-    "Context:",
-    "- Male, 47 years old",
-    `- Height: ${state.settings.heightCm} cm`,
-    "- Goal: athletic recomposition, waist reduction, fat loss, strength retention/progression",
-    `- Target date: ${state.settings.targetDate}`,
-    `- Goal waist: ${state.settings.goalWaistMinCm}-${state.settings.goalWaistMaxCm} cm`,
-    "- Nutrition is tracked separately in Fitia",
-    "",
-    "KPI priority:",
-    "1. Waist circumference",
-    "2. Visual comparison",
-    "3. Training consistency",
-    "4. Strength progression",
-    "5. Scale weight",
-    "",
-    "Current summary:",
-    `- Latest weight: ${latest?.weightKg ?? "n/a"} kg`,
-    `- Latest waist: ${latest?.waistCm ?? "n/a"} cm`,
-    `- Estimated body fat: ${bodyFat ? `${bodyFat}%` : "n/a"} (rough estimate, not medical accuracy)`,
-    `- Waist change since first check-in: ${waistChange} cm`,
-    `- Weight change since first check-in: ${weightChange} kg`,
-    `- Workout consistency: ${consistency}%`,
-    `- Completed workout sessions logged: ${completedSessions}`,
-    `- Completed cardio sessions logged: ${cardioDone}`,
-    `- Potential plateau detected by app: ${plateau ? "yes" : "no"}`,
-    "",
-    "Recent check-ins:",
-    ...recentMetrics.map((metric) => {
-      const photos = [
-        metric.photoFront ? "front" : "",
-        metric.photoSide ? "side" : "",
-        metric.photoBack ? "back" : ""
-      ].filter(Boolean);
-      return `- ${metric.date}: weight ${metric.weightKg} kg, waist ${metric.waistCm} cm, neck ${metric.neckCm ?? "n/a"} cm, chest ${metric.chestCm ?? "n/a"} cm, thigh ${metric.thighCm ?? "n/a"} cm, photos: ${photos.length ? photos.join("/") : "none"}, notes: ${metric.notes || "none"}`;
-    }),
-    "",
-    "Weekly volume audit:",
-    ...audit.map(
-      (item) =>
-        `- ${item.label}: ${item.effectiveSets} effective sets (${item.completedDirectSets} direct + ${item.completedIndirectSets} indirect), planned ${item.plannedDirectSets}, target ${item.target}, frequency ${item.weeklyFrequency}x, status ${item.status}`
-    ),
-    "",
-    "App coach notes:",
-    ...coachNotes.map((note) => `- ${note}`),
-    "",
-    "Strength retention watch:",
-    ...(strengthWarnings.length ? strengthWarnings.map((warning) => `- ${warning}`) : ["- No strength retention warning currently."]),
-    "",
-    "Last 4 workout logs:",
-    ...recentWorkouts.map((session) => {
-      const results = session.results
-        .map((result) => `${result.exerciseName}: ${labelStatus(result.status)}, target ${result.targetWeightKg} kg -> next ${result.nextWeightKg} kg`)
-        .join("; ");
-      return `- ${session.date} (${session.templateId}): ${results || "no exercise results"}`;
-    }),
-    "",
-    "Please analyze this alongside the photos I attach separately.",
-    "Give me:",
-    "- Is progress good, slow, or stalled?",
-    "- What do the waist/weight/photo signals suggest?",
-    "- What should I change this week, if anything?",
-    "- Should I adjust steps, cardio, calories, sleep/recovery, or training volume?",
-    "- Keep advice practical for a fat-loss/recomposition phase."
-  ].join("\n");
 }
 
 function MetricsScreen({
@@ -1687,20 +1570,21 @@ function latestSundayIso(date = new Date()): string {
 }
 
 function normalizeState(state: Partial<AppState>): AppState {
-  const templates = mergeTemplates(state.templates || [], workoutTemplates);
-  const progression = mergeProgression(state.progression || {}, templates, state.deloadDates || []);
+  const migrated = migratePackage2State(state);
+  const templates = mergeTemplates(migrated.templates || [], workoutTemplates);
+  const progression = mergeProgression(migrated.progression || {}, templates, migrated.deloadDates || []);
   const syncedTemplates = syncTemplatesWithProgression(templates, progression);
   return {
     schemaVersion: 2,
     templates: syncedTemplates,
-    sessions: state.sessions || [],
-    metrics: dedupeMetrics(state.metrics || defaultMetrics).map(normalizeMetricPhotoMetadata),
-    settings: { ...defaultSettings, ...(state.settings || {}) },
-    exerciseNotes: state.exerciseNotes || {},
-    deloadDates: state.deloadDates || [],
+    sessions: migrated.sessions || [],
+    metrics: dedupeMetrics(migrated.metrics || defaultMetrics),
+    settings: { ...defaultSettings, ...(migrated.settings || {}) },
+    exerciseNotes: migrated.exerciseNotes || {},
+    deloadDates: migrated.deloadDates || [],
     progression,
-    aiCoach: normalizeAICoachState(state.aiCoach),
-    lastBackupAt: state.lastBackupAt
+    aiCoach: normalizeAICoachState(migrated.aiCoach),
+    lastBackupAt: migrated.lastBackupAt
   };
 }
 

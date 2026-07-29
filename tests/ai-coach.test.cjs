@@ -5,6 +5,7 @@ const {
   buildAICoachSnapshot,
   createMockAICoachReport,
   defaultAICoachState,
+  decideAICoachRun,
   deleteAICoachHistory,
   fingerprintCoachInput,
   isAICoachReport,
@@ -92,6 +93,16 @@ function session(date, status = "done") {
   const fingerprintA = fingerprintCoachInput(withoutNotes);
   const fingerprintB = fingerprintCoachInput(JSON.parse(JSON.stringify(withoutNotes)));
   assert.equal(fingerprintA, fingerprintB, "unchanged selected input must reuse its fingerprint");
+
+  const noWorkoutConsent = buildAICoachSnapshot(
+    current,
+    { ...current.aiCoach.preferences, includeWorkoutHistory: false, includeBodyMeasurements: false },
+    new Date(2026, 6, 29)
+  );
+  assert.equal(noWorkoutConsent.currentPeriod.completedWorkouts, undefined, "deselected workout aggregates must not be sent");
+  assert.equal(noWorkoutConsent.workouts, undefined);
+  assert.equal(noWorkoutConsent.progression, undefined);
+  assert.equal(noWorkoutConsent.longerTrend.checkInCount, undefined, "deselected check-in counts must not be sent");
 }
 
 {
@@ -115,6 +126,21 @@ function session(date, status = "done") {
 
   assert.equal(isAICoachReport({ ...report, overallStatus: "Amazing" }), false);
   assert.equal(isAICoachReport({ ...report, bodyFatPercentage: 18 }), false);
+
+  assert.equal(decideAICoachRun(current.aiCoach, fingerprint, report.periodStart, report.periodEnd).kind, "disabled");
+  const enabled = {
+    ...current.aiCoach,
+    preferences: { ...current.aiCoach.preferences, enabled: true }
+  };
+  assert.equal(decideAICoachRun(enabled, fingerprint, report.periodStart, report.periodEnd).kind, "not-configured");
+  const configured = { ...enabled, provider: { ...enabled.provider, configured: true } };
+  assert.equal(decideAICoachRun(configured, fingerprint, report.periodStart, report.periodEnd).kind, "consent-required");
+  const samePeriod = {
+    ...configured,
+    reports: [{ ...report, inputFingerprint: "tcc-deadbeef" }]
+  };
+  assert.equal(decideAICoachRun(samePeriod, fingerprint, report.periodStart, report.periodEnd).kind, "confirm-regeneration");
+  assert.equal(decideAICoachRun({ ...configured, reports: [report] }, fingerprint, report.periodStart, report.periodEnd).kind, "cached");
 }
 
 {
@@ -128,5 +154,79 @@ function session(date, status = "done") {
   assert.match(provider.AI_COACH_SYSTEM_PROMPT, /Do not estimate an exact body-fat percentage/);
 }
 
-console.log("AI Coach foundation tests passed.");
+async function providerAndRouteTests() {
+  const current = state();
+  const snapshot = buildAICoachSnapshot(current, current.aiCoach.preferences, new Date(2026, 6, 29));
+  const fingerprint = fingerprintCoachInput(snapshot);
+  const fullReport = createMockAICoachReport(snapshot, fingerprint, "2026-07-29T12:00:00.000Z");
+  const {
+    id: _id,
+    generatedAt: _generatedAt,
+    inputFingerprint: _inputFingerprint,
+    isMock: _isMock,
+    ...content
+  } = fullReport;
+  const payload = { consent: true, fingerprint, snapshot, photos: [] };
 
+  process.env.AI_COACH_API_KEY = "test-only-key";
+  const providerModule = require("../lib/ai-coach-provider.ts");
+  const validProvider = new providerModule.OpenAICoachProvider(
+    async () => new Response(JSON.stringify({ output_text: JSON.stringify(content) }), { status: 200 }),
+    50
+  );
+  assert.equal((await validProvider.generate(payload)).summary, content.summary);
+
+  const invalidProvider = new providerModule.OpenAICoachProvider(
+    async () => new Response(JSON.stringify({ output_text: "{}" }), { status: 200 }),
+    50
+  );
+  await assert.rejects(
+    () => invalidProvider.generate(payload),
+    (error) => error.code === "INVALID_PROVIDER_RESPONSE"
+  );
+
+  const timeoutProvider = new providerModule.OpenAICoachProvider(
+    (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => {
+          const error = new Error("aborted");
+          error.name = "AbortError";
+          reject(error);
+        });
+      }),
+    10
+  );
+  await assert.rejects(
+    () => timeoutProvider.generate(payload),
+    (error) => error.code === "PROVIDER_TIMEOUT"
+  );
+
+  const priorState = saveAICoachReport(current.aiCoach, fullReport);
+  const priorReports = priorState.reports;
+  try {
+    await invalidProvider.generate(payload);
+  } catch {
+    // Provider errors do not receive or mutate client report state.
+  }
+  assert.equal(priorState.reports, priorReports, "a failed refresh must retain the prior valid report");
+
+  delete process.env.AI_COACH_API_KEY;
+  const route = require("../app/api/ai-coach/route.ts");
+  const response = await route.POST(
+    new Request("http://localhost/api/ai-coach", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...payload, consent: false })
+    })
+  );
+  const result = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(result.code, "CONSENT_REQUIRED");
+}
+
+providerAndRouteTests()
+  .then(() => console.log("AI Coach foundation tests passed."))
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

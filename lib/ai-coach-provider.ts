@@ -189,15 +189,20 @@ function extractResponseText(value: unknown): string | undefined {
   return undefined;
 }
 
-class OpenAICoachProvider implements AICoachProvider {
+export class OpenAICoachProvider implements AICoachProvider {
   readonly label = "OpenAI API";
+
+  constructor(
+    private readonly fetchImplementation: typeof fetch = fetch,
+    private readonly timeoutMs = PROVIDER_TIMEOUT_MS
+  ) {}
 
   async generate(payload: AICoachRequestPayload): Promise<AICoachReportContent> {
     const apiKey = process.env.AI_COACH_API_KEY;
     if (!apiKey) throw new AICoachProviderError("PROVIDER_ERROR", "The AI provider is not configured.");
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     const baseUrl = (process.env.AI_COACH_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
     const model = process.env.AI_COACH_MODEL || "gpt-4.1-mini";
     const userContent: Array<Record<string, unknown>> = [
@@ -220,7 +225,7 @@ class OpenAICoachProvider implements AICoachProvider {
     });
 
     try {
-      const response = await fetch(`${baseUrl}/responses`, {
+      const response = await this.fetchImplementation(`${baseUrl}/responses`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,

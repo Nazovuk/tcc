@@ -11,7 +11,6 @@ Module._resolveFilename = function resolveAlias(request, parent, isMain, options
     : request;
   return originalResolveFilename.call(this, resolvedRequest, parent, isMain, options);
 };
-
 require.extensions[".ts"] = function compileTypeScript(module, filename) {
   const source = require("node:fs").readFileSync(filename, "utf8");
   const output = ts.transpileModule(source, {
@@ -24,4 +23,3 @@ require.extensions[".ts"] = function compileTypeScript(module, filename) {
   });
   module._compile(output.outputText, filename);
 };
-

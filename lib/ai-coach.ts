@@ -38,11 +38,11 @@ export const defaultAICoachState: AICoachState = {
 export interface CoachPeriodSummary {
   periodStart: string;
   periodEnd: string;
-  completedWorkouts: number;
-  completedExercises: number;
-  failedExercises: number;
-  cardioSessions: number;
-  estimatedCalories: number;
+  completedWorkouts?: number;
+  completedExercises?: number;
+  failedExercises?: number;
+  cardioSessions?: number;
+  estimatedCalories?: number;
 }
 
 export interface CoachMetricSnapshot {
@@ -110,7 +110,7 @@ export interface AICoachSnapshot {
     latestCheckInDate?: string;
     weightChangeKg?: number;
     waistChangeCm?: number;
-    checkInCount: number;
+    checkInCount?: number;
   };
   checkIns?: CoachMetricSnapshot[];
   workouts?: CoachWorkoutSnapshot[];
@@ -291,7 +291,10 @@ export function buildAICoachSnapshot(
   const sortedMetrics = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date));
   const firstMetric = sortedMetrics.at(0);
   const latestMetric = sortedMetrics.at(-1);
-  const previousReport = [...state.aiCoach.reports].sort((a, b) => b.generatedAt.localeCompare(a.generatedAt)).at(0);
+  const previousReport = [...state.aiCoach.reports]
+    .filter((report) => report.periodEnd < periodStart)
+    .sort((a, b) => b.generatedAt.localeCompare(a.generatedAt))
+    .at(0);
 
   return {
     schemaVersion: AI_COACH_SCHEMA_VERSION,
@@ -308,8 +311,12 @@ export function buildAICoachSnapshot(
       targetDate: state.settings.targetDate,
       goalWaistCm: `${state.settings.goalWaistMinCm}-${state.settings.goalWaistMaxCm}`
     },
-    currentPeriod: periodSummary(state.sessions, periodStart, todayKey),
-    previousPeriod: periodSummary(state.sessions, previousStart, previousEnd),
+    currentPeriod: preferences.includeWorkoutHistory
+      ? periodSummary(state.sessions, periodStart, todayKey)
+      : { periodStart, periodEnd: todayKey },
+    previousPeriod: preferences.includeWorkoutHistory
+      ? periodSummary(state.sessions, previousStart, previousEnd)
+      : { periodStart: previousStart, periodEnd: previousEnd },
     longerTrend: {
       firstCheckInDate: firstMetric?.date,
       latestCheckInDate: latestMetric?.date,
@@ -321,7 +328,10 @@ export function buildAICoachSnapshot(
         preferences.includeBodyMeasurements && firstMetric && latestMetric
           ? round(latestMetric.waistCm - firstMetric.waistCm)
           : undefined,
-      checkInCount: sortedMetrics.length
+      checkInCount:
+        preferences.includeBodyMeasurements || preferences.includeCheckInNotes
+          ? sortedMetrics.length
+          : undefined
     },
     checkIns: selectedMetrics(state.metrics, preferences),
     workouts: selectedWorkouts(state.sessions, periodStart, todayKey, preferences),
@@ -402,6 +412,29 @@ export function latestAICoachReport(state: AICoachState): AICoachReport | undefi
 
 export function reportForFingerprint(state: AICoachState, fingerprint: string): AICoachReport | undefined {
   return state.reports.find((report) => report.inputFingerprint === fingerprint);
+}
+
+export type AICoachRunDecision =
+  | { kind: "disabled" }
+  | { kind: "not-configured" }
+  | { kind: "cached"; report: AICoachReport }
+  | { kind: "confirm-regeneration" }
+  | { kind: "consent-required" };
+
+export function decideAICoachRun(
+  state: AICoachState,
+  fingerprint: string,
+  periodStart: string,
+  periodEnd: string
+): AICoachRunDecision {
+  if (!state.preferences.enabled) return { kind: "disabled" };
+  if (!state.provider.configured) return { kind: "not-configured" };
+  const cached = reportForFingerprint(state, fingerprint);
+  if (cached) return { kind: "cached", report: cached };
+  if (state.reports.some((report) => report.periodStart === periodStart && report.periodEnd === periodEnd)) {
+    return { kind: "confirm-regeneration" };
+  }
+  return { kind: "consent-required" };
 }
 
 export function saveAICoachReport(state: AICoachState, report: AICoachReport): AICoachState {
@@ -492,6 +525,19 @@ function isRecommendation(value: unknown): value is AICoachRecommendation {
   );
 }
 
+function isPhotoUsed(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const photo = value as Record<string, unknown>;
+  return Boolean(
+    typeof photo.checkInId === "string" &&
+      typeof photo.date === "string" &&
+      typeof photo.view === "string" &&
+      ["front", "side", "back"].includes(photo.view) &&
+      typeof photo.role === "string" &&
+      ["latest", "comparison"].includes(photo.role)
+  );
+}
+
 export function isAICoachReport(value: unknown): value is AICoachReport {
   if (!value || typeof value !== "object") return false;
   const report = value as Partial<AICoachReport>;
@@ -520,6 +566,7 @@ export function isAICoachReport(value: unknown): value is AICoachReport {
       isStringArray(photo.limitations) &&
       typeof photo.relationshipToMeasurements === "string" &&
       Array.isArray(photo.photosUsed) &&
+      photo.photosUsed.every(isPhotoUsed) &&
       isStringArray(report.recoveryLimitations) &&
       Array.isArray(report.recommendations) &&
       report.recommendations.every(isRecommendation) &&
@@ -565,7 +612,7 @@ export function createMockAICoachReport(
     evidence: [
       {
         kind: "Calculated TCC metric",
-        statement: `${snapshot.currentPeriod.completedWorkouts} completed workouts were recorded in the current seven-day period.`,
+        statement: `${snapshot.currentPeriod.completedWorkouts ?? 0} completed workouts were recorded in the current seven-day period.`,
         source: "TCC workout history"
       },
       {

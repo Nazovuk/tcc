@@ -15,11 +15,11 @@ import { Dispatch, SetStateAction, useEffect, useMemo, useState } from "react";
 import {
   AICoachApiResponse,
   buildAICoachSnapshot,
+  decideAICoachRun,
   deleteAICoachHistory,
   fingerprintCoachInput,
   latestAICoachReport,
   removePhotoAnalysisFromReport,
-  reportForFingerprint,
   saveAICoachReport
 } from "@/lib/ai-coach";
 import {
@@ -45,11 +45,13 @@ function addDays(value: string, days: number): string {
 
 function selectedCategoryLabels(preferences: AICoachPreferences): string[] {
   return [
+    "Goal and report period",
     preferences.includeBodyMeasurements ? "Body measurements" : "",
     preferences.includeWorkoutHistory ? "Workout and progression history" : "",
     preferences.includeWeeklyVolumeAudit ? "Weekly Volume Audit" : "",
     preferences.includeCheckInNotes ? "Check-in notes" : "",
-    preferences.includeProgressPhotos ? "Progress photos" : ""
+    preferences.includeProgressPhotos ? "Progress photos" : "",
+    "Previous AI Coach report, when available"
   ].filter(Boolean);
 }
 
@@ -156,17 +158,22 @@ export function AICoachProgressPanel({
   function beginAnalysis() {
     setError("");
     setNotice("");
-    if (!preferences.enabled) {
+    const decision = decideAICoachRun(
+      state.aiCoach,
+      fingerprint,
+      snapshot.currentPeriod.periodStart,
+      snapshot.currentPeriod.periodEnd
+    );
+    if (decision.kind === "disabled") {
       setError("AI Coach is disabled. Enable it in Settings to run an analysis.");
       return;
     }
-    if (!state.aiCoach.provider.configured) {
+    if (decision.kind === "not-configured") {
       setError("In-app AI analysis requires a separately configured AI API connection.");
       return;
     }
-    const cached = reportForFingerprint(state.aiCoach, fingerprint);
-    if (cached) {
-      setTransientReport(cached);
+    if (decision.kind === "cached") {
+      setTransientReport(decision.report);
       setShowFullReport(true);
       setNotice("The existing report matches the selected data. No API call was made.");
       return;

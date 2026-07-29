@@ -147,6 +147,22 @@ The UI has explicit states for:
 
 There is no automatic retry loop.
 
+## External Coach Export
+
+`Export for External Coach` is the manual fallback for users who do not configure an API connection or who prefer to use ChatGPT or a human coach separately.
+
+The export:
+
+- States at the top that no AI analysis occurred inside TCC
+- Uses a current seven-day report period
+- Includes only user-selected measurements, notes, workout/progression history, Weekly Volume Audit and photo instructions
+- Summarises Done/Fail outcomes, load changes and deload dates without dumping raw application state
+- Lists photo availability but never embeds base64 image data
+- Copies clean Markdown to the clipboard
+- Downloads the same content as `tcc-external-coach-export.md`
+
+The export is factual source material, not a TCC coach report. Any analysis happens only after the user manually gives it to an external service or person.
+
 ## Safety Controls
 
 The controlled system prompt requires the provider to:
