@@ -1,0 +1,54 @@
+require("./register-typescript.cjs");
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { getSupabaseCapability } = require("../lib/supabase/config.ts");
+const { safeAuthRedirectPath } = require("../lib/auth.ts");
+
+const unconfigured = getSupabaseCapability({});
+assert.equal(unconfigured.configured, false, "missing public credentials preserve local-only mode");
+assert.deepEqual(unconfigured.missing.sort(), ["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SUPABASE_URL"], "both public configuration values are reported");
+
+const configured = getSupabaseCapability({
+  NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co",
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_example"
+});
+assert.deepEqual(configured, {
+  configured: true,
+  url: "https://project.supabase.co",
+  publishableKey: "sb_publishable_example"
+}, "valid public credentials enable the capability");
+assert.equal(getSupabaseCapability({ NEXT_PUBLIC_SUPABASE_URL: "not-a-url", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "key" }).configured, false, "invalid URLs do not expose a broken sign-in action");
+
+assert.equal(safeAuthRedirectPath("/?tab=settings"), "/?tab=settings", "same-origin route redirects are accepted");
+assert.equal(safeAuthRedirectPath("https://example.com"), "/?tab=settings", "absolute redirects are rejected");
+assert.equal(safeAuthRedirectPath("//example.com"), "/?tab=settings", "protocol-relative redirects are rejected");
+assert.equal(safeAuthRedirectPath("/\\example.com"), "/?tab=settings", "backslash redirects are rejected");
+
+const migration = fs.readFileSync("supabase/migrations/20260729190000_phase_a_profiles.sql", "utf8");
+assert.match(migration, /enable row level security/, "profiles enables RLS");
+assert.equal((migration.match(/auth\.uid\(\) = user_id/g) || []).length, 6, "each profile policy enforces ownership in both applicable clauses");
+assert.doesNotMatch(migration, /using \(true\)|with check \(true\)/, "no broad authenticated profile policy is present");
+
+const accountPanel = fs.readFileSync("components/account-settings.tsx", "utf8");
+assert.match(accountPanel, /provider: "google"/, "Google is the identity provider");
+assert.match(accountPanel, /signInWithOAuth\(\{ provider: "google", options: \{ redirectTo \} \}\)/, "Google sign-in uses only the identity redirect options");
+assert.doesNotMatch(accountPanel, /scopes\s*:/, "sign-in requests no Google Health scopes");
+assert.match(accountPanel, /Your TCC workout and body data are still stored only on this device/, "signed-in UI remains truthful before Phase B sync");
+assert.match(accountPanel, /deleteConfirmation !== "DELETE"/, "account deletion has explicit confirmation");
+
+const callback = fs.readFileSync("app/auth/callback/route.ts", "utf8");
+assert.match(callback, /exchangeCodeForSession/, "callback exchanges the OAuth code server-side");
+assert.match(callback, /safeAuthRedirectPath/, "callback validates redirects");
+assert.match(callback, /upsert/, "callback creates a profile idempotently");
+
+const deleteRoute = fs.readFileSync("app/api/account/delete/route.ts", "utf8");
+assert.match(deleteRoute, /supabase\.auth\.getUser\(\)/, "deletion resolves the authenticated server user");
+assert.match(deleteRoute, /admin\.auth\.admin\.deleteUser/, "only the server-side admin client deletes Auth users");
+assert.match(deleteRoute, /MAX_ATTEMPTS/, "deletion route has basic rate limiting");
+
+const page = fs.readFileSync("app/page.tsx", "utf8");
+assert.match(page, /tcc-state-v1/, "the established local TCC state key remains intact");
+assert.match(page, /<AccountSettingsPanel/, "Settings renders the account foundation");
+
+console.log("auth foundation tests passed");

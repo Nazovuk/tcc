@@ -1,4 +1,4 @@
-const CACHE_NAME = "tcc-v1";
+const CACHE_NAME = "tcc-v2";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icons/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -17,9 +17,20 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  const cacheableAsset =
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith("/_next/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/exercise-media/") || url.pathname === "/manifest.webmanifest");
+
+  // Auth routes and APIs must always reach the network; never cache session-aware responses.
+  if (!cacheableAsset) {
+    event.respondWith(fetch(event.request).catch(() => caches.match(event.request).then((cached) => cached || caches.match("/"))));
+    return;
+  }
   event.respondWith(
     fetch(event.request)
       .then((response) => {
+        if (!response.ok || response.headers.has("set-cookie")) return response;
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         return response;

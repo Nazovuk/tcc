@@ -6,3 +6,4 @@ out/
 Thumbs.db
 .DS_Store
 .vercel
+tsconfig.tsbuildinfo

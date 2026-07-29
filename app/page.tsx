@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/components/ai-coach";
+import { AccountSettingsPanel } from "@/components/account-settings";
 import { ExternalCoachExportPanel } from "@/components/external-coach-export";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
@@ -447,6 +448,10 @@ export default function Home() {
   }
 
   const calories = viewedTemplate ? workoutCalories(viewedTemplate, state.settings.bodyweightKg) : null;
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "settings") setActiveTab("settings");
+  }, []);
 
   useEffect(() => {
     if (!viewedTemplate || viewedMode !== "today") return;
@@ -1759,6 +1764,7 @@ function SettingsScreen({
   return (
     <section className="space-y-4 pt-4">
       <h2 className="text-2xl font-bold">Settings</h2>
+      <AccountSettingsPanel />
       <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-aqua">AI Coach</h3>
       <AICoachSettingsPanel state={state} setState={setState} />
       <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Personal and training values</h3>

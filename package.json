@@ -8,9 +8,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node tests/date-context.test.cjs && node tests/progression-engine.test.cjs && node tests/history-continuity.test.cjs && node tests/backup-reminders.test.cjs && node tests/transformation-summary.test.cjs && node tests/mobile-layout.test.cjs && node tests/media-coverage.test.cjs && node tests/volume-audit.test.cjs && node tests/ai-coach.test.cjs && node tests/photo-analysis.test.cjs && node tests/external-coach-export.test.cjs"
+    "test": "node tests/date-context.test.cjs && node tests/progression-engine.test.cjs && node tests/history-continuity.test.cjs && node tests/backup-reminders.test.cjs && node tests/transformation-summary.test.cjs && node tests/mobile-layout.test.cjs && node tests/media-coverage.test.cjs && node tests/volume-audit.test.cjs && node tests/ai-coach.test.cjs && node tests/photo-analysis.test.cjs && node tests/external-coach-export.test.cjs && node tests/auth-foundation.test.cjs"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.4",
+    "@supabase/supabase-js": "^2.111.0",
     "@types/node": "^20.12.12",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
