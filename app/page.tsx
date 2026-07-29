@@ -881,15 +881,13 @@ function ExerciseCard({
           className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-white/[0.06] text-left focus:outline-none focus:ring-2 focus:ring-moss"
           aria-label={`Open ${exercise.name} movement demonstration`}
         >
-          <img
-            src={media.thumbnailSrc}
-            alt={media.alt}
-            loading="lazy"
-            className="h-full w-full object-cover"
-            onError={(event) => {
-              event.currentTarget.src = media.fallbackSrc;
-            }}
-          />
+          {media.thumbnailSrc ? (
+            <img src={media.thumbnailSrc} alt={media.alt} loading="lazy" className="h-full w-full object-cover" />
+          ) : (
+            <span className="flex h-full w-full items-center justify-center text-aqua" aria-label={media.alt}>
+              <Dumbbell size={28} />
+            </span>
+          )}
           <span className="absolute bottom-1 right-1 rounded bg-night/80 px-1.5 py-0.5 text-[10px] font-bold text-aqua">
             View
           </span>
@@ -1004,7 +1002,7 @@ function ExerciseMediaModal({ exercise, onClose }: { exercise: Exercise; onClose
       <div className="h-[100dvh] w-full overflow-y-auto border border-white/10 bg-graphite pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-glow sm:h-auto sm:max-h-[96vh] sm:max-w-lg sm:rounded-lg">
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-white/10 bg-graphite/95 p-4 pt-[calc(env(safe-area-inset-top)+1rem)] backdrop-blur sm:pt-4">
           <div className="min-w-0">
-            <p className="text-xs uppercase tracking-[0.16em] text-aqua">Movement Demo</p>
+            <p className="text-xs uppercase tracking-[0.16em] text-aqua">Exercise Guide</p>
             <h3 id="exercise-media-title" className="truncate text-xl font-bold">{exercise.name}</h3>
           </div>
           <button
@@ -1019,15 +1017,14 @@ function ExerciseMediaModal({ exercise, onClose }: { exercise: Exercise; onClose
         </div>
         <div className="p-4">
           <div className="overflow-hidden rounded-lg border border-white/10 bg-night">
-            <img
-              src={media.demonstrationSrc}
-              alt={media.alt}
-              loading="lazy"
-              className="h-auto w-full object-contain motion-reduce:transition-none"
-              onError={(event) => {
-                event.currentTarget.src = media.fallbackSrc;
-              }}
-            />
+            {media.guideSrc ? (
+              <img src={media.guideSrc} alt={media.alt} loading="lazy" className="h-auto w-full object-contain motion-reduce:transition-none" />
+            ) : (
+              <div className="flex min-h-64 flex-col items-center justify-center gap-3 p-6 text-center text-white/60">
+                <Dumbbell size={34} className="text-aqua" />
+                <p>Reference image pending</p>
+              </div>
+            )}
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
             <TargetBox label="Primary" value={media.primaryMuscles.join(", ")} />
@@ -1044,9 +1041,9 @@ function ExerciseMediaModal({ exercise, onClose }: { exercise: Exercise; onClose
           <p className="mt-3 text-xs text-white/45">
             {media.attribution.licence}. {media.attribution.note}
           </p>
-          {media.qualityStatus !== "approved" && (
+          {media.qualityStatus === "incomplete" && (
             <p className="mt-2 rounded-md border border-ember/25 bg-ember/10 p-3 text-xs text-ember">
-              This movement guide is awaiting a final visual quality review.
+              This exercise does not yet have a supplied visual reference.
             </p>
           )}
         </div>

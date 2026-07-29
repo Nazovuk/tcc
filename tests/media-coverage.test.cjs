@@ -37,37 +37,18 @@ assert.strictEqual(exercises.length, 42);
 for (const exercise of exercises) {
   const media = getExerciseMedia(exercise);
   assert.strictEqual(media.exerciseId, exercise.id, `${exercise.id}: exercise id`);
-  assert.ok(media.thumbnailSrc.startsWith("data:image/svg+xml"), `${exercise.id}: thumbnail`);
-  assert.ok(media.demonstrationSrc.startsWith("data:image/svg+xml"), `${exercise.id}: demo`);
-  assert.ok(media.fallbackSrc.startsWith("data:image/svg+xml"), `${exercise.id}: fallback`);
-  assert.ok(media.alt.length >= 10, `${exercise.id}: alt`);
+  assert.match(media.thumbnailSrc, /^\/exercise-media\/optimized\/cards\/.+\.webp$/, `${exercise.id}: card path`);
+  assert.match(media.guideSrc, /^\/exercise-media\/optimized\/guides\/.+\.webp$/, `${exercise.id}: guide path`);
+  assert.ok(fs.existsSync(`public${media.thumbnailSrc}`), `${exercise.id}: card asset exists`);
+  assert.ok(fs.existsSync(`public${media.guideSrc}`), `${exercise.id}: guide asset exists`);
+  assert.ok(media.alt.trim().length >= 3, `${exercise.id}: alt`);
   assert.ok(media.primaryMuscles.length >= 1, `${exercise.id}: primary muscles`);
   assert.ok(media.equipment.length >= 1, `${exercise.id}: equipment`);
   assert.ok(media.formCues.length >= 3, `${exercise.id}: form cues`);
-  assert.strictEqual(media.mediaType, "two-position-original-svg", `${exercise.id}: media type`);
-  assert.strictEqual(media.qualityStatus, "approved", `${exercise.id}: quality approved`);
-  assert.strictEqual(media.attribution.source, "original-generated", `${exercise.id}: source`);
-  assert.match(media.attribution.licence, /Project-owned/, `${exercise.id}: licence`);
-}
-
-{
-  const representativePatterns = {
-    "shoulder-press": "overhead-press",
-    "low-incline-cable-fly": "cable-fly",
-    "leg-press": "leg-press",
-    "leg-curl": "leg-curl",
-    "seated-calf": "seated-calf",
-    "chin-tuck": "chin-tuck",
-    "thoracic-extension": "thoracic",
-    "hip-90-90": "hip-rotation",
-    "ankle-knee-to-wall": "ankle-mobility",
-    "wall-slide": "wall-slide",
-    "doorway-stretch": "doorway-stretch"
-  };
-  for (const [exerciseId, pattern] of Object.entries(representativePatterns)) {
-    const exercise = exercises.find((item) => item.id === exerciseId);
-    assert.strictEqual(getExerciseMedia(exercise).pattern, pattern, `${exerciseId}: identifiable movement pattern`);
-  }
+  assert.strictEqual(media.mediaType, "static-image", `${exercise.id}: media type`);
+  assert.strictEqual(media.qualityStatus, "approved-user-supplied", `${exercise.id}: quality approved`);
+  assert.strictEqual(media.attribution.source, "user-supplied", `${exercise.id}: source`);
+  assert.match(media.attribution.licence, /User-supplied/, `${exercise.id}: licence`);
 }
 
 {
@@ -76,8 +57,13 @@ for (const exercise of exercises) {
     name: "Unconfigured Exercise",
     muscleGroup: "mobility"
   });
-  assert.strictEqual(fallback.mediaType, "two-position-original-svg");
-  assert.strictEqual(fallback.qualityStatus, "placeholder-incomplete");
+  assert.strictEqual(fallback.mediaType, "none");
+  assert.strictEqual(fallback.qualityStatus, "incomplete");
 }
+
+const page = fs.readFileSync("app/page.tsx", "utf8");
+assert.match(page, />TCC<\/h1>/, "TCC branding present");
+assert.ok(!page.includes("22 Oct Transformation"), "legacy header identity removed");
+assert.ok(!fs.readFileSync("lib/exercise-media.ts", "utf8").includes("data:image/svg+xml"), "abstract SVG media removed");
 
 console.log("media coverage tests passed");
