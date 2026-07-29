@@ -418,6 +418,39 @@ export function deleteAICoachHistory(state: AICoachState): AICoachState {
   return { ...state, reports: [] };
 }
 
+function referencesPhotos(value: string): boolean {
+  return /photo|photograph|image|visual|waistline|abdominal projection|muscle visibility/i.test(value);
+}
+
+export function removePhotoAnalysisFromReport(report: AICoachReport): AICoachReport {
+  return {
+    ...report,
+    summary: referencesPhotos(report.summary)
+      ? "The photo-based portion of this summary was removed. Review the remaining measured and training evidence below."
+      : report.summary,
+    evidence: report.evidence.filter(
+      (item) => !referencesPhotos(item.statement) && !referencesPhotos(item.source)
+    ),
+    bodyAssessment: referencesPhotos(report.bodyAssessment)
+      ? "Photo-based body observations were removed from this stored report."
+      : report.bodyAssessment,
+    photoAssessment: {
+      included: false,
+      comparability: "Not assessed",
+      observations: [],
+      limitations: ["Photo analysis was removed by the user."],
+      relationshipToMeasurements: "Removed from the stored report.",
+      photosUsed: []
+    },
+    recommendations: report.recommendations.filter(
+      (item) =>
+        !referencesPhotos(item.recommendation) &&
+        !referencesPhotos(item.reason) &&
+        !item.evidenceUsed.some(referencesPhotos)
+    )
+  };
+}
+
 const statuses: AICoachOverallStatus[] = [
   "Good progress",
   "Slow progress",
@@ -511,7 +544,12 @@ export function isAICoachReportContent(value: unknown): value is AICoachReportCo
   });
 }
 
-export function createMockAICoachReport(snapshot: AICoachSnapshot, fingerprint: string, generatedAt: string): AICoachReport {
+export function createMockAICoachReport(
+  snapshot: AICoachSnapshot,
+  fingerprint: string,
+  generatedAt: string,
+  photos: AICoachRequestPayload["photos"] = []
+): AICoachReport {
   const hasBodyTrend = typeof snapshot.longerTrend.waistChangeCm === "number";
   const hasTraining = Boolean(snapshot.workouts?.length);
   return {
@@ -548,14 +586,25 @@ export function createMockAICoachReport(snapshot: AICoachSnapshot, fingerprint: 
     bodyAssessment: hasBodyTrend
       ? "Recorded measurements were considered without making an exact body-fat claim."
       : "Body measurements were absent or excluded.",
-    photoAssessment: {
-      included: false,
-      comparability: "Not assessed",
-      observations: [],
-      limitations: ["Photos were not analysed in this mock foundation response."],
-      relationshipToMeasurements: "No visual comparison was made.",
-      photosUsed: []
-    },
+    photoAssessment: photos.length
+      ? {
+          included: true,
+          comparability: photos.every((photo) => photo.comparable) && photos.length >= 4 ? "Moderate" : "Low",
+          observations: ["Possible visual change may be present, but this development mock does not make a real image assessment."],
+          limitations: ["Mock mode validates the photo workflow only; it does not provide real visual analysis."],
+          relationshipToMeasurements: hasBodyTrend
+            ? "Any apparent change would need to be interpreted alongside the recorded waist trend."
+            : "No consented measurement trend is available for combined interpretation.",
+          photosUsed: photos.map(({ checkInId, date, view, role }) => ({ checkInId, date, view, role }))
+        }
+      : {
+          included: false,
+          comparability: "Not assessed",
+          observations: [],
+          limitations: ["Photos were not included."],
+          relationshipToMeasurements: "No visual comparison was made.",
+          photosUsed: []
+        },
     recoveryLimitations: ["TCC has no imported sleep, HRV or resting-heart-rate data."],
     recommendations: [
       {

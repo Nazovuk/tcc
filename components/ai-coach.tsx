@@ -18,10 +18,17 @@ import {
   deleteAICoachHistory,
   fingerprintCoachInput,
   latestAICoachReport,
+  removePhotoAnalysisFromReport,
   reportForFingerprint,
   saveAICoachReport
 } from "@/lib/ai-coach";
-import { AICoachPreferences, AICoachReport, AppState } from "@/lib/types";
+import {
+  photoFingerprintDescriptors,
+  PhotoComparisonMode,
+  prepareCoachPhotos,
+  selectProgressPhotos
+} from "@/lib/photo-analysis";
+import { AICoachPreferences, AICoachReport, AppState, BodyMetric, ProgressPhotoView } from "@/lib/types";
 
 type StateSetter = Dispatch<SetStateAction<AppState>>;
 
@@ -94,9 +101,21 @@ export function AICoachProgressPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [transientReport, setTransientReport] = useState<AICoachReport>();
+  const [photoMode, setPhotoMode] = useState<PhotoComparisonMode>("previous");
+  const [baselineCheckInId, setBaselineCheckInId] = useState("");
   const preferences = state.aiCoach.preferences;
   const snapshot = useMemo(() => buildAICoachSnapshot(state, preferences), [state, preferences]);
-  const fingerprint = useMemo(() => fingerprintCoachInput(snapshot), [snapshot]);
+  const photoSelection = useMemo(
+    () =>
+      preferences.includeProgressPhotos
+        ? selectProgressPhotos(state.metrics, photoMode, baselineCheckInId)
+        : selectProgressPhotos([], "latest"),
+    [baselineCheckInId, photoMode, preferences.includeProgressPhotos, state.metrics]
+  );
+  const fingerprint = useMemo(
+    () => fingerprintCoachInput(snapshot, photoFingerprintDescriptors(photoSelection)),
+    [photoSelection, snapshot]
+  );
   const storedLatest = latestAICoachReport(state.aiCoach);
   const latest = transientReport || storedLatest;
   const stale = Boolean(latest && latest.inputFingerprint !== fingerprint);
@@ -147,7 +166,7 @@ export function AICoachProgressPanel({
     }
     const cached = reportForFingerprint(state.aiCoach, fingerprint);
     if (cached) {
-      setTransientReport(undefined);
+      setTransientReport(cached);
       setShowFullReport(true);
       setNotice("The existing report matches the selected data. No API call was made.");
       return;
@@ -171,6 +190,9 @@ export function AICoachProgressPanel({
       }
     }));
     try {
+      const photos = preferences.includeProgressPhotos
+        ? await prepareCoachPhotos(photoSelection)
+        : [];
       const response = await fetch("/api/ai-coach", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -178,7 +200,7 @@ export function AICoachProgressPanel({
           consent: true,
           fingerprint,
           snapshot,
-          photos: []
+          photos
         })
       });
       const result = (await response.json()) as AICoachApiResponse;
@@ -213,6 +235,21 @@ export function AICoachProgressPanel({
       }
     }));
     if (transientReport?.id === reportId) setTransientReport(undefined);
+  }
+
+  function removePhotoAnalysis(reportId: string) {
+    setState((current) => ({
+      ...current,
+      aiCoach: {
+        ...current.aiCoach,
+        reports: current.aiCoach.reports.map((report) =>
+          report.id === reportId ? removePhotoAnalysisFromReport(report) : report
+        )
+      }
+    }));
+    setTransientReport((current) =>
+      current?.id === reportId ? removePhotoAnalysisFromReport(current) : current
+    );
   }
 
   return (
@@ -250,6 +287,21 @@ export function AICoachProgressPanel({
           Fewer than two check-ins are available. The coach can still review training, but body-trend confidence will be limited.
         </div>
       ) : null}
+
+      {preferences.includeProgressPhotos ? (
+        <PhotoSelectionControls
+          state={state}
+          mode={photoMode}
+          setMode={setPhotoMode}
+          baselineCheckInId={baselineCheckInId}
+          setBaselineCheckInId={setBaselineCheckInId}
+          comparability={photoSelection.comparability}
+          matchedViews={photoSelection.matchedViews}
+          limitations={photoSelection.limitations}
+        />
+      ) : (
+        <p className="mt-3 rounded-md bg-night/45 p-3 text-xs text-white/50">Photos excluded.</p>
+      )}
 
       {latest ? (
         <div className="mt-4 space-y-3">
@@ -359,13 +411,98 @@ export function AICoachProgressPanel({
         <ConsentDialog
           preferences={preferences}
           samePeriod={samePeriod}
+          photoSummary={
+            preferences.includeProgressPhotos
+              ? `${photoSelection.photos.length} prepared image${photoSelection.photos.length === 1 ? "" : "s"}; ${photoSelection.comparability.toLowerCase()} comparability`
+              : undefined
+          }
           onCancel={() => setShowConsent(false)}
           onConfirm={confirmAnalysis}
         />
       ) : null}
       {showFullReport && latest ? (
-        <FullReportDialog report={latest} onClose={() => setShowFullReport(false)} />
+        <FullReportDialog
+          report={latest}
+          metrics={state.metrics}
+          consentAcceptedAt={preferences.consentAcceptedAt}
+          onRemovePhotoAnalysis={() => removePhotoAnalysis(latest.id)}
+          onClose={() => setShowFullReport(false)}
+        />
       ) : null}
+    </div>
+  );
+}
+
+function PhotoSelectionControls({
+  state,
+  mode,
+  setMode,
+  baselineCheckInId,
+  setBaselineCheckInId,
+  comparability,
+  matchedViews,
+  limitations
+}: {
+  state: AppState;
+  mode: PhotoComparisonMode;
+  setMode: (mode: PhotoComparisonMode) => void;
+  baselineCheckInId: string;
+  setBaselineCheckInId: (id: string) => void;
+  comparability: string;
+  matchedViews: ProgressPhotoView[];
+  limitations: string[];
+}) {
+  const photoMetrics = state.metrics
+    .filter((metric) => metric.photoFront || metric.photoSide || metric.photoBack)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const latestId = photoMetrics.at(-1)?.id;
+  const baselines = photoMetrics.filter((metric) => metric.id !== latestId);
+
+  function chooseMode(nextMode: PhotoComparisonMode) {
+    setMode(nextMode);
+    if (nextMode === "baseline" && !baselineCheckInId && baselines.length) {
+      setBaselineCheckInId(baselines[0].id);
+    }
+  }
+
+  return (
+    <div className="mt-3 rounded-md bg-night/55 p-3">
+      <p className="text-xs font-semibold text-white/70">Photo comparison</p>
+      <div className="mt-2 grid grid-cols-3 gap-1 rounded-md bg-black/20 p-1">
+        {([
+          ["latest", "Latest"],
+          ["previous", "Previous"],
+          ["baseline", "Baseline"]
+        ] as Array<[PhotoComparisonMode, string]>).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => chooseMode(value)}
+            className={`min-h-10 rounded-md px-2 text-xs font-bold ${
+              mode === value ? "bg-aqua text-night" : "text-white/60"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === "baseline" ? (
+        <select
+          value={baselineCheckInId}
+          onChange={(event) => setBaselineCheckInId(event.target.value)}
+          className="mt-2 h-11 w-full rounded-md border border-white/10 bg-night px-3 text-sm"
+        >
+          <option value="">Select baseline</option>
+          {baselines.map((metric) => (
+            <option key={metric.id} value={metric.id}>{metric.date}</option>
+          ))}
+        </select>
+      ) : null}
+      <p className="mt-2 text-xs text-white/55">
+        {comparability} comparability
+        {matchedViews.length ? ` · ${matchedViews.join(", ")}` : " · no matched views"}
+      </p>
+      {limitations.map((item) => <p key={item} className="mt-1 text-xs text-ember">{item}</p>)}
     </div>
   );
 }
@@ -373,11 +510,13 @@ export function AICoachProgressPanel({
 function ConsentDialog({
   preferences,
   samePeriod,
+  photoSummary,
   onCancel,
   onConfirm
 }: {
   preferences: AICoachPreferences;
   samePeriod: boolean;
+  photoSummary?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -409,7 +548,9 @@ function ConsentDialog({
         </div>
         {!preferences.includeProgressPhotos ? (
           <p className="mt-3 text-xs text-white/50">Progress photos are excluded.</p>
-        ) : null}
+        ) : (
+          <p className="mt-3 text-xs text-white/50">Photo selection: {photoSummary || "No comparable photos available."}</p>
+        )}
         {samePeriod ? (
           <p className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember">
             A report already exists for this period. Confirm to generate an updated report because the selected data changed.
@@ -436,7 +577,27 @@ function ConsentDialog({
   );
 }
 
-function FullReportDialog({ report, onClose }: { report: AICoachReport; onClose: () => void }) {
+function photoSource(metrics: BodyMetric[], checkInId: string, view: ProgressPhotoView): string | undefined {
+  const metric = metrics.find((item) => item.id === checkInId);
+  if (!metric) return undefined;
+  if (view === "front") return metric.photoFront;
+  if (view === "side") return metric.photoSide;
+  return metric.photoBack;
+}
+
+function FullReportDialog({
+  report,
+  metrics,
+  consentAcceptedAt,
+  onRemovePhotoAnalysis,
+  onClose
+}: {
+  report: AICoachReport;
+  metrics: BodyMetric[];
+  consentAcceptedAt?: string;
+  onRemovePhotoAnalysis: () => void;
+  onClose: () => void;
+}) {
   return (
     <div className="fixed inset-0 z-50 bg-night">
       <div className="mx-auto flex h-full w-full max-w-md flex-col sm:max-w-lg">
@@ -473,6 +634,56 @@ function FullReportDialog({ report, onClose }: { report: AICoachReport; onClose:
           <ReportTextSection title="Training assessment" text={report.trainingAssessment} />
           <ReportTextSection title="Volume assessment" text={report.volumeAssessment} />
           <ReportTextSection title="Body assessment" text={report.bodyAssessment} />
+          <ReportSection title="Photo assessment">
+            <div className="rounded-md bg-white/[0.05] p-3 text-sm">
+              <p className="font-semibold">
+                {report.photoAssessment.included
+                  ? `${report.photoAssessment.comparability} comparability`
+                  : "Photos not included"}
+              </p>
+              <p className="mt-1 text-xs text-white/45">
+                Consent: {report.photoAssessment.included && consentAcceptedAt ? `confirmed ${new Date(consentAcceptedAt).toLocaleString()}` : "not used"}
+              </p>
+            </div>
+            {report.photoAssessment.photosUsed.length ? (
+              <div className="grid grid-cols-3 gap-2">
+                {report.photoAssessment.photosUsed.map((photo, index) => {
+                  const source = photoSource(metrics, photo.checkInId, photo.view);
+                  return (
+                    <div key={`${photo.checkInId}-${photo.view}-${photo.role}-${index}`}>
+                      <div className="aspect-[3/4] overflow-hidden rounded-md bg-night/70">
+                        {source ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={source} alt={`${photo.role} ${photo.view} progress`} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-xs text-white/40">Unavailable</div>
+                        )}
+                      </div>
+                      <p className="mt-1 text-center text-xs text-white/45">{photo.role} · {photo.view}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+            {report.photoAssessment.observations.map((item) => (
+              <p key={item} className="rounded-md bg-white/[0.05] p-3 text-sm text-white/70">{item}</p>
+            ))}
+            <p className="rounded-md bg-white/[0.05] p-3 text-sm text-white/70">
+              {report.photoAssessment.relationshipToMeasurements}
+            </p>
+            {report.photoAssessment.limitations.map((item) => (
+              <p key={item} className="rounded-md bg-ember/10 p-3 text-sm text-ember">{item}</p>
+            ))}
+            {report.photoAssessment.included ? (
+              <button
+                type="button"
+                onClick={onRemovePhotoAnalysis}
+                className="h-11 w-full rounded-md bg-white/[0.08] text-sm font-bold"
+              >
+                Remove photo analysis from report
+              </button>
+            ) : null}
+          </ReportSection>
           <ReportSection title="Recommendations">
             {report.recommendations.map((item, index) => (
               <div key={`${item.recommendation}-${index}`} className="rounded-md bg-white/[0.05] p-3">
@@ -656,4 +867,3 @@ function PreferenceToggle({
     </label>
   );
 }
-

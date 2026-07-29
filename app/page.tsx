@@ -24,7 +24,19 @@ import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
-import { AppState, BodyMetric, Exercise, ExerciseProgressionState, ResultStatus, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import { normalizeMetricPhotoMetadata } from "@/lib/photo-analysis";
+import {
+  AppState,
+  BodyMetric,
+  Exercise,
+  ExerciseProgressionState,
+  PhotoComparabilityMark,
+  PhotoConsistency,
+  ProgressPhotoView,
+  ResultStatus,
+  WorkoutSession,
+  WorkoutTemplate
+} from "@/lib/types";
 import {
   applyProgressionResult,
   createResult,
@@ -73,6 +85,9 @@ type MetricDraft = {
   photoFront: string;
   photoSide: string;
   photoBack: string;
+  photoComparability: PhotoComparabilityMark;
+  lightingConsistency: PhotoConsistency;
+  postureConsistency: PhotoConsistency;
 };
 type WorkoutCursor = {
   date: string;
@@ -113,7 +128,10 @@ export default function Home() {
     notes: "",
     photoFront: "",
     photoSide: "",
-    photoBack: ""
+    photoBack: "",
+    photoComparability: "unknown",
+    lightingConsistency: "unknown",
+    postureConsistency: "unknown"
   });
   const [restoreText, setRestoreText] = useState("");
   const [savedMetricDate, setSavedMetricDate] = useState("");
@@ -292,8 +310,36 @@ export default function Home() {
   function addMetric() {
     const date = metricDraft.date || latestSundayIso();
     const existing = state.metrics.find((metric) => metric.date === date);
+    const photoFront = metricDraft.photoFront || existing?.photoFront;
+    const photoSide = metricDraft.photoSide || existing?.photoSide;
+    const photoBack = metricDraft.photoBack || existing?.photoBack;
+    const photoMetadata = Object.fromEntries(
+      Object.entries(existing?.photoMetadata || {}).map(([view, metadata]) => [
+        view,
+        metadata ? { ...metadata } : metadata
+      ])
+    ) as NonNullable<BodyMetric["photoMetadata"]>;
+    ([
+      ["front", photoFront],
+      ["side", photoSide],
+      ["back", photoBack]
+    ] as Array<[ProgressPhotoView, string | undefined]>).forEach(([view, photo]) => {
+      if (!photo) return;
+      photoMetadata[view] = {
+        viewType: view,
+        captureDate: date,
+        checkInId: existing?.id || "",
+        userMarkedComparability: metricDraft.photoComparability,
+        lightingConsistency: metricDraft.lightingConsistency,
+        postureConsistency: metricDraft.postureConsistency
+      };
+    });
+    const metricId = existing?.id || crypto.randomUUID();
+    Object.values(photoMetadata).forEach((metadata) => {
+      if (metadata) metadata.checkInId = metricId;
+    });
     const metric: BodyMetric = {
-      id: existing?.id || crypto.randomUUID(),
+      id: metricId,
       date,
       weightKg: Number(metricDraft.weightKg),
       waistCm: Number(metricDraft.waistCm),
@@ -301,9 +347,10 @@ export default function Home() {
       chestCm: metricDraft.chestCm ? Number(metricDraft.chestCm) : undefined,
       thighCm: metricDraft.thighCm ? Number(metricDraft.thighCm) : undefined,
       notes: metricDraft.notes || undefined,
-      photoFront: metricDraft.photoFront || existing?.photoFront,
-      photoSide: metricDraft.photoSide || existing?.photoSide,
-      photoBack: metricDraft.photoBack || existing?.photoBack
+      photoFront,
+      photoSide,
+      photoBack,
+      photoMetadata
     };
     setState((current) => ({
       ...current,
@@ -1296,7 +1343,10 @@ function MetricsScreen({
       notes: existing?.notes || "",
       photoFront: existing?.photoFront || "",
       photoSide: existing?.photoSide || "",
-      photoBack: existing?.photoBack || ""
+      photoBack: existing?.photoBack || "",
+      photoComparability: existing?.photoMetadata?.front?.userMarkedComparability || "unknown",
+      lightingConsistency: existing?.photoMetadata?.front?.lightingConsistency || "unknown",
+      postureConsistency: existing?.photoMetadata?.front?.postureConsistency || "unknown"
     });
   }
 
@@ -1310,8 +1360,16 @@ function MetricsScreen({
     <section className="space-y-4 pt-4">
       <div>
         <h2 className="text-2xl font-bold">Sunday Check-In</h2>
-        <p className="mt-1 text-sm text-white/60">Morning, before food, same lighting, neutral pose.</p>
+        <p className="mt-1 text-sm text-white/60">Preferably morning before food, with front, side and back views.</p>
       </div>
+      <details className="rounded-lg border border-white/10 bg-white/[0.05] p-3 text-sm text-white/65">
+        <summary className="cursor-pointer font-semibold text-white">Photo consistency guide</summary>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+          {["Same location", "Same lighting", "Same camera height", "Same distance", "Same orientation", "Same posture", "Similar clothing", "Morning before food"].map((item) => (
+            <p key={item} className="rounded-md bg-night/55 p-2">{item}</p>
+          ))}
+        </div>
+      </details>
       <label className="block rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-sm">
         <span className="text-aqua">Check-in Sunday</span>
         <input
@@ -1339,6 +1397,35 @@ function MetricsScreen({
         <PhotoInput label="Side" value={metricDraft.photoSide} onChange={(file) => updatePhoto("photoSide", file)} />
         <PhotoInput label="Back" value={metricDraft.photoBack} onChange={(file) => updatePhoto("photoBack", file)} />
       </div>
+      <details className="rounded-lg border border-white/10 bg-white/[0.05] p-3">
+        <summary className="cursor-pointer text-sm font-semibold">Photo comparison metadata</summary>
+        <div className="mt-3 space-y-2">
+          <label className="flex min-h-12 items-center justify-between gap-3 rounded-md bg-night/55 p-3 text-sm">
+            Comparable setup
+            <input
+              type="checkbox"
+              checked={metricDraft.photoComparability === "comparable"}
+              onChange={(event) => setMetricDraft({
+                ...metricDraft,
+                photoComparability: event.target.checked ? "comparable" : "unknown"
+              })}
+              className="h-5 w-5 accent-[#8bd450]"
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <PhotoConsistencySelect
+              label="Lighting"
+              value={metricDraft.lightingConsistency}
+              onChange={(value) => setMetricDraft({ ...metricDraft, lightingConsistency: value })}
+            />
+            <PhotoConsistencySelect
+              label="Posture"
+              value={metricDraft.postureConsistency}
+              onChange={(value) => setMetricDraft({ ...metricDraft, postureConsistency: value })}
+            />
+          </div>
+        </div>
+      </details>
       <button onClick={addMetric} className="flex h-14 w-full items-center justify-center gap-2 rounded-lg bg-moss font-bold text-night">
         <CheckCircle2 size={20} />
         {existingForDate ? "Update Check-In" : "Save Check-In"}
@@ -1397,6 +1484,31 @@ function PhotoInput({ label, value, onChange }: { label: string; value: string; 
         className="absolute inset-0 opacity-0"
         onChange={(event) => onChange(event.target.files?.[0])}
       />
+    </label>
+  );
+}
+
+function PhotoConsistencySelect({
+  label,
+  value,
+  onChange
+}: {
+  label: string;
+  value: PhotoConsistency;
+  onChange: (value: PhotoConsistency) => void;
+}) {
+  return (
+    <label className="block rounded-md bg-night/55 p-3 text-sm">
+      <span className="text-white/55">{label}</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value as PhotoConsistency)}
+        className="mt-2 h-10 w-full rounded-md border border-white/10 bg-night px-2"
+      >
+        <option value="unknown">Not marked</option>
+        <option value="consistent">Consistent</option>
+        <option value="different">Different</option>
+      </select>
     </label>
   );
 }
@@ -1582,7 +1694,7 @@ function normalizeState(state: Partial<AppState>): AppState {
     schemaVersion: 2,
     templates: syncedTemplates,
     sessions: state.sessions || [],
-    metrics: dedupeMetrics(state.metrics || defaultMetrics),
+    metrics: dedupeMetrics(state.metrics || defaultMetrics).map(normalizeMetricPhotoMetadata),
     settings: { ...defaultSettings, ...(state.settings || {}) },
     exerciseNotes: state.exerciseNotes || {},
     deloadDates: state.deloadDates || [],

@@ -106,7 +106,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const generatedAt = new Date().toISOString();
     const report = configuration.mockMode
-      ? createMockAICoachReport(payload.snapshot, payload.fingerprint, generatedAt)
+      ? createMockAICoachReport(payload.snapshot, payload.fingerprint, generatedAt, payload.photos)
       : {
           ...(await createAICoachProvider().generate(payload)),
           id: crypto.randomUUID(),
@@ -136,4 +136,3 @@ export async function POST(request: Request): Promise<Response> {
     return errorResponse("PROVIDER_ERROR", "AI analysis failed. Your previous valid report is still available.", 502);
   }
 }
-

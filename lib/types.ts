@@ -116,6 +116,20 @@ export interface BodyMetric {
   photoFront?: string;
   photoSide?: string;
   photoBack?: string;
+  photoMetadata?: Partial<Record<ProgressPhotoView, ProgressPhotoMetadata>>;
+}
+
+export type ProgressPhotoView = "front" | "side" | "back";
+export type PhotoConsistency = "unknown" | "consistent" | "different";
+export type PhotoComparabilityMark = "unknown" | "comparable" | "not-comparable";
+
+export interface ProgressPhotoMetadata {
+  viewType: ProgressPhotoView;
+  captureDate: string;
+  checkInId: string;
+  userMarkedComparability: PhotoComparabilityMark;
+  lightingConsistency?: PhotoConsistency;
+  postureConsistency?: PhotoConsistency;
 }
 
 export type AICoachOverallStatus =

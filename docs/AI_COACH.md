@@ -111,6 +111,25 @@ The server logs only operational metadata: provider label, mock flag, duration, 
 
 Reports and original photos remain local to the current browser unless the user exports a backup. Browser local storage is not encrypted cloud storage and remains subject to browser quota and device access.
 
+## Photo Processing Flow
+
+Existing `photoFront`, `photoSide` and `photoBack` data URLs remain the source of truth. Migration adds optional metadata beside those fields and never rewrites an existing image:
+
+- View type
+- Capture date
+- Check-in ID
+- User-marked comparability
+- Optional lighting consistency
+- Optional posture consistency
+
+The analysis selector supports latest only, latest versus the previous photo check-in, and latest versus a selected baseline. Comparison pairs are built by view, so front is compared only with front, side only with side, and back only with back. Mismatched views are excluded and reported as a limitation.
+
+Immediately before a consented request, the browser decodes each selected image, draws it to a temporary canvas, limits the largest dimension to 768 pixels, and produces a JPEG at 0.70 quality. Browser decoding corrects common orientation metadata where supported; canvas output removes unnecessary original metadata in normal browser implementations. The prepared data is used only for the request. It is not written back to the check-in, saved in report history, or retained as a provider payload by TCC.
+
+At most six prepared photos are sent. A stored report keeps only check-in/view references and the validated textual assessment. The user can remove the photo-derived assessment and photo references from a stored report without deleting the original check-in photos.
+
+Photo output is deliberately cautious. It may describe possible waistline, abdominal projection, shoulder-to-waist, muscle-visibility or posture differences, while explicitly accounting for lighting, distance, angle, pose and clothing. It cannot provide an exact body-fat estimate, diagnosis, or programme change based on photographs alone.
+
 ## Error Handling
 
 The UI has explicit states for:
@@ -166,4 +185,3 @@ No deployment is performed as part of Package 2.
 - Recovery interpretation is limited because objective recovery integrations do not exist.
 - Photo comparison quality depends on matching view, lighting, distance, posture and clothing.
 - AI Coach recommendations do not directly modify the workout programme.
-
