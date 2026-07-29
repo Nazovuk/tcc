@@ -21,7 +21,7 @@ import {
   Wand2,
   X
 } from "lucide-react";
-import { ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/components/ai-coach";
 import { AccountSettingsPanel } from "@/components/account-settings";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
@@ -411,6 +411,7 @@ export default function Home() {
       };
     });
     const metricId = existing?.id || crypto.randomUUID();
+    bodySubmitDiagnostic("submit-entered", metricId, Boolean(metricDraft.id));
     Object.values(photoMetadata).forEach((metadata) => {
       if (metadata) metadata.checkInId = metricId;
     });
@@ -433,6 +434,7 @@ export default function Home() {
     const unchanged = existing && bodyMetricFingerprint(existing) === bodyMetricFingerprint(metric);
     const mergedCount = sameDateMetrics.length > 1 ? sameDateMetrics.length : 0;
     if (unchanged) {
+      bodySubmitDiagnostic("unchanged", metricId, Boolean(metricDraft.id));
       setCheckInNotice({ date, kind: "unchanged" });
       return;
     }
@@ -443,6 +445,7 @@ export default function Home() {
     }));
     setMetricDraft((draft) => ({ ...draft, id: metricId }));
     setCheckInNotice({ date, kind: mergedCount ? "merged" : existing ? "updated" : "saved", mergedCount });
+    bodySubmitDiagnostic("local-update-complete", metricId, Boolean(metricDraft.id));
   }
 
   function deleteMetric(metric: BodyMetric) {
@@ -1583,6 +1586,8 @@ function MetricsScreen({
   checkInNotice?: CheckInNotice;
   deleteMetric: (metric: BodyMetric) => void;
 }) {
+  const [validationMessage, setValidationMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const sorted = [...state.metrics].sort((a, b) => b.date.localeCompare(a.date));
   const existingForDate = state.metrics.find((metric) => metric.id === metricDraft.id) || state.metrics.find((metric) => metric.date === metricDraft.date);
 
@@ -1631,6 +1636,19 @@ function MetricsScreen({
     setMetricDraft({ ...metricDraft, [key]: photo });
   }
 
+  function submitMetric(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    if (!metricDraft.date || !Number.isFinite(Number(metricDraft.weightKg)) || !Number.isFinite(Number(metricDraft.waistCm))) {
+      setValidationMessage("Enter a valid date, weight, and waist measurement before saving.");
+      return;
+    }
+    setValidationMessage("");
+    setSubmitting(true);
+    addMetric();
+    window.setTimeout(() => setSubmitting(false), 0);
+  }
+
   return (
     <section className="space-y-4 pt-4">
       <div>
@@ -1645,6 +1663,7 @@ function MetricsScreen({
           ))}
         </div>
       </details>
+      <form onSubmit={submitMetric} noValidate>
       <label className="block rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-sm">
         <span className="text-aqua">Check-in Sunday</span>
         <input
@@ -1701,10 +1720,11 @@ function MetricsScreen({
           </div>
         </div>
       </details>
-      <button onClick={addMetric} className="flex h-14 w-full items-center justify-center gap-2 rounded-lg bg-moss font-bold text-night">
+      <button type="submit" disabled={submitting} className="flex h-14 w-full items-center justify-center gap-2 rounded-lg bg-moss font-bold text-night disabled:opacity-55">
         <CheckCircle2 size={20} />
-        {existingForDate ? "Update Check-In" : "Save Check-In"}
+        {submitting ? "Saving..." : existingForDate ? "Update Check-In" : "Save Check-In"}
       </button>
+      {validationMessage && <p role="alert" className="mt-3 rounded-lg border border-ember/30 bg-ember/10 p-3 text-sm font-semibold text-ember">{validationMessage}</p>}
       {checkInNotice && (
         <p className="rounded-lg border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">
           {checkInNotice.kind === "saved" && `Check-in saved for ${checkInNotice.date}.`}
@@ -1714,6 +1734,7 @@ function MetricsScreen({
           {checkInNotice.kind === "deleted" && `Check-in deleted for ${checkInNotice.date}.`}
         </p>
       )}
+      </form>
       <div className="space-y-2">
         {sorted.map((metric) => (
           <div key={metric.id} className="rounded-lg border border-white/10 bg-white/[0.06] p-3">
@@ -2036,6 +2057,13 @@ function bodyMetricSortKey(metric: BodyMetric) {
 function bodyMetricFingerprint(metric: BodyMetric) {
   const { updatedAt: _updatedAt, cloudUpdatedAt: _cloudUpdatedAt, ...durable } = metric;
   return JSON.stringify(durable);
+}
+
+function bodySubmitDiagnostic(stage: string, id: string, editMode: boolean) {
+  if (typeof window === "undefined" || window.localStorage.getItem("tcc-sync-debug") !== "1") return;
+  let hash = 0;
+  for (let index = 0; index < id.length; index += 1) hash = Math.imul(31, hash) + id.charCodeAt(index) | 0;
+  console.info("[TCC body submit]", { stage, editMode, recordIdHash: (hash >>> 0).toString(16) });
 }
 
 function formatLongDate(value: string) {
