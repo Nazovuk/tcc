@@ -127,6 +127,24 @@ export interface WeeklyReport {
   muscleSets: Record<MuscleGroup, number>;
 }
 
+export type VolumeAuditStatus = "Low" | "On target" | "High" | "Potentially excessive" | "Insufficient completed data";
+
+export interface VolumeAuditItem {
+  group: MuscleGroup;
+  label: string;
+  plannedDirectSets: number;
+  completedDirectSets: number;
+  completedIndirectSets: number;
+  effectiveSets: number;
+  weeklyFrequency: number;
+  targetMin: number;
+  targetMax: number;
+  target: string;
+  status: VolumeAuditStatus;
+  interpretation: string;
+  contributingExercises: string[];
+}
+
 export interface AppSettings {
   bodyweightKg: number;
   heightCm: number;

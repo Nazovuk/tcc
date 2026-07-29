@@ -10,6 +10,7 @@ import {
   NextSessionPlan,
   ProgressionMode,
   ResultStatus,
+  VolumeAuditItem,
   WorkoutTemplate
 } from "@/lib/types";
 
@@ -21,6 +22,13 @@ export function getDayKey(date = new Date()): DayKey {
 
 export function isoDate(date = new Date()): string {
   return date.toISOString().slice(0, 10);
+}
+
+function localDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 export function getTodaysTemplate(templates: WorkoutTemplate[], date = new Date()) {
@@ -519,13 +527,13 @@ export function weeklySetTotals(templates: WorkoutTemplate[]): Record<MuscleGrou
 export const weeklyVolumeTargets: Partial<Record<MuscleGroup, { min: number; max: number; label: string }>> = {
   chest: { min: 10, max: 14, label: "Chest" },
   back: { min: 12, max: 16, label: "Back" },
-  shoulders: { min: 10, max: 16, label: "Shoulders" },
-  biceps: { min: 8, max: 12, label: "Biceps" },
-  triceps: { min: 8, max: 12, label: "Triceps" },
-  quads: { min: 8, max: 12, label: "Quads" },
+  shoulders: { min: 8, max: 14, label: "Shoulders" },
+  biceps: { min: 6, max: 10, label: "Biceps" },
+  triceps: { min: 6, max: 10, label: "Triceps" },
+  quads: { min: 10, max: 14, label: "Quads" },
   hamstrings: { min: 8, max: 12, label: "Posterior" },
-  glutes: { min: 3, max: 8, label: "Glutes" },
-  calves: { min: 10, max: 12, label: "Calves" },
+  glutes: { min: 8, max: 14, label: "Glutes" },
+  calves: { min: 8, max: 12, label: "Calves" },
   core: { min: 4, max: 8, label: "Core" }
 };
 
@@ -546,22 +554,160 @@ export function muscleFrequency(templates: WorkoutTemplate[]): Record<MuscleGrou
   return frequency;
 }
 
-export function volumeAudit(templates: WorkoutTemplate[]) {
-  const sets = weeklySetTotals(templates);
-  const frequency = muscleFrequency(templates);
-  return Object.entries(weeklyVolumeTargets).map(([group, target]) => {
-    const muscle = group as MuscleGroup;
-    const weeklySets = sets[muscle];
-    const weeklyFrequency = frequency[muscle];
-    const status = weeklySets < target.min ? "Low" : weeklySets > target.max ? "High" : "Good";
+const auditedMuscles = Object.keys(weeklyVolumeTargets) as MuscleGroup[];
+
+function emptyVolumeMap(): Record<MuscleGroup, number> {
+  return muscleSetTotals({ id: "empty", day: "sunday", title: "", focus: "", exercises: [] });
+}
+
+export function localWeekBounds(date = new Date()): { start: string; end: string } {
+  const local = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const mondayOffset = (local.getDay() + 6) % 7;
+  const start = new Date(local);
+  start.setDate(local.getDate() - mondayOffset);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return { start: localDateKey(start), end: localDateKey(end) };
+}
+
+export function exerciseContributions(exercise: Exercise): Partial<Record<MuscleGroup, number>> {
+  const name = exercise.name.toLowerCase();
+  const id = exercise.id;
+  if (exercise.type === "cardio" || exercise.muscleGroup === "recovery") return {};
+  if (id === "superset-arms") return { biceps: 1, triceps: 1 };
+  if (name.includes("bench press")) return { chest: 1, triceps: 0.35, shoulders: 0.25 };
+  if (name.includes("incline dumbbell press")) return { chest: 1, shoulders: 0.35, triceps: 0.25 };
+  if (name.includes("shoulder press")) return { shoulders: 1, triceps: 0.4, chest: 0.15 };
+  if (name.includes("fly")) return { chest: 1, shoulders: 0.15 };
+  if (name.includes("pulldown")) return { back: 1, biceps: 0.35, shoulders: 0.15 };
+  if (name.includes("row")) return { back: 1, biceps: 0.35, shoulders: 0.2 };
+  if (name.includes("face pull")) return { shoulders: 1, back: 0.3 };
+  if (name.includes("lateral raise")) return { shoulders: 1 };
+  if (name.includes("curl")) return { biceps: 1 };
+  if (name.includes("triceps") || name.includes("pushdown")) return { triceps: 1 };
+  if (name.includes("leg press")) return { quads: 1, glutes: 0.45, hamstrings: 0.15 };
+  if (name.includes("romanian deadlift") || id === "rdl" || id === "db-rdl-pump") return { hamstrings: 1, glutes: 0.7, core: 0.15 };
+  if (name.includes("leg curl")) return { hamstrings: 1 };
+  if (name.includes("split squat") || name.includes("lunge")) return { quads: 1, glutes: 0.6, hamstrings: 0.15 };
+  if (name.includes("back extension")) return { hamstrings: 0.7, glutes: 0.6, core: 0.25 };
+  if (name.includes("calf")) return { calves: 1 };
+  if (name.includes("glute bridge")) return { glutes: 1, hamstrings: 0.25 };
+  if (name.includes("crunch") || name.includes("dead bug") || exercise.type === "core") return { core: 1 };
+  return { [exercise.muscleGroup]: 1 };
+}
+
+function exerciseIndex(templates: WorkoutTemplate[]): Map<string, Exercise> {
+  return new Map(templates.flatMap((template) => template.exercises.map((exercise) => [exercise.id, exercise])));
+}
+
+function countableCompletedSets(exercise: Exercise, status: ExerciseSessionResult["status"]): number {
+  if (status !== "done") return 0;
+  if (exercise.type === "cardio" || exercise.muscleGroup === "recovery") return 0;
+  return exercise.targetSets;
+}
+
+function roundVolume(value: number): number {
+  return Math.round((value + 1e-9) * 10) / 10;
+}
+
+export function volumeAudit(state: Pick<AppState, "templates" | "sessions">, today = new Date()): VolumeAuditItem[] {
+  const { start, end } = localWeekBounds(today);
+  const exercises = exerciseIndex(state.templates);
+  const plannedDirect = emptyVolumeMap();
+  const completedDirect = emptyVolumeMap();
+  const completedIndirect = emptyVolumeMap();
+  const exposureKeys: Record<MuscleGroup, Set<string>> = Object.fromEntries(
+    auditedMuscles.map((muscle) => [muscle, new Set<string>()])
+  ) as Record<MuscleGroup, Set<string>>;
+  const contributors: Record<MuscleGroup, Set<string>> = Object.fromEntries(
+    auditedMuscles.map((muscle) => [muscle, new Set<string>()])
+  ) as Record<MuscleGroup, Set<string>>;
+
+  state.templates.forEach((template) => {
+    template.exercises.forEach((exercise) => {
+      const contributions = exerciseContributions(exercise);
+      auditedMuscles.forEach((muscle) => {
+        if (contributions[muscle] === 1) plannedDirect[muscle] += exercise.targetSets;
+      });
+    });
+  });
+
+  state.sessions
+    .filter((session) => session.date >= start && session.date <= end)
+    .forEach((session) => {
+      const sessionMuscles = new Set<MuscleGroup>();
+      const uniqueResults = new Map<string, ExerciseSessionResult>();
+      session.results.forEach((result) => {
+        uniqueResults.set(result.exerciseId, result);
+      });
+      Array.from(uniqueResults.values()).forEach((result) => {
+        const exercise = exercises.get(result.exerciseId);
+        if (!exercise) return;
+        const sets = countableCompletedSets(exercise, result.status);
+        if (!sets) return;
+        const contributions = exerciseContributions(exercise);
+        auditedMuscles.forEach((muscle) => {
+          const contribution = contributions[muscle] ?? 0;
+          if (contribution <= 0) return;
+          if (contribution === 1) completedDirect[muscle] += sets;
+          else completedIndirect[muscle] += sets * contribution;
+          sessionMuscles.add(muscle);
+          contributors[muscle].add(exercise.name);
+        });
+      });
+      sessionMuscles.forEach((muscle) => exposureKeys[muscle].add(`${session.date}:${session.id}`));
+    });
+
+  const recentFailures = state.sessions
+    .filter((session) => daysBetween(session.date, isoDate(today)) <= 14)
+    .flatMap((session) => session.results.filter((result) => result.status === "failed"));
+  const completedLiftingResults = auditedMuscles.reduce((sum, muscle) => sum + completedDirect[muscle], 0);
+
+  return auditedMuscles.map((muscle) => {
+    const target = weeklyVolumeTargets[muscle]!;
+    const direct = roundVolume(completedDirect[muscle]);
+    const indirect = roundVolume(completedIndirect[muscle]);
+    const effective = roundVolume(direct + indirect);
+    const failuresForMuscle = recentFailures.some((result) => {
+      const exercise = exercises.get(result.exerciseId);
+      return exercise ? (exerciseContributions(exercise)[muscle] ?? 0) > 0 : false;
+    });
+    const status =
+      completedLiftingResults === 0
+        ? "Insufficient completed data"
+        : effective < target.min
+          ? "Low"
+          : effective <= target.max
+            ? "On target"
+            : failuresForMuscle
+              ? "Potentially excessive"
+              : "High";
+    const interpretation =
+      status === "Insufficient completed data"
+        ? "Log completed sessions before judging volume."
+        : status === "Low"
+          ? plannedDirect[muscle] >= target.min
+            ? "Planned volume is adequate; completion is the limiter."
+            : "Programme volume may be low for this target."
+          : status === "On target"
+            ? "Completed volume fits the current recomposition target."
+            : status === "High"
+              ? "Above target; watch recovery before adding more."
+              : "High volume plus recent failures suggests recovery pressure.";
     return {
       group: muscle,
       label: target.label,
-      weeklySets,
-      weeklyFrequency,
+      plannedDirectSets: plannedDirect[muscle],
+      completedDirectSets: direct,
+      completedIndirectSets: indirect,
+      effectiveSets: effective,
+      weeklyFrequency: exposureKeys[muscle].size,
+      targetMin: target.min,
+      targetMax: target.max,
       target: `${target.min}-${target.max}`,
       status,
-      frequencyNote: weeklyFrequency >= 2 ? "2x+" : "1x"
+      interpretation,
+      contributingExercises: Array.from(contributors[muscle]).sort()
     };
   });
 }
@@ -601,7 +747,7 @@ export function coachReview(state: AppState, consistency: number): string[] {
     recommendations.push("Consistency is below the plateau threshold. Make sessions easier before skipping them: reduce sets 20-30% on poor-readiness days.");
   }
 
-  const audit = volumeAudit(state.templates);
+  const audit = volumeAudit(state);
   const low = audit.filter((item) => item.status === "Low").map((item) => item.label);
   if (low.length) {
     recommendations.push(`Volume watchlist: ${low.join(", ")}. Bring these toward the weekly target before adding work elsewhere.`);

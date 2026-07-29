@@ -45,7 +45,6 @@ import {
   shouldStartProgramDeload,
   startAutomaticDeload,
   volumeAudit,
-  weeklySetTotals,
   weeksUntil,
   workoutCalories
 } from "@/lib/training";
@@ -160,7 +159,6 @@ export default function Home() {
   const startMetric = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date))[0];
   const consistency = workoutConsistency(state);
   const plateau = plateauDetected(state.metrics, consistency);
-  const setTotals = weeklySetTotals(state.templates);
 
   function updateSetting<K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) {
     setState((current) => ({ ...current, settings: { ...current.settings, [key]: value } }));
@@ -406,7 +404,6 @@ export default function Home() {
           state={state}
           consistency={consistency}
           plateau={plateau}
-          setTotals={setTotals}
           latestMetric={latestMetric}
           startMetric={startMetric}
         />
@@ -1018,14 +1015,12 @@ function DashboardScreen({
   state,
   consistency,
   plateau,
-  setTotals,
   latestMetric,
   startMetric
 }: {
   state: AppState;
   consistency: number;
   plateau: boolean;
-  setTotals: Record<string, number>;
   latestMetric?: BodyMetric;
   startMetric?: BodyMetric;
 }) {
@@ -1034,7 +1029,7 @@ function DashboardScreen({
   const waistDrop = latestMetric && startMetric ? startMetric.waistCm - latestMetric.waistCm : 0;
   const cardioDone = state.sessions.reduce((sum, session) => sum + session.results.filter((result) => result.exerciseName.includes("Treadmill") || result.exerciseName.includes("Walk")).length, 0);
   const totalCalories = state.sessions.reduce((sum, session) => sum + session.results.reduce((inner, result) => inner + result.calories, 0), 0);
-  const audit = volumeAudit(state.templates);
+  const audit = volumeAudit(state);
   const coachNotes = coachReview(state, consistency);
   const coachExport = buildCoachExport(state, consistency, plateau);
   const strengthWarnings = strengthRetentionWatch(state);
@@ -1132,11 +1127,13 @@ function DashboardScreen({
 
 function VolumeAuditRow({ item }: { item: ReturnType<typeof volumeAudit>[number] }) {
   const tone =
-    item.status === "Good"
+    item.status === "On target"
       ? "border-moss/25 bg-moss/10 text-moss"
-      : item.status === "Low"
+      : item.status === "Low" || item.status === "Potentially excessive"
         ? "border-ember/25 bg-ember/10 text-ember"
-        : "border-aqua/25 bg-aqua/10 text-aqua";
+        : item.status === "Insufficient completed data"
+          ? "border-white/10 bg-white/[0.05] text-white/70"
+          : "border-aqua/25 bg-aqua/10 text-aqua";
   return (
     <div className={`rounded-md border p-3 ${tone}`}>
       <div className="flex items-center justify-between gap-2">
@@ -1144,8 +1141,17 @@ function VolumeAuditRow({ item }: { item: ReturnType<typeof volumeAudit>[number]
         <span className="text-xs">{item.status}</span>
       </div>
       <p className="mt-1 text-xs text-white/65">
-        {item.weeklySets} sets / {item.target}, {item.frequencyNote}
+        {item.effectiveSets} effective / {item.target}, {item.weeklyFrequency}x
       </p>
+      <details className="mt-2 text-xs text-white/55">
+        <summary className="cursor-pointer text-white/65">Details</summary>
+        <div className="mt-2 space-y-1">
+          <p>{item.completedDirectSets} completed direct + {item.completedIndirectSets} indirect-equivalent</p>
+          <p>{item.plannedDirectSets} planned direct sets</p>
+          <p>{item.interpretation}</p>
+          {item.contributingExercises.length > 0 && <p>{item.contributingExercises.join(", ")}</p>}
+        </div>
+      </details>
     </div>
   );
 }
@@ -1163,7 +1169,7 @@ function buildCoachExport(state: AppState, consistency: number, plateau: boolean
   const metrics = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date));
   const latest = metrics.at(-1);
   const first = metrics[0];
-  const audit = volumeAudit(state.templates);
+  const audit = volumeAudit(state);
   const coachNotes = coachReview(state, consistency);
   const strengthWarnings = strengthRetentionWatch(state);
   const completedSessions = state.sessions.filter((session) => session.completed).length;
@@ -1222,7 +1228,7 @@ function buildCoachExport(state: AppState, consistency: number, plateau: boolean
     "Weekly volume audit:",
     ...audit.map(
       (item) =>
-        `- ${item.label}: ${item.weeklySets} sets, target ${item.target}, frequency ${item.frequencyNote}, status ${item.status}`
+        `- ${item.label}: ${item.effectiveSets} effective sets (${item.completedDirectSets} direct + ${item.completedIndirectSets} indirect), planned ${item.plannedDirectSets}, target ${item.target}, frequency ${item.weeklyFrequency}x, status ${item.status}`
     ),
     "",
     "App coach notes:",
