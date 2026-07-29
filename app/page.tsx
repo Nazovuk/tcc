@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
+import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { AppState, BodyMetric, Exercise, ExerciseProgressionState, ResultStatus, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 import {
   applyProgressionResult,
@@ -97,6 +98,7 @@ export default function Home() {
   const [state, setState] = useState<AppState>(emptyState);
   const [activeTab, setActiveTab] = useState<TabId>("today");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [mediaExercise, setMediaExercise] = useState<Exercise | null>(null);
   const [metricDraft, setMetricDraft] = useState({
     date: latestSundayIso(),
     weightKg: "88",
@@ -387,6 +389,7 @@ export default function Home() {
                   sessions={state.sessions}
                   completed={completedIds.has(activeExercise.id)}
                   deloadApplied={isTodayDeloaded}
+                  onOpenMedia={() => setMediaExercise(activeExercise)}
                   onResult={recordResult}
                 />
               ) : null}
@@ -425,6 +428,13 @@ export default function Home() {
           restoreText={restoreText}
           setRestoreText={setRestoreText}
           restoreBackup={restoreBackup}
+        />
+      )}
+
+      {mediaExercise && (
+        <ExerciseMediaModal
+          exercise={mediaExercise}
+          onClose={() => setMediaExercise(null)}
         />
       )}
 
@@ -623,6 +633,7 @@ function ExerciseCard({
   sessions,
   completed,
   deloadApplied,
+  onOpenMedia,
   onResult
 }: {
   exercise: Exercise;
@@ -630,9 +641,11 @@ function ExerciseCard({
   sessions: WorkoutSession[];
   completed: boolean;
   deloadApplied: boolean;
+  onOpenMedia: () => void;
   onResult: (status: ResultStatus) => void;
 }) {
   const lastPerformance = getLastPerformance(sessions, exercise.id);
+  const media = getExerciseMedia(exercise);
   const targetWeight = effectiveTargetWeight(exercise, progress);
   const displayWeight = targetWeight;
   const displaySets = deloadApplied ? deloadSets(exercise) : exercise.targetSets;
@@ -642,9 +655,25 @@ function ExerciseCard({
   return (
     <div className="rounded-lg border border-white/10 bg-graphite p-4">
       <div className="mb-4 flex gap-3">
-        <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-moss">
-          <ExerciseIllustration exercise={exercise} />
-        </div>
+        <button
+          type="button"
+          onClick={onOpenMedia}
+          className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-white/[0.06] text-left focus:outline-none focus:ring-2 focus:ring-moss"
+          aria-label={`Open ${exercise.name} movement demonstration`}
+        >
+          <img
+            src={media.thumbnailSrc}
+            alt={media.alt}
+            loading="lazy"
+            className="h-full w-full object-cover"
+            onError={(event) => {
+              event.currentTarget.src = media.fallbackSrc;
+            }}
+          />
+          <span className="absolute bottom-1 right-1 rounded bg-night/80 px-1.5 py-0.5 text-[10px] font-bold text-aqua">
+            View
+          </span>
+        </button>
         <div className="min-w-0 flex-1">
           <p className="text-sm capitalize text-aqua">{exercise.muscleGroup}</p>
           <h3 className="text-2xl font-bold leading-tight">{exercise.name}</h3>
@@ -678,6 +707,64 @@ function ExerciseCard({
         <ActionButton label="Fail" tone="dark" disabled={completed} onClick={() => onResult("failed")} />
       </div>
       {completed && <p className="mt-3 rounded-lg bg-moss/10 p-3 text-sm text-moss">Logged. Progression updated automatically.</p>}
+    </div>
+  );
+}
+
+function ExerciseMediaModal({ exercise, onClose }: { exercise: Exercise; onClose: () => void }) {
+  const media = getExerciseMedia(exercise);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end bg-night/90 backdrop-blur-sm sm:items-center sm:justify-center"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="exercise-media-title"
+    >
+      <div className="max-h-[96vh] w-full overflow-y-auto rounded-t-lg border border-white/10 bg-graphite pb-6 shadow-glow sm:max-w-lg sm:rounded-lg">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-white/10 bg-graphite/95 p-4 backdrop-blur">
+          <div className="min-w-0">
+            <p className="text-xs uppercase tracking-[0.16em] text-aqua">Movement Demo</p>
+            <h3 id="exercise-media-title" className="truncate text-xl font-bold">{exercise.name}</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-11 rounded-lg bg-white/[0.08] px-4 text-sm font-bold text-white"
+            aria-label="Close movement demonstration"
+          >
+            Close
+          </button>
+        </div>
+        <div className="p-4">
+          <div className="overflow-hidden rounded-lg border border-white/10 bg-night">
+            <img
+              src={media.demonstrationSrc}
+              alt={media.alt}
+              loading="lazy"
+              className="h-auto w-full object-contain motion-reduce:transition-none"
+              onError={(event) => {
+                event.currentTarget.src = media.fallbackSrc;
+              }}
+            />
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
+            <TargetBox label="Primary" value={media.primaryMuscles.join(", ")} />
+            <TargetBox label="Equipment" value={media.equipment.join(", ")} />
+          </div>
+          <div className="mt-4 rounded-lg bg-white/[0.06] p-4">
+            <h4 className="font-bold text-moss">Form cues</h4>
+            <ul className="mt-2 space-y-2 text-sm text-white/70">
+              {media.formCues.slice(0, 3).map((cue) => (
+                <li key={cue}>{cue}</li>
+              ))}
+            </ul>
+          </div>
+          <p className="mt-3 text-xs text-white/45">
+            {media.attribution.licence}. {media.attribution.note}
+          </p>
+        </div>
+      </div>
+      <button className="absolute inset-0 -z-10 cursor-default" aria-label="Close movement demonstration backdrop" onClick={onClose} />
     </div>
   );
 }
