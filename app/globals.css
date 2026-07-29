@@ -55,6 +55,12 @@ textarea {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
+.app-header-date {
+  display: flex;
+  min-width: 0;
+  justify-content: center;
+}
+
 /* Only genuinely constrained widths get a second date row. */
 @media (max-width: 359px) {
   .app-header-grid {

@@ -13,8 +13,11 @@ assert.match(css, /\.app-bottom-nav[\s\S]*safe-area-inset-left/, "bottom navigat
 assert.match(css, /\.safe-bottom[\s\S]*safe-area-inset-bottom/, "bottom navigation clears the home indicator");
 assert.match(page, /app-shell/, "page uses the safe application shell");
 assert.match(css, /grid-template-columns:\s*auto minmax\(0, 1fr\) auto/, "normal mobile headers use one deliberate grid row");
+assert.match(css, /\.app-header-date[\s\S]*justify-content:\s*center/, "date wrapper centres its compact control in the middle grid column");
 assert.match(css, /@media \(max-width: 359px\)/, "only genuinely narrow widths move the date control to row two");
 assert.match(page, /app-header-date/, "date control participates in the responsive header grid");
+assert.match(page, /w-fit max-w-full/, "date control is content-sized with a responsive width guard");
+assert.match(page, /w-\[7rem\] max-w-full/, "date field keeps a readable intrinsic width without stretching");
 assert.match(page, /whitespace-nowrap rounded-lg border border-moss/, "days-left counter cannot wrap");
 assert.doesNotMatch(page, /min-h-screen/, "page does not rely on legacy 100vh utility");
 

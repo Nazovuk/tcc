@@ -479,16 +479,18 @@ export default function Home() {
               <p className="whitespace-nowrap text-[9px] text-white/60">by Nazov Ventures</p>
             </div>
           </div>
-          <label className="app-header-date flex h-10 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.06] px-2 text-xs text-white/75">
-            <CalendarDays size={15} className="shrink-0 text-aqua" />
-            <input
-              type="date"
-              value={viewedDateIso}
-              onChange={(event) => selectViewedDate(event.target.value)}
-              aria-label="View programme date"
-              className="min-w-0 w-full bg-transparent font-semibold outline-none"
-            />
-          </label>
+          <div className="app-header-date">
+            <label className="flex h-10 w-fit max-w-full items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.06] px-2 text-xs text-white/75">
+              <CalendarDays size={15} className="shrink-0 text-aqua" />
+              <input
+                type="date"
+                value={viewedDateIso}
+                onChange={(event) => selectViewedDate(event.target.value)}
+                aria-label="View programme date"
+                className="w-[7rem] max-w-full bg-transparent font-semibold outline-none"
+              />
+            </label>
+          </div>
           <div className="shrink-0 whitespace-nowrap rounded-lg border border-moss/40 bg-moss/10 px-2 py-1 text-right">
             <p className="text-[10px] text-white/60">Days left</p>
             <p className="text-sm font-bold text-moss">{daysUntil(state.settings.targetDate, today)}</p>
