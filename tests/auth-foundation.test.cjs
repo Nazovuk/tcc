@@ -16,9 +16,25 @@ const configured = getSupabaseCapability({
 assert.deepEqual(configured, {
   configured: true,
   url: "https://project.supabase.co",
-  publishableKey: "sb_publishable_example"
+  publishableKey: "sb_publishable_example",
+  keySource: "publishable"
 }, "valid public credentials enable the capability");
-assert.equal(getSupabaseCapability({ NEXT_PUBLIC_SUPABASE_URL: "not-a-url", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "key" }).configured, false, "invalid URLs do not expose a broken sign-in action");
+const publishableAlias = getSupabaseCapability({
+  NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co",
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "sb_publishable_legacy_alias"
+});
+assert.deepEqual(publishableAlias, {
+  configured: true,
+  url: "https://project.supabase.co",
+  publishableKey: "sb_publishable_legacy_alias",
+  keySource: "legacy-anon"
+}, "a publishable key under the legacy anon-key alias enables sign-in during transition");
+assert.equal(getSupabaseCapability({
+  NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co",
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "header.eyJyb2xlIjoiYW5vbiJ9.signature"
+}).configured, true, "a legacy JWT anon key remains accepted during transition");
+assert.equal(getSupabaseCapability({ NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.co" }).configured, false, "a URL without either browser-safe public key stays local-only");
+assert.equal(getSupabaseCapability({ NEXT_PUBLIC_SUPABASE_URL: "not-a-url", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_example" }).configured, false, "invalid URLs do not expose a broken sign-in action");
 
 assert.equal(safeAuthRedirectPath("/?tab=settings"), "/?tab=settings", "same-origin route redirects are accepted");
 assert.equal(safeAuthRedirectPath("https://example.com"), "/?tab=settings", "absolute redirects are rejected");
@@ -46,9 +62,16 @@ const deleteRoute = fs.readFileSync("app/api/account/delete/route.ts", "utf8");
 assert.match(deleteRoute, /supabase\.auth\.getUser\(\)/, "deletion resolves the authenticated server user");
 assert.match(deleteRoute, /admin\.auth\.admin\.deleteUser/, "only the server-side admin client deletes Auth users");
 assert.match(deleteRoute, /MAX_ATTEMPTS/, "deletion route has basic rate limiting");
+const config = fs.readFileSync("lib/supabase/config.ts", "utf8");
+const admin = fs.readFileSync("lib/supabase/admin.ts", "utf8");
+assert.doesNotMatch(config, /SUPABASE_SERVICE_ROLE_KEY/, "the browser-imported configuration module never reads the service role key");
+assert.match(admin, /import "server-only"/, "service role access stays in a server-only module");
+assert.match(admin, /SUPABASE_SERVICE_ROLE_KEY/, "only the admin module reads the service role key");
+assert.doesNotMatch(fs.readFileSync("components/account-settings.tsx", "utf8"), /SUPABASE_SERVICE_ROLE_KEY/, "the account UI never exposes the service role key");
 
 const page = fs.readFileSync("app/page.tsx", "utf8");
 assert.match(page, /tcc-state-v1/, "the established local TCC state key remains intact");
+assert.match(page, /tcc-workout-cursor-v1/, "the established local workout cursor key remains intact");
 assert.match(page, /<AccountSettingsPanel/, "Settings renders the account foundation");
 
 console.log("auth foundation tests passed");

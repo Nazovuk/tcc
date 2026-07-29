@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { getSupabaseCapability, getSupabaseServiceRoleKey } from "@/lib/supabase/config";
+import { createSupabaseAdminClient, isSupabaseAdminConfigured } from "@/lib/supabase/admin";
+import { getSupabaseCapability } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const WINDOW_MS = 10 * 60 * 1000;
@@ -20,7 +20,7 @@ function canAttemptDeletion(identity: string) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!getSupabaseCapability().configured || !getSupabaseServiceRoleKey()) {
+  if (!getSupabaseCapability().configured || !isSupabaseAdminConfigured()) {
     return NextResponse.json({ error: "Cloud account deletion is not configured." }, { status: 503 });
   }
 

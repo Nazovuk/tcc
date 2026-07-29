@@ -1,7 +1,15 @@
 import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
-import { getSupabaseServiceRoleKey, requireSupabaseCapability } from "./config";
+import { requireSupabaseCapability } from "./config";
+
+function getSupabaseServiceRoleKey(): string | null {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null;
+}
+
+export function isSupabaseAdminConfigured() {
+  return Boolean(getSupabaseServiceRoleKey());
+}
 
 export function createSupabaseAdminClient() {
   const capability = requireSupabaseCapability();

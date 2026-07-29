@@ -18,7 +18,7 @@ Phase A adds identity and a profile row only. It does not upload `tcc-state-v1`,
    - `http://localhost:3000/auth/callback`
    - `http://127.0.0.1:3000/auth/callback`
 
-The application sends users to `/auth/callback?next=/settings`; the query string is not part of the allow-list URL.
+The application sends users to `/auth/callback?next=/?tab=settings`; the query string is not part of the allow-list URL.
 
 ## 3. Configure Vercel and local development
 
@@ -30,7 +30,9 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
 SUPABASE_SERVICE_ROLE_KEY=YOUR_SERVICE_ROLE_KEY
 ```
 
-`SUPABASE_SERVICE_ROLE_KEY` is used only by the server-side account-deletion route. Never put it in a `NEXT_PUBLIC_` variable, browser code, or client configuration. For local development, add the same values to an uncommitted `.env.local` file.
+`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` is the canonical browser key. During transition only, TCC also accepts `NEXT_PUBLIC_SUPABASE_ANON_KEY` when it contains a valid `sb_publishable_...` key or a legacy Supabase JWT with `role: anon`; do not set both public-key variables. Replace the alias with the canonical name after confirming sign-in.
+
+`SUPABASE_SERVICE_ROLE_KEY` is used only by the server-side account-deletion route. Its absence does not disable normal Google sign-in. Never put it in a `NEXT_PUBLIC_` variable, browser code, or client configuration. For local development, add the same values to an uncommitted `.env.local` file.
 
 ## 4. Verify Phase A
 
