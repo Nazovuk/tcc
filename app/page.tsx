@@ -16,13 +16,25 @@ import {
   ShieldCheck,
   Undo2,
   Upload,
-  Wand2
+  Wand2,
+  X
 } from "lucide-react";
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/components/ai-coach";
 import { ExternalCoachExportPanel } from "@/components/external-coach-export";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
+import {
+  localDateKey,
+  nextProgrammedWorkout,
+  parseLocalDate,
+  resultNeedsConfirmation,
+  shouldShowCheckInReminder,
+  templateForDate,
+  viewingDateMode,
+  weekSessionSummary,
+  workoutConsistency
+} from "@/lib/date-context";
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { migratePackage2State } from "@/lib/state-migration";
 import {
@@ -46,13 +58,10 @@ import {
   effectiveTargetWeight,
   estimateCalories,
   exportCsv,
-  getDayKey,
-  getTodaysTemplate,
   initialProgressionState,
   isAutomaticDeloadActive,
   isWeightProgressionEligible,
   normalizeProgressionState,
-  isoDate,
   navyBodyFatEstimate,
   plateauDetected,
   progressionStatusText,
@@ -118,6 +127,14 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<TabId>("today");
   const [activeIndex, setActiveIndex] = useState(0);
   const [mediaExercise, setMediaExercise] = useState<Exercise | null>(null);
+  const [todayIso, setTodayIso] = useState(() => localDateKey());
+  const [viewedDateIso, setViewedDateIso] = useState(() => localDateKey());
+  const [pendingResult, setPendingResult] = useState<ResultStatus | null>(null);
+  const [lastRecordedContext, setLastRecordedContext] = useState<{
+    date: string;
+    templateId: string;
+    exerciseId: string;
+  }>();
   const [metricDraft, setMetricDraft] = useState<MetricDraft>({
     date: latestSundayIso(),
     weightKg: "88",
@@ -137,6 +154,9 @@ export default function Home() {
   const [savedMetricDate, setSavedMetricDate] = useState("");
 
   useEffect(() => {
+    const localToday = localDateKey();
+    setTodayIso(localToday);
+    setViewedDateIso(localToday);
     const saved = window.localStorage.getItem(storageKey);
     if (saved) {
       try {
@@ -150,7 +170,7 @@ export default function Home() {
     if (savedCursor) {
       try {
         const cursor = JSON.parse(savedCursor) as WorkoutCursor;
-        if (cursor.date === isoDate(new Date())) {
+        if (cursor.date === localToday) {
           setActiveIndex(cursor.activeIndex);
         }
       } catch {
@@ -167,19 +187,29 @@ export default function Home() {
     window.localStorage.setItem(storageKey, JSON.stringify(state));
   }, [state]);
 
-  const today = useMemo(() => new Date(), []);
-  const todayIso = isoDate(today);
-  const todaysTemplate = getTodaysTemplate(state.templates, today);
-  const todaySession = state.sessions.find((session) => session.date === todayIso && session.templateId === todaysTemplate?.id);
-  const activeExercise = todaysTemplate?.exercises[activeIndex];
+  const today = useMemo(() => parseLocalDate(todayIso), [todayIso]);
+  const viewedDate = useMemo(() => parseLocalDate(viewedDateIso), [viewedDateIso]);
+  const viewedMode = viewingDateMode(viewedDateIso, today);
+  const viewedTemplate = templateForDate(state.templates, viewedDateIso);
+  const viewedSession = state.sessions.find(
+    (session) => session.date === viewedDateIso && session.templateId === viewedTemplate?.id
+  );
+  const activeExercise = viewedTemplate?.exercises[activeIndex];
   const activeProgress = activeExercise ? state.progression[activeExercise.id] : undefined;
-  const completedIds = new Set(todaySession?.results.map((result) => result.exerciseId) || []);
-  const isTodayDeloaded = isAutomaticDeloadActive(activeProgress, todayIso);
-  const checkInMissing = !state.metrics.some((metric) => metric.date === latestSundayIso(today));
-  const lastAction = todaySession?.results.at(-1);
+  const completedIds = new Set(viewedSession?.results.map((result) => result.exerciseId) || []);
+  const isViewedDeloaded = isAutomaticDeloadActive(activeProgress, viewedDateIso);
+  const checkInMissing = shouldShowCheckInReminder(state.metrics, today);
+  const lastAction = viewedSession?.results.at(-1);
+  const canUndoLastAction = Boolean(
+    lastAction &&
+      (viewedMode === "today" ||
+        (lastRecordedContext?.date === viewedDateIso &&
+          lastRecordedContext.templateId === viewedTemplate?.id &&
+          lastRecordedContext.exerciseId === lastAction.exerciseId))
+  );
   const latestMetric = [...state.metrics].sort((a, b) => b.date.localeCompare(a.date))[0];
   const startMetric = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date))[0];
-  const consistency = workoutConsistency(state);
+  const consistency = workoutConsistency(state, today);
   const plateau = plateauDetected(state.metrics, consistency);
   const latestCoachReport = latestAICoachReport(state.aiCoach);
   const currentCoachReport = latestCoachReport && isCurrentCoachReport(latestCoachReport.generatedAt) ? latestCoachReport : undefined;
@@ -189,12 +219,12 @@ export default function Home() {
   }
 
   function recordResult(status: ResultStatus) {
-    if (!todaysTemplate || !activeExercise) return;
+    if (!viewedTemplate || !activeExercise) return;
     const normalizedStatus: ResultStatus = status === "done" ? "done" : "failed";
     setState((current) => {
       const history = current.sessions.flatMap((session) => session.results);
       const existing = current.sessions.find(
-        (session) => session.date === todayIso && session.templateId === todaysTemplate.id
+        (session) => session.date === viewedDateIso && session.templateId === viewedTemplate.id
       );
       if (existing?.results.some((result) => result.exerciseId === activeExercise.id)) {
         return current;
@@ -205,47 +235,52 @@ export default function Home() {
         exercise: activeExercise,
         progress: previousProgression,
         status: normalizedStatus,
-        today: todayIso,
+        today: viewedDateIso,
         history
       });
       const projectedHistory = [
         ...history,
-        { exerciseId: activeExercise.id, status: normalizedStatus, completedAt: `${todayIso}T12:00:00.000Z` }
+        { exerciseId: activeExercise.id, status: normalizedStatus, completedAt: `${viewedDateIso}T12:00:00.000Z` }
       ];
       const nextProgression = {
         ...current.progression,
         [activeExercise.id]: progressionResult.progress
       };
-      const programDeload = shouldStartProgramDeload(projectedHistory, nextProgression, todayIso);
+      const programDeload = shouldStartProgramDeload(projectedHistory, nextProgression, viewedDateIso);
       const finalProgression = programDeload
-        ? applyProgramDeload(current.templates, nextProgression, todayIso)
+        ? applyProgramDeload(current.templates, nextProgression, viewedDateIso)
         : nextProgression;
       const finalExerciseProgression = finalProgression[activeExercise.id] || progressionResult.progress;
       const nextWeightKg = finalExerciseProgression.currentTargetWeightKg;
-      const progressionNote = programDeload ? "Automatic program deload active." : progressionResult.note;
-      const result = createResult(
-        activeExercise,
-        normalizedStatus,
-        current.settings.bodyweightKg,
-        undefined,
-        previousProgression.currentTargetWeightKg,
-        nextWeightKg,
-        progressionNote,
-        previousProgression,
-        current.progression
-      );
+      const progressionNote = programDeload
+        ? `Automatic deload -> ${nextWeightKg} kg`
+        : progressionResult.note;
+      const result = {
+        ...createResult(
+          activeExercise,
+          normalizedStatus,
+          current.settings.bodyweightKg,
+          undefined,
+          previousProgression.currentTargetWeightKg,
+          nextWeightKg,
+          progressionNote,
+          previousProgression,
+          current.progression
+        ),
+        completedAt: `${viewedDateIso}T12:00:00.000Z`
+      };
       const session: WorkoutSession =
         existing ||
         {
           id: crypto.randomUUID(),
-          templateId: todaysTemplate.id,
-          date: todayIso,
+          templateId: viewedTemplate.id,
+          date: viewedDateIso,
           readiness: defaultReadiness,
           results: [],
           completed: false
         };
       const results = [...session.results.filter((item) => item.exerciseId !== activeExercise.id), result];
-      const completed = results.length >= todaysTemplate.exercises.length;
+      const completed = results.length >= viewedTemplate.exercises.length;
       const nextTemplates = current.templates.map((template) => ({
         ...template,
         exercises: template.exercises.map((exercise) =>
@@ -262,12 +297,24 @@ export default function Home() {
         ]
       };
     });
-    setActiveIndex((index) => Math.min(index + 1, (todaysTemplate?.exercises.length || 1) - 1));
+    setLastRecordedContext({
+      date: viewedDateIso,
+      templateId: viewedTemplate.id,
+      exerciseId: activeExercise.id
+    });
+  }
+
+  function requestResult(status: ResultStatus) {
+    if (resultNeedsConfirmation(viewedDateIso, today)) {
+      setPendingResult(status);
+      return;
+    }
+    recordResult(status);
   }
 
   function undoLastAction() {
-    if (!todaysTemplate || !todaySession?.results.length) return;
-    const last = todaySession.results.at(-1);
+    if (!viewedTemplate || !viewedSession?.results.length || !canUndoLastAction) return;
+    const last = viewedSession.results.at(-1);
     if (!last) return;
     const restoredProgression = last.previousProgression || {
       consecutiveDoneCount: 0,
@@ -297,13 +344,14 @@ export default function Home() {
         templates: syncTemplatesWithProgression(current.templates, restoredMap),
         progression: restoredMap,
         sessions: current.sessions.map((session) =>
-          session.id === todaySession.id
+          session.id === viewedSession.id
             ? { ...session, results: session.results.slice(0, -1), completed: false }
             : session
         )
       };
     });
-    const index = todaysTemplate.exercises.findIndex((exercise) => exercise.id === last.exerciseId);
+    setLastRecordedContext(undefined);
+    const index = viewedTemplate.exercises.findIndex((exercise) => exercise.id === last.exerciseId);
     if (index >= 0) setActiveIndex(index);
   }
 
@@ -381,31 +429,66 @@ export default function Home() {
     setRestoreText("");
   }
 
-  const calories = todaysTemplate ? workoutCalories(todaysTemplate, state.settings.bodyweightKg) : null;
+  const calories = viewedTemplate ? workoutCalories(viewedTemplate, state.settings.bodyweightKg) : null;
 
   useEffect(() => {
-    if (!todaysTemplate) return;
+    if (!viewedTemplate || viewedMode !== "today") return;
     const cursor: WorkoutCursor = {
-      date: isoDate(today),
-      templateId: todaysTemplate.id,
+      date: todayIso,
+      templateId: viewedTemplate.id,
       activeIndex
     };
     window.localStorage.setItem(workoutCursorKey, JSON.stringify(cursor));
-  }, [activeIndex, today, todaysTemplate]);
+  }, [activeIndex, todayIso, viewedMode, viewedTemplate]);
+
+  function selectViewedDate(date: string) {
+    if (!date) return;
+    setViewedDateIso(date);
+    setActiveIndex(0);
+    setPendingResult(null);
+    setLastRecordedContext(undefined);
+  }
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col px-4 pb-28 pt-4 text-chalk sm:max-w-lg">
       <header className="sticky top-0 z-20 -mx-4 border-b border-white/10 bg-night/92 px-4 pb-3 pt-3 backdrop-blur">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <p className="text-xs uppercase tracking-[0.18em] text-aqua">Command Center</p>
-            <h1 className="text-2xl font-bold">22 Oct Transformation</h1>
+            <h1 className="text-xl font-bold sm:text-2xl">22 Oct Transformation</h1>
           </div>
-          <div className="rounded-full border border-moss/40 bg-moss/10 px-3 py-2 text-right">
-            <p className="text-xs text-white/60">Days left</p>
-            <p className="text-lg font-bold text-moss">{daysUntil(state.settings.targetDate)}</p>
+          <div className="flex shrink-0 items-center gap-2">
+            <label className="flex h-11 items-center gap-2 rounded-lg border border-white/10 bg-white/[0.06] px-2 text-xs text-white/75">
+              <CalendarDays size={16} className="shrink-0 text-aqua" />
+              <input
+                type="date"
+                value={viewedDateIso}
+                onChange={(event) => selectViewedDate(event.target.value)}
+                aria-label="View programme date"
+                className="w-[7.2rem] bg-transparent font-semibold outline-none"
+              />
+            </label>
+            <div className="rounded-lg border border-moss/40 bg-moss/10 px-2 py-1.5 text-right">
+              <p className="text-[10px] text-white/60">Days left</p>
+              <p className="text-base font-bold text-moss">{daysUntil(state.settings.targetDate, today)}</p>
+            </div>
           </div>
         </div>
+        {viewedMode !== "today" && (
+          <div className="mt-2 flex items-center justify-between gap-3 text-xs">
+            <span className="text-aqua">
+              {viewedMode === "future" ? "Previewing future session" : "Reviewing past session"} ·{" "}
+              {formatProgrammeDate(viewedDate)}
+            </span>
+            <button
+              type="button"
+              onClick={() => selectViewedDate(todayIso)}
+              className="h-8 shrink-0 rounded-md bg-white/[0.08] px-3 font-bold text-white"
+            >
+              Return to today
+            </button>
+          </div>
+        )}
       </header>
 
       {activeTab === "today" && (
@@ -415,38 +498,53 @@ export default function Home() {
           {checkInMissing && <CheckInReminder />}
           <BackupReminder state={state} />
           <AICoachTodayCard report={currentCoachReport} onOpen={() => setActiveTab("dashboard")} />
-          {!todaysTemplate ? (
-            <RestDayCard />
+          {!viewedTemplate ? (
+            <RestDayCard
+              date={viewedDateIso}
+              templates={state.templates}
+              sessions={state.sessions}
+              metrics={state.metrics}
+              viewingMode={viewedMode}
+            />
           ) : (
             <>
               <WorkoutHeader
-                template={todaysTemplate}
+                template={viewedTemplate}
                 calories={calories}
                 showCalories={state.settings.showCalories}
-                completed={todaySession?.completed || false}
-                date={today}
+                completed={viewedSession?.completed || false}
+                date={viewedDate}
+                viewingMode={viewedMode}
               />
+              <DoneMeaning />
               <button
                 onClick={undoLastAction}
-                disabled={!lastAction}
+                disabled={!canUndoLastAction}
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-white/[0.08] text-sm font-bold text-white disabled:opacity-35"
               >
                 <Undo2 size={17} />
                 Undo Last
               </button>
-              <ProgressPills template={todaysTemplate} completedIds={completedIds} activeIndex={activeIndex} setActiveIndex={setActiveIndex} />
+              <ProgressPills template={viewedTemplate} completedIds={completedIds} activeIndex={activeIndex} setActiveIndex={setActiveIndex} />
               {activeExercise ? (
                 <ExerciseCard
                   exercise={activeExercise}
                   progress={activeProgress}
                   sessions={state.sessions}
                   completed={completedIds.has(activeExercise.id)}
-                  deloadApplied={isTodayDeloaded}
+                  result={viewedSession?.results.find((result) => result.exerciseId === activeExercise.id)}
+                  deloadApplied={isViewedDeloaded}
+                  viewedDate={viewedDateIso}
                   onOpenMedia={() => setMediaExercise(activeExercise)}
-                  onResult={recordResult}
+                  onResult={requestResult}
+                  onNext={
+                    activeIndex < viewedTemplate.exercises.length - 1
+                      ? () => setActiveIndex((index) => Math.min(index + 1, viewedTemplate.exercises.length - 1))
+                      : undefined
+                  }
                 />
               ) : null}
-              {todaySession?.completed && <WorkoutSummary template={todaysTemplate} session={todaySession} />}
+              {viewedSession?.completed && <WorkoutSummary template={viewedTemplate} session={viewedSession} />}
             </>
           )}
         </section>
@@ -461,6 +559,8 @@ export default function Home() {
           latestMetric={latestMetric}
           startMetric={startMetric}
           setState={setState}
+          currentDate={today}
+          onOpenSettings={() => setActiveTab("settings")}
         />
       )}
       {activeTab === "metrics" && (
@@ -489,6 +589,20 @@ export default function Home() {
         <ExerciseMediaModal
           exercise={mediaExercise}
           onClose={() => setMediaExercise(null)}
+        />
+      )}
+      {pendingResult && viewedTemplate && activeExercise && (
+        <ResultConfirmationDialog
+          status={pendingResult}
+          date={viewedDate}
+          exerciseName={activeExercise.name}
+          viewingMode={viewedMode}
+          onCancel={() => setPendingResult(null)}
+          onConfirm={() => {
+            const status = pendingResult;
+            setPendingResult(null);
+            recordResult(status);
+          }}
         />
       )}
 
@@ -580,19 +694,44 @@ function StatCard({ label, value, tone }: { label: string; value: string; tone: 
   );
 }
 
-function RestDayCard() {
-  const day = getDayKey();
-  const sunday = day === "sunday";
+function RestDayCard({
+  date,
+  templates,
+  sessions,
+  metrics,
+  viewingMode
+}: {
+  date: string;
+  templates: WorkoutTemplate[];
+  sessions: WorkoutSession[];
+  metrics: BodyMetric[];
+  viewingMode: ReturnType<typeof viewingDateMode>;
+}) {
+  const nextWorkout = nextProgrammedWorkout(templates, date);
+  const week = weekSessionSummary(templates, sessions, date);
+  const sunday = parseLocalDate(date).getDay() === 0;
+  const checkInRecorded = metrics.some((metric) => metric.date === date);
   return (
     <div className="rounded-lg border border-white/10 bg-white/[0.06] p-5 shadow-glow">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-aqua/15 text-aqua">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-aqua/15 text-aqua">
         <ShieldCheck size={30} />
       </div>
       <h2 className="text-2xl font-bold">Rest / Walking Day</h2>
-      <p className="mt-2 text-white/65">Keep steps high, recover, and protect tomorrow's training quality.</p>
+      <p className="mt-2 text-white/65">Choose an easy walk or full rest and protect the quality of the next session.</p>
+      <div className="mt-4 space-y-2 text-sm">
+        <KpiRow
+          label="Next workout"
+          value={nextWorkout ? `${nextWorkout.template.title} · ${formatShortDate(nextWorkout.date)}` : "Not scheduled"}
+        />
+        <KpiRow label="This week" value={`${week.completed} of ${week.planned} sessions completed`} />
+      </div>
       {sunday && (
         <p className="mt-4 rounded-lg bg-moss/10 p-3 text-sm text-moss">
-          Sunday check-in due: morning weight, waist, and progress photos.
+          {checkInRecorded
+            ? "Sunday check-in recorded."
+            : viewingMode === "future"
+              ? "Sunday check-in scheduled: morning weight, waist, and progress photos."
+              : "Sunday check-in is due: morning weight, waist, and progress photos."}
         </p>
       )}
     </div>
@@ -604,13 +743,15 @@ function WorkoutHeader({
   calories,
   showCalories,
   completed,
-  date
+  date,
+  viewingMode
 }: {
   template: WorkoutTemplate;
   calories: { lifting: number; cardio: number; total: number } | null;
   showCalories: boolean;
   completed: boolean;
   date: Date;
+  viewingMode: ReturnType<typeof viewingDateMode>;
 }) {
   const displayDate = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
@@ -625,6 +766,11 @@ function WorkoutHeader({
           <p className="text-sm text-aqua">{template.day.toUpperCase()} · {displayDate}</p>
           <h2 className="text-3xl font-bold">{template.title}</h2>
           <p className="mt-2 text-sm text-white/65">{template.focus}</p>
+          {viewingMode !== "today" && (
+            <p className="mt-2 text-xs font-semibold text-aqua">
+              {viewingMode === "future" ? "Future preview" : "Past review"}
+            </p>
+          )}
         </div>
         {completed && <CheckCircle2 className="shrink-0 text-moss" size={30} />}
       </div>
@@ -635,6 +781,15 @@ function WorkoutHeader({
           <MiniMetric label="Total est." value={`${calories.total}`} />
         </div>
       )}
+    </div>
+  );
+}
+
+function DoneMeaning() {
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-xs text-cyan-50">
+      <Info size={16} className="mt-0.5 shrink-0 text-aqua" />
+      <p>Done means all prescribed working sets were completed at or above the minimum repetition target with acceptable form.</p>
     </div>
   );
 }
@@ -686,28 +841,34 @@ function ExerciseCard({
   progress,
   sessions,
   completed,
+  result,
   deloadApplied,
+  viewedDate,
   onOpenMedia,
-  onResult
+  onResult,
+  onNext
 }: {
   exercise: Exercise;
   progress?: ExerciseProgressionState;
   sessions: WorkoutSession[];
   completed: boolean;
+  result?: WorkoutSession["results"][number];
   deloadApplied: boolean;
+  viewedDate: string;
   onOpenMedia: () => void;
   onResult: (status: ResultStatus) => void;
+  onNext?: () => void;
 }) {
   const lastPerformance = getLastPerformance(sessions, exercise.id);
   const media = getExerciseMedia(exercise);
   const targetWeight = effectiveTargetWeight(exercise, progress);
   const displayWeight = targetWeight;
   const displaySets = deloadApplied ? deloadSets(exercise) : exercise.targetSets;
-  const statusText = progressionStatusText(exercise, progress);
+  const statusText = progressionStatusText(exercise, progress, viewedDate);
   const targetLabel = exercise.type === "cardio" || targetWeight <= 0 ? "Bodyweight" : `${displayWeight} kg`;
 
   return (
-    <div className="rounded-lg border border-white/10 bg-graphite p-4">
+    <div className={`rounded-lg border bg-graphite p-4 ${completed ? "border-moss/50" : "border-white/10"}`}>
       <div className="mb-4 flex gap-3">
         <button
           type="button"
@@ -751,38 +912,92 @@ function ExerciseCard({
         <TargetBox label="Sets" value={`${displaySets}`} />
         <TargetBox label="Reps" value={exercise.targetReps} />
       </div>
-      <div className="mt-3 flex items-start gap-2 rounded-lg bg-white/[0.05] px-3 py-2 text-xs text-white/65">
-        <span className="min-w-0 flex-1">{statusText}</span>
-        <button
-          type="button"
-          className="shrink-0 rounded-full text-aqua focus:outline-none focus:ring-2 focus:ring-aqua"
-          title="Done means all working sets reached at least the low end of the rep range with acceptable form. The app trusts your tap; it does not verify reps automatically."
-          aria-label="What Done means"
-        >
-          <Info size={16} />
-        </button>
+      <div className="mt-3 rounded-lg bg-white/[0.05] px-3 py-2 text-xs text-white/70">
+        {completed && result?.progressionNote ? result.progressionNote : statusText}
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <ActionButton label="Done" tone="moss" disabled={completed} onClick={() => onResult("done")} />
         <ActionButton label="Fail" tone="dark" disabled={completed} onClick={() => onResult("failed")} />
       </div>
-      {completed && <p className="mt-3 rounded-lg bg-moss/10 p-3 text-sm text-moss">Logged. Progression updated automatically.</p>}
+      {completed && (
+        <div className="mt-3 space-y-2">
+          <p className="flex items-center gap-2 rounded-lg bg-moss/10 p-3 text-sm font-semibold text-moss">
+            <CheckCircle2 size={17} />
+            Result logged for this session.
+          </p>
+          {onNext && (
+            <button
+              type="button"
+              onClick={onNext}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-aqua font-bold text-night"
+            >
+              Next exercise
+              <ChevronRight size={18} />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ResultConfirmationDialog({
+  status,
+  date,
+  exerciseName,
+  viewingMode,
+  onCancel,
+  onConfirm
+}: {
+  status: ResultStatus;
+  date: Date;
+  exerciseName: string;
+  viewingMode: ReturnType<typeof viewingDateMode>;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-night/90 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+      <div className="w-full max-w-sm rounded-lg border border-white/10 bg-graphite p-5 shadow-glow">
+        <p className="text-xs uppercase tracking-[0.15em] text-aqua">
+          {viewingMode === "future" ? "Future session" : "Past session"}
+        </p>
+        <h3 className="mt-1 text-xl font-bold">Record {status === "done" ? "Done" : "Fail"}?</h3>
+        <p className="mt-2 text-sm text-white/65">
+          This will record {exerciseName} for {formatProgrammeDate(date)} and update progression from that result.
+        </p>
+        <div className="mt-5 grid grid-cols-2 gap-2">
+          <button type="button" onClick={onCancel} className="h-12 rounded-lg bg-white/[0.08] font-bold">
+            Cancel
+          </button>
+          <button type="button" onClick={onConfirm} className="h-12 rounded-lg bg-moss font-bold text-night">
+            Confirm
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
 
 function ExerciseMediaModal({ exercise, onClose }: { exercise: Exercise; onClose: () => void }) {
   const media = getExerciseMedia(exercise);
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end bg-night/90 backdrop-blur-sm sm:items-center sm:justify-center"
+      className="fixed inset-0 z-50 flex bg-night/90 backdrop-blur-sm sm:items-center sm:justify-center"
       role="dialog"
       aria-modal="true"
       aria-labelledby="exercise-media-title"
     >
-      <div className="max-h-[96vh] w-full overflow-y-auto rounded-t-lg border border-white/10 bg-graphite pb-6 shadow-glow sm:max-w-lg sm:rounded-lg">
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-white/10 bg-graphite/95 p-4 backdrop-blur">
+      <div className="h-[100dvh] w-full overflow-y-auto border border-white/10 bg-graphite pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-glow sm:h-auto sm:max-h-[96vh] sm:max-w-lg sm:rounded-lg">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-white/10 bg-graphite/95 p-4 pt-[calc(env(safe-area-inset-top)+1rem)] backdrop-blur sm:pt-4">
           <div className="min-w-0">
             <p className="text-xs uppercase tracking-[0.16em] text-aqua">Movement Demo</p>
             <h3 id="exercise-media-title" className="truncate text-xl font-bold">{exercise.name}</h3>
@@ -790,10 +1005,11 @@ function ExerciseMediaModal({ exercise, onClose }: { exercise: Exercise; onClose
           <button
             type="button"
             onClick={onClose}
-            className="h-11 rounded-lg bg-white/[0.08] px-4 text-sm font-bold text-white"
+            className="flex h-11 w-11 items-center justify-center rounded-lg bg-white/[0.08] text-white"
             aria-label="Close movement demonstration"
+            title="Close"
           >
-            Close
+            <X size={20} />
           </button>
         </div>
         <div className="p-4">
@@ -823,6 +1039,11 @@ function ExerciseMediaModal({ exercise, onClose }: { exercise: Exercise; onClose
           <p className="mt-3 text-xs text-white/45">
             {media.attribution.licence}. {media.attribution.note}
           </p>
+          {media.qualityStatus !== "approved" && (
+            <p className="mt-2 rounded-md border border-ember/25 bg-ember/10 p-3 text-xs text-ember">
+              This movement guide is awaiting a final visual quality review.
+            </p>
+          )}
         </div>
       </div>
       <button className="absolute inset-0 -z-10 cursor-default" aria-label="Close movement demonstration backdrop" onClick={onClose} />
@@ -1073,7 +1294,9 @@ function DashboardScreen({
   plateau,
   latestMetric,
   startMetric,
-  setState
+  setState,
+  currentDate,
+  onOpenSettings
 }: {
   state: AppState;
   consistency: number;
@@ -1081,22 +1304,28 @@ function DashboardScreen({
   latestMetric?: BodyMetric;
   startMetric?: BodyMetric;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
+  currentDate: Date;
+  onOpenSettings: () => void;
 }) {
   const bodyFat = latestMetric ? navyBodyFatEstimate(latestMetric, state.settings.heightCm) : null;
   const waistDrop = latestMetric && startMetric ? startMetric.waistCm - latestMetric.waistCm : 0;
   const cardioDone = state.sessions.reduce((sum, session) => sum + session.results.filter((result) => result.exerciseName.includes("Treadmill") || result.exerciseName.includes("Walk")).length, 0);
   const totalCalories = state.sessions.reduce((sum, session) => sum + session.results.reduce((inner, result) => inner + result.calories, 0), 0);
-  const audit = volumeAudit(state);
-  const coachNotes = coachReview(state, consistency);
+  const audit = volumeAudit(state, currentDate);
+  const coachNotes = coachReview(state, consistency, currentDate);
   const strengthWarnings = strengthRetentionWatch(state);
+  const completedWorkouts = state.sessions.filter((session) => session.completed).length;
+  const strengthProgressionSessions = state.sessions.filter((session) =>
+    session.results.some((result) => result.status === "done" && result.nextWeightKg > result.targetWeightKg)
+  ).length;
 
   return (
     <section className="space-y-4 pt-4">
       <h2 className="text-2xl font-bold">Progress Dashboard</h2>
-      <AICoachProgressPanel state={state} setState={setState} />
+      <AICoachProgressPanel state={state} setState={setState} onOpenSettings={onOpenSettings} />
       <div className="grid grid-cols-2 gap-2">
-        <StatCard label="Current week" value={`${currentWeekNumber()}`} tone="aqua" />
-        <StatCard label="Weeks left" value={`${weeksUntil(state.settings.targetDate)}`} tone="moss" />
+        <StatCard label="Current week" value={`${currentWeekNumber(new Date("2026-05-24"), currentDate)}`} tone="aqua" />
+        <StatCard label="Weeks left" value={`${weeksUntil(state.settings.targetDate, currentDate)}`} tone="moss" />
         <StatCard label="Consistency" value={`${consistency}%`} tone="moss" />
         <StatCard label="Est. body fat" value={bodyFat ? `${bodyFat}%` : "Add neck"} tone="ember" />
       </div>
@@ -1106,8 +1335,9 @@ function DashboardScreen({
           <KpiRow label="1. Waist reduction" value={`${waistDrop.toFixed(1)} cm down`} />
           <KpiRow label="2. Visual comparison" value="Sunday photos" />
           <KpiRow label="3. Training consistency" value={`${consistency}%`} />
-          <KpiRow label="4. Strength progression" value={`${state.sessions.length} sessions`} />
-          <KpiRow label="5. Scale weight" value={`${latestMetric?.weightKg || 88} kg`} />
+          <KpiRow label="4. Completed workouts" value={`${completedWorkouts}`} />
+          <KpiRow label="5. Strength progression" value={`${strengthProgressionSessions} sessions`} />
+          <KpiRow label="6. Scale weight" value={`${latestMetric?.weightKg || 88} kg`} />
         </div>
       </div>
       {plateau && (
@@ -1159,6 +1389,7 @@ function DashboardScreen({
 }
 
 function VolumeAuditRow({ item }: { item: ReturnType<typeof volumeAudit>[number] }) {
+  const displayStatus = item.status === "Insufficient completed data" ? "Insufficient data" : item.status;
   const tone =
     item.status === "On target"
       ? "border-moss/25 bg-moss/10 text-moss"
@@ -1171,10 +1402,13 @@ function VolumeAuditRow({ item }: { item: ReturnType<typeof volumeAudit>[number]
     <div className={`rounded-md border p-3 ${tone}`}>
       <div className="flex items-center justify-between gap-2">
         <span className="font-bold">{item.label}</span>
-        <span className="text-xs">{item.status}</span>
+        <span className="text-xs">{displayStatus}</span>
       </div>
       <p className="mt-1 text-xs text-white/65">
-        {item.effectiveSets} effective / {item.target}, {item.weeklyFrequency}x
+        {item.effectiveSets} effective / {item.target}
+      </p>
+      <p className="mt-1 text-xs text-white/65">
+        {item.weeklyFrequency} session{item.weeklyFrequency === 1 ? "" : "s"} · {displayStatus}
       </p>
       <details className="mt-2 text-xs text-white/55">
         <summary className="cursor-pointer text-white/65">Details</summary>
@@ -1433,7 +1667,9 @@ function SettingsScreen({
   return (
     <section className="space-y-4 pt-4">
       <h2 className="text-2xl font-bold">Settings</h2>
+      <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-aqua">AI Coach</h3>
       <AICoachSettingsPanel state={state} setState={setState} />
+      <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Personal and training values</h3>
       <div className="grid grid-cols-2 gap-2">
         <SettingNumber label="Bodyweight kg" value={state.settings.bodyweightKg} onChange={(value) => updateSetting("bodyweightKg", value)} />
         <SettingNumber label="Height cm" value={state.settings.heightCm} onChange={(value) => updateSetting("heightCm", value)} />
@@ -1449,6 +1685,7 @@ function SettingsScreen({
         Show estimated calories
         <ChevronRight size={20} />
       </button>
+      <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Backup and restore</h3>
       <div className="grid grid-cols-2 gap-2">
         <button
           onClick={exportBackup}
@@ -1480,7 +1717,7 @@ function SettingsScreen({
           <Wand2 size={18} className="text-moss" />
           Future integrations
         </div>
-        HealthKit needs a future native iOS wrapper. Fitia can be added later through CSV or manual summary import.
+        Health data integration is not connected yet. Google Health support will be added in the next package after the current app workflow is approved.
       </div>
     </section>
   );
@@ -1499,13 +1736,6 @@ function SettingNumber({ label, value, onChange }: { label: string; value: numbe
       />
     </label>
   );
-}
-
-function workoutConsistency(state: AppState): number {
-  const mandatory = ["upper-strength", "arms-delts-pump", "lower-strength", "upper-hypertrophy"];
-  const completed = state.sessions.filter((session) => session.completed && mandatory.includes(session.templateId)).length;
-  const week = currentWeekNumber();
-  return Math.min(100, Math.round((completed / Math.max(1, week * 4)) * 100));
 }
 
 function getLastPerformance(sessions: WorkoutSession[], exerciseId: string) {
@@ -1566,7 +1796,23 @@ function waistProgress(latest: BodyMetric | undefined, start: BodyMetric | undef
 function latestSundayIso(date = new Date()): string {
   const sunday = new Date(date);
   sunday.setDate(date.getDate() - date.getDay());
-  return isoDate(sunday);
+  return localDateKey(sunday);
+}
+
+function formatProgrammeDate(date: Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long"
+  }).format(date);
+}
+
+function formatShortDate(date: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short"
+  }).format(parseLocalDate(date));
 }
 
 function normalizeState(state: Partial<AppState>): AppState {

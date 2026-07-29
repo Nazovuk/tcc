@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node tests/progression-engine.test.cjs && node tests/media-coverage.test.cjs && node tests/volume-audit.test.cjs && node tests/ai-coach.test.cjs && node tests/photo-analysis.test.cjs && node tests/external-coach-export.test.cjs"
+    "test": "node tests/date-context.test.cjs && node tests/progression-engine.test.cjs && node tests/media-coverage.test.cjs && node tests/volume-audit.test.cjs && node tests/ai-coach.test.cjs && node tests/photo-analysis.test.cjs && node tests/external-coach-export.test.cjs"
   },
   "dependencies": {
     "@types/node": "^20.12.12",

@@ -72,7 +72,7 @@ function runSequence(exercise, statuses, startDate = "2026-07-06") {
   assert.strictEqual(rows[2].progress.currentTargetWeightKg, 70);
   assert.strictEqual(rows[2].progress.lastConfirmedLoadKg, 70);
   assert.strictEqual(rows[2].progress.newlyIncreased, false);
-  assert.match(rows[2].result.note, /not completed/);
+  assert.match(rows[2].result.note, /Not completed/);
 }
 
 {
@@ -87,7 +87,7 @@ function runSequence(exercise, statuses, startDate = "2026-07-06") {
   const progress = training.initialProgressionState(bench);
   assert.strictEqual(progress.equipmentType, "barbell");
   assert.ok(progress.availableLoadsKg.includes(72.5));
-  assert.match(training.progressionStatusText(bench, progress), /Increase after 2 Done results/);
+  assert.match(training.progressionStatusText(bench, progress), /increase after 2 successful sessions/);
 }
 
 {
@@ -127,13 +127,13 @@ function runSequence(exercise, statuses, startDate = "2026-07-06") {
   const rows = runSequence(saturdayRdl, ["done", "done", "done", "done"]);
   assert.strictEqual(rows[3].progress.currentTargetWeightKg, 20);
   assert.strictEqual(rows[3].progress.tempoProgressionCount, 1);
-  assert.match(rows[3].result.note, /Load capped/);
+  assert.match(rows[3].result.note, /Maximum available load retained/);
 }
 
 {
   const rows = runSequence(chinTuck, ["done", "done", "done"]);
   assert.strictEqual(rows[2].progress.currentTargetWeightKg, 0);
-  assert.strictEqual(rows[2].result.note, "Repeat current work.");
+  assert.strictEqual(rows[2].result.note, "Completed as prescribed.");
 }
 
 console.log("progression-engine tests passed");

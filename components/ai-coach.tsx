@@ -14,6 +14,7 @@ import {
 import { Dispatch, SetStateAction, useEffect, useMemo, useState } from "react";
 import {
   AICoachApiResponse,
+  aiCoachPrimaryAction,
   buildAICoachSnapshot,
   decideAICoachRun,
   deleteAICoachHistory,
@@ -91,10 +92,12 @@ export function AICoachTodayCard({
 
 export function AICoachProgressPanel({
   state,
-  setState
+  setState,
+  onOpenSettings
 }: {
   state: AppState;
   setState: StateSetter;
+  onOpenSettings: () => void;
 }) {
   const [showConsent, setShowConsent] = useState(false);
   const [showFullReport, setShowFullReport] = useState(false);
@@ -106,6 +109,7 @@ export function AICoachProgressPanel({
   const [photoMode, setPhotoMode] = useState<PhotoComparisonMode>("previous");
   const [baselineCheckInId, setBaselineCheckInId] = useState("");
   const preferences = state.aiCoach.preferences;
+  const primaryAction = aiCoachPrimaryAction(state.aiCoach);
   const snapshot = useMemo(() => buildAICoachSnapshot(state, preferences), [state, preferences]);
   const photoSelection = useMemo(
     () =>
@@ -285,7 +289,7 @@ export function AICoachProgressPanel({
       ) : null}
       {preferences.enabled && !state.aiCoach.provider.configured ? (
         <div className="mt-4 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember">
-          No AI API connection is configured. A ChatGPT subscription does not configure this app connection.
+          AI connection not configured. A ChatGPT subscription does not configure this app connection.
         </div>
       ) : null}
       {state.metrics.length < 2 ? (
@@ -294,6 +298,21 @@ export function AICoachProgressPanel({
           Fewer than two check-ins are available. The coach can still review training, but body-trend confidence will be limited.
         </div>
       ) : null}
+
+      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+        {[
+          ["Measurements", preferences.includeBodyMeasurements],
+          ["Workouts", preferences.includeWorkoutHistory],
+          ["Volume Audit", preferences.includeWeeklyVolumeAudit],
+          ["Check-in notes", preferences.includeCheckInNotes],
+          ["Photos", preferences.includeProgressPhotos]
+        ].map(([label, included]) => (
+          <div key={String(label)} className="flex items-center justify-between gap-2 rounded-md bg-night/50 px-3 py-2">
+            <span>{label}</span>
+            <span className={included ? "text-moss" : "text-white/40"}>{included ? "Included" : "Excluded"}</span>
+          </div>
+        ))}
+      </div>
 
       {preferences.includeProgressPhotos ? (
         <PhotoSelectionControls
@@ -364,12 +383,12 @@ export function AICoachProgressPanel({
       <div className="mt-4 grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={beginAnalysis}
+          onClick={primaryAction.kind === "run" ? beginAnalysis : onOpenSettings}
           disabled={loading}
           className="flex h-12 items-center justify-center gap-2 rounded-lg bg-aqua font-bold text-night disabled:opacity-45"
         >
           {loading ? <Clock3 size={17} className="animate-pulse" /> : <RefreshCcw size={17} />}
-          {loading ? "Analysing" : "Run analysis"}
+          {loading ? "Analysing" : primaryAction.label}
         </button>
         <button
           type="button"

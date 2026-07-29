@@ -88,8 +88,8 @@ export function buildExternalCoachExport(
       "",
       "## Training summary",
       "",
-      `- Current seven days: ${snapshot.currentPeriod.completedWorkouts ?? 0} completed workouts; ${snapshot.currentPeriod.completedExercises ?? 0} Done; ${snapshot.currentPeriod.failedExercises ?? 0} Fail; ${snapshot.currentPeriod.cardioSessions ?? 0} cardio entries.`,
-      `- Previous seven days: ${snapshot.previousPeriod.completedWorkouts ?? 0} completed workouts; ${snapshot.previousPeriod.completedExercises ?? 0} Done; ${snapshot.previousPeriod.failedExercises ?? 0} Fail; ${snapshot.previousPeriod.cardioSessions ?? 0} cardio entries.`,
+      `- Current programme week: ${snapshot.currentPeriod.completedWorkouts ?? 0} completed workouts; ${snapshot.currentPeriod.completedExercises ?? 0} Done; ${snapshot.currentPeriod.failedExercises ?? 0} Fail; ${snapshot.currentPeriod.cardioSessions ?? 0} cardio entries.`,
+      `- Previous programme week: ${snapshot.previousPeriod.completedWorkouts ?? 0} completed workouts; ${snapshot.previousPeriod.completedExercises ?? 0} Done; ${snapshot.previousPeriod.failedExercises ?? 0} Fail; ${snapshot.previousPeriod.cardioSessions ?? 0} cardio entries.`,
       "",
       "### Recent workouts",
       ""

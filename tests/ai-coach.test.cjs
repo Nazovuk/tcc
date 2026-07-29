@@ -3,6 +3,7 @@ require("./register-typescript.cjs");
 
 const {
   buildAICoachSnapshot,
+  aiCoachPrimaryAction,
   createMockAICoachReport,
   defaultAICoachState,
   decideAICoachRun,
@@ -65,6 +66,7 @@ function session(date, status = "done") {
 {
   const normalized = normalizeAICoachState();
   assert.equal(normalized.preferences.enabled, false, "AI must be disabled by default");
+  assert.deepEqual(aiCoachPrimaryAction(normalized), { kind: "enable", label: "Enable in Settings" });
   assert.equal(normalized.preferences.includeProgressPhotos, false, "photo sharing must default off");
   assert.equal(normalized.reports.length, 0);
 }
@@ -133,8 +135,10 @@ function session(date, status = "done") {
     preferences: { ...current.aiCoach.preferences, enabled: true }
   };
   assert.equal(decideAICoachRun(enabled, fingerprint, report.periodStart, report.periodEnd).kind, "not-configured");
+  assert.deepEqual(aiCoachPrimaryAction(enabled), { kind: "configure", label: "Open Settings" });
   const configured = { ...enabled, provider: { ...enabled.provider, configured: true } };
   assert.equal(decideAICoachRun(configured, fingerprint, report.periodStart, report.periodEnd).kind, "consent-required");
+  assert.deepEqual(aiCoachPrimaryAction(configured), { kind: "run", label: "Run analysis" });
   const samePeriod = {
     ...configured,
     reports: [{ ...report, inputFingerprint: "tcc-deadbeef" }]

@@ -21,7 +21,7 @@ export function getDayKey(date = new Date()): DayKey {
 }
 
 export function isoDate(date = new Date()): string {
-  return date.toISOString().slice(0, 10);
+  return localDateKey(date);
 }
 
 function localDateKey(date: Date): string {
@@ -111,21 +111,21 @@ export function progressionThreshold(exercise: Exercise): number {
 }
 
 export function progressionStatusText(exercise: Exercise, progress: ExerciseProgressionState | undefined, today = isoDate()): string {
-  if (!isWeightProgressionEligible(exercise)) return "Repeat current work.";
-  if (isAutomaticDeloadActive(progress, today)) return "Automatic deload active.";
+  if (!isWeightProgressionEligible(exercise)) return "Complete the prescribed work with control.";
+  const currentLoad = progress?.currentTargetWeightKg ?? exercise.targetWeightKg;
+  if (isAutomaticDeloadActive(progress, today)) return `Automatic deload -> ${currentLoad} kg`;
   const threshold = progress?.requiredSuccesses || progressionThreshold(exercise);
   const doneCount = progress?.consecutiveDoneCount ?? 0;
   const remaining = Math.max(1, threshold - doneCount);
-  if ((progress?.consecutiveFailCount ?? 0) === 1) return "Repeat current weight.";
-  if (progress?.newlyIncreased) return `${progress.currentTargetWeightKg} kg newly increased - confirm with Done.`;
-  const currentLoad = progress?.currentTargetWeightKg ?? exercise.targetWeightKg;
+  if ((progress?.consecutiveFailCount ?? 0) === 1) return `Retry ${currentLoad} kg next session`;
+  if (progress?.newlyIncreased) return `New load: ${currentLoad} kg`;
   const nextLoad = clampToAvailableWeight(exercise, currentLoad + exercise.progressionRule.incrementKg);
   if (doneCount > 0) {
     return remaining === 1
-      ? `Confirmed ${doneCount}/${threshold}. One more success -> ${nextLoad} kg.`
-      : `Confirmed ${doneCount}/${threshold}. ${remaining} more successes -> ${nextLoad} kg.`;
+      ? `Current target confirmed ${doneCount}/${threshold} · One more success -> ${nextLoad} kg`
+      : `Current target confirmed ${doneCount}/${threshold} · ${remaining} more successes -> ${nextLoad} kg`;
   }
-  return `Confirmed 0/${threshold}. Increase after ${remaining} Done results.`;
+  return `Current target · increase after ${remaining} successful session${remaining === 1 ? "" : "s"}`;
 }
 
 export function createResult(
@@ -299,13 +299,13 @@ export function applyProgressionResult({
   let nextProgress: ExerciseProgressionState = activeDeload
     ? { ...currentProgress, currentTargetWeightKg: startingTarget, consecutiveDoneCount: 0, consecutiveFailCount: 0, newlyIncreased: false }
     : { ...currentProgress };
-  let note = activeDeload ? "Automatic deload active." : "Repeat current weight.";
+  let note = activeDeload ? `Automatic deload -> ${startingTarget} kg` : `Current target: ${startingTarget} kg`;
 
   if (!isWeightProgressionEligible(exercise)) {
     return {
       progress: { ...nextProgress, currentTargetWeightKg: startingTarget },
       nextWeightKg: startingTarget,
-      note: "Repeat current work."
+      note: "Completed as prescribed."
     };
   }
 
@@ -330,7 +330,7 @@ export function applyProgressionResult({
           nextSessionPlan: tempoProgression ? "quality" : "increase",
           tempoProgressionCount: tempoProgression ? (nextProgress.tempoProgressionCount ?? 0) + 1 : nextProgress.tempoProgressionCount
         };
-        note = tempoProgression ? "Load capped; quality progression recorded." : "Weight increased for next session.";
+        note = tempoProgression ? "Maximum available load retained; movement quality progressed." : `New load: ${cappedWeight} kg`;
       } else {
         nextProgress = {
           ...nextProgress,
@@ -341,7 +341,13 @@ export function applyProgressionResult({
           newlyIncreased: false,
           nextSessionPlan: "repeat"
         };
-        note = `${doneCount} successful sessions - increase after ${threshold - doneCount} Done result${threshold - doneCount === 1 ? "" : "s"}.`;
+        note =
+          threshold - doneCount === 1
+            ? `Current target confirmed ${doneCount}/${threshold} · One more success -> ${clampToAvailableWeight(
+                exercise,
+                startingTarget + (nextProgress.loadIncrementKg || progressionIncrement(exercise))
+              )} kg`
+            : `Current target confirmed ${doneCount}/${threshold}`;
       }
     } else {
       const failedNewIncrease = nextProgress.newlyIncreased && startingTarget > nextProgress.lastConfirmedLoadKg;
@@ -356,7 +362,7 @@ export function applyProgressionResult({
           newlyIncreased: false,
           nextSessionPlan: "retry"
         };
-        note = `${startingTarget} kg not completed. Next session: ${nextProgress.lastConfirmedLoadKg} kg.`;
+        note = `Not completed - next session ${nextProgress.lastConfirmedLoadKg} kg`;
       } else if (failCount >= 2) {
         const reducedLoad = Math.max(nextProgress.minimumLoadKg, previousAvailableWeight(exercise, startingTarget));
         nextProgress = {
@@ -368,7 +374,7 @@ export function applyProgressionResult({
           newlyIncreased: false,
           nextSessionPlan: "retry"
         };
-        note = "Second Fail - weight reduced by one increment.";
+        note = `Not completed - next session ${reducedLoad} kg`;
       } else {
         nextProgress = {
           ...nextProgress,
@@ -378,7 +384,7 @@ export function applyProgressionResult({
           newlyIncreased: false,
           nextSessionPlan: "retry"
         };
-        note = `Retry ${startingTarget} kg next session.`;
+        note = `Retry ${startingTarget} kg next session`;
       }
     }
   }
@@ -391,7 +397,7 @@ export function applyProgressionResult({
 
   if (!activeDeload && exerciseDeloadNeeded) {
     nextProgress = startAutomaticDeload(nextProgress, today);
-    note = "Automatic deload active.";
+    note = `Automatic deload -> ${nextProgress.currentTargetWeightKg} kg`;
   }
 
   nextProgress = {
@@ -463,8 +469,8 @@ export function isPoorReadiness(readiness: AppState["sessions"][number]["readine
 }
 
 export function currentWeekNumber(startDate = new Date("2026-05-24"), today = new Date()): number {
-  const ms = today.getTime() - startDate.getTime();
-  return Math.max(1, Math.floor(ms / (1000 * 60 * 60 * 24 * 7)) + 1);
+  const days = daysBetween(localDateKey(startDate), localDateKey(today));
+  return Math.max(1, Math.floor(days / 7) + 1);
 }
 
 export function isDeloadWeek(today = new Date()): boolean {
@@ -473,7 +479,7 @@ export function isDeloadWeek(today = new Date()): boolean {
 
 export function daysUntil(targetDate: string, today = new Date()): number {
   const target = new Date(`${targetDate}T12:00:00`);
-  const now = new Date(today.toISOString().slice(0, 10) + "T12:00:00");
+  const now = new Date(`${localDateKey(today)}T12:00:00`);
   return Math.max(0, Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
 }
 
@@ -712,7 +718,7 @@ export function volumeAudit(state: Pick<AppState, "templates" | "sessions">, tod
   });
 }
 
-export function coachReview(state: AppState, consistency: number): string[] {
+export function coachReview(state: AppState, consistency: number, today = new Date()): string[] {
   const metrics = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date));
   const latest = metrics.at(-1);
   const previous = metrics.at(-2);
@@ -727,7 +733,7 @@ export function coachReview(state: AppState, consistency: number): string[] {
     } else if (waistChange >= 0 && consistency >= 85) {
       recommendations.push("Waist has not improved despite solid consistency. Add 1000 daily steps or 5 minutes to cardio before cutting more food.");
     } else {
-      recommendations.push("Waist trend is flat but consistency is not yet high enough. First priority: complete the four mandatory sessions.");
+      recommendations.push("Waist trend is flat but consistency is not yet high enough. First priority: complete the programmed sessions.");
     }
     if (weightChange < -1) {
       recommendations.push("Scale is dropping fast. Watch strength and recovery; keep protein high and avoid adding extra lifting volume.");
@@ -743,13 +749,19 @@ export function coachReview(state: AppState, consistency: number): string[] {
     }
   }
 
-  if (consistency < 85) {
-    recommendations.push("Consistency is below the plateau threshold. Make sessions easier before skipping them: reduce sets 20-30% on poor-readiness days.");
+  const completedSessions = state.sessions.filter((session) => session.completed).length;
+  if (completedSessions === 0) {
+    recommendations.push("Insufficient completed training data to assess consistency.");
+  } else if (consistency < 85) {
+    recommendations.push("Training consistency is below target. Complete the next programmed session before changing the programme.");
   }
 
-  const audit = volumeAudit(state);
+  const audit = volumeAudit(state, today);
+  const insufficient = audit.every((item) => item.status === "Insufficient completed data");
   const low = audit.filter((item) => item.status === "Low").map((item) => item.label);
-  if (low.length) {
+  if (insufficient) {
+    recommendations.push("Insufficient completed data to assess weekly training volume.");
+  } else if (low.length) {
     recommendations.push(`Volume watchlist: ${low.join(", ")}. Bring these toward the weekly target before adding work elsewhere.`);
   } else {
     recommendations.push("Weekly volume is inside the planned recomposition ranges. Progress load/reps gradually.");

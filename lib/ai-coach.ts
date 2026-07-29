@@ -1,4 +1,4 @@
-import { volumeAudit } from "@/lib/training";
+import { localWeekBounds, volumeAudit } from "@/lib/training";
 import {
   AICoachConfidence,
   AICoachEvidence,
@@ -285,7 +285,7 @@ export function buildAICoachSnapshot(
   today = new Date()
 ): AICoachSnapshot {
   const todayKey = dateKey(today);
-  const periodStart = shiftDate(todayKey, -6);
+  const periodStart = localWeekBounds(today).start;
   const previousEnd = shiftDate(periodStart, -1);
   const previousStart = shiftDate(previousEnd, -6);
   const sortedMetrics = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date));
@@ -420,6 +420,15 @@ export type AICoachRunDecision =
   | { kind: "cached"; report: AICoachReport }
   | { kind: "confirm-regeneration" }
   | { kind: "consent-required" };
+
+export function aiCoachPrimaryAction(state: AICoachState): {
+  kind: "enable" | "configure" | "run";
+  label: string;
+} {
+  if (!state.preferences.enabled) return { kind: "enable", label: "Enable in Settings" };
+  if (!state.provider.configured) return { kind: "configure", label: "Open Settings" };
+  return { kind: "run", label: "Run analysis" };
+}
 
 export function decideAICoachRun(
   state: AICoachState,

@@ -71,7 +71,7 @@ function state() {
     new Date(2026, 6, 29)
   );
   assert.match(exportText, /No AI analysis has occurred inside TCC/);
-  assert.match(exportText, /Report period: 2026-07-23 to 2026-07-29/);
+  assert.match(exportText, /Report period: 2026-07-27 to 2026-07-29/);
   assert.match(exportText, /Weekly Volume Audit/);
   assert.match(exportText, /Bench Press: Done/);
   assert.match(exportText, /Progression and deloads/);
