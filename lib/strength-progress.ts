@@ -29,6 +29,23 @@ export type StrengthDashboardData = {
   successRate?: number;
 };
 
+function normalizedExerciseName(name: string | undefined): string {
+  return (name || "").trim().replace(/\s+/g, " ").toLocaleLowerCase();
+}
+
+/** Active programme exercises, deduplicated by canonical ID before using a safe name fallback. */
+export function activeProgrammeExercises(templates: WorkoutTemplate[]): Exercise[] {
+  const seen = new Set<string>();
+  const unique: Exercise[] = [];
+  for (const exercise of templates.flatMap((template) => template.exercises)) {
+    const key = exercise.id?.trim() ? `id:${exercise.id}` : `name:${normalizedExerciseName(exercise.name)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(exercise);
+  }
+  return unique.sort((a, b) => normalizedExerciseName(a.name).localeCompare(normalizedExerciseName(b.name)));
+}
+
 function isSuccessfulResult(result: ExerciseSessionResult): boolean {
   return result.status === "done" || result.status === "tooEasy";
 }

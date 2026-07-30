@@ -2,7 +2,7 @@
 
 import { ChevronDown, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { buildStrengthDashboardData, strengthStatusForExercise, type StrengthHistoryEntry } from "@/lib/strength-progress";
+import { activeProgrammeExercises, buildStrengthDashboardData, strengthStatusForExercise, type StrengthHistoryEntry } from "@/lib/strength-progress";
 import { AppState } from "@/lib/types";
 
 const selectedExerciseStorageKey = "tcc-progress-exercise-v1";
@@ -63,8 +63,7 @@ function StrengthLineChart({ points }: { points: StrengthHistoryEntry[] }) {
 
 export function StrengthProgressDashboard({ state, today }: { state: AppState; today: string }) {
   const exercises = useMemo(
-    () => Array.from(new Map(state.templates.flatMap((template) => template.exercises).map((exercise) => [exercise.id, exercise])).values())
-      .sort((a, b) => a.name.localeCompare(b.name)),
+    () => activeProgrammeExercises(state.templates),
     [state.templates]
   );
   const [query, setQuery] = useState("");

@@ -2,7 +2,7 @@ require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
 const { workoutTemplates } = require("../data/seed.ts");
-const { buildStrengthDashboardData, strengthHistoryForExercise, strengthStatusForExercise } = require("../lib/strength-progress.ts");
+const { activeProgrammeExercises, buildStrengthDashboardData, strengthHistoryForExercise, strengthStatusForExercise } = require("../lib/strength-progress.ts");
 const { initialProgressionState } = require("../lib/training.ts");
 
 const bench = workoutTemplates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "bench-press");
@@ -43,6 +43,20 @@ const sessions = [
   assert.equal(dashboard.totalDone, 3);
   assert.equal(dashboard.totalFail, 0, "superseded duplicate failures do not inflate performance");
   assert.equal(dashboard.successRate, 100);
+}
+
+{
+  const duplicate = { ...bench, id: "bench-press", name: "Bench Press" };
+  const legacyName = { ...bench, id: "", name: "  Hammer   Curl " };
+  const legacyDuplicate = { ...bench, id: "", name: "hammer curl" };
+  const dumbbellRdl = { ...bench, id: "db-rdl", name: "Dumbbell Romanian Deadlift" };
+  const rdl = { ...bench, id: "rdl", name: "Romanian Deadlift" };
+  const exercises = activeProgrammeExercises([
+    { id: "one", day: "monday", title: "One", focus: "", exercises: [duplicate, legacyName, dumbbellRdl] },
+    { id: "two", day: "tuesday", title: "Two", focus: "", exercises: [{ ...duplicate }, legacyDuplicate, rdl] }
+  ]);
+  assert.deepEqual(exercises.map((exercise) => exercise.name), ["Bench Press", "Dumbbell Romanian Deadlift", "  Hammer   Curl ", "Romanian Deadlift"], "IDs and normalized-name fallbacks deduplicate before alphabetical selector ordering without merging variants");
+  assert.equal(exercises.filter((exercise) => exercise.id === "bench-press").length, 1);
 }
 
 {
