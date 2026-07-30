@@ -33,6 +33,7 @@ import { EquipmentProfilesList } from "@/components/equipment-profiles-list";
 import { InitialAssessmentEditor } from "@/components/initial-assessment-editor";
 import { BaselineAssessmentSummary } from "@/components/baseline-assessment-summary";
 import { MeasurementEntryEditor } from "@/components/measurement-entry-editor";
+import { MeasurementHistory } from "@/components/measurement-history";
 import { writeUnitPreferences } from "@/lib/unit-preferences";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
@@ -1714,6 +1715,7 @@ function MetricsScreen({
       </div>
       <button type="button" onClick={() => setMeasurementEditorOpen(true)} className="h-11 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Measurement</button>
       <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
+      <MeasurementHistory state={state} onAddMeasurement={() => setMeasurementEditorOpen(true)} />
       <details className="rounded-lg border border-white/10 bg-white/[0.05] p-3 text-sm text-white/65">
         <summary className="cursor-pointer font-semibold text-white">Photo consistency guide</summary>
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
