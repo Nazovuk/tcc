@@ -35,6 +35,7 @@ export function EquipmentProfilesList({
     return (
       <EquipmentProfileEditor
         profile={editing || undefined}
+        profiles={profiles}
         onCancel={() => setEditing(undefined)}
         onSave={(profile) => {
           onSave(profile);

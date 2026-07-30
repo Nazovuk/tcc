@@ -5,12 +5,18 @@ import { equipmentCatalogue, EquipmentProfile } from "@/lib/types";
 
 type ConfiguredLoad = "maxDumbbellWeightKg" | "maxBarbellLoadKg" | "totalPlateWeightKg";
 
+function normalizedProfileName(name: unknown) {
+  return typeof name === "string" ? name.trim().toLocaleLowerCase() : "";
+}
+
 export function EquipmentProfileEditor({
   profile,
+  profiles,
   onSave,
   onCancel,
 }: {
   profile?: EquipmentProfile;
+  profiles: EquipmentProfile[];
   onSave: (profile: EquipmentProfile) => void;
   onCancel: () => void;
 }) {
@@ -19,7 +25,8 @@ export function EquipmentProfileEditor({
   const [active, setActive] = useState(profile?.active ?? true);
   const [availableEquipment, setAvailableEquipment] = useState(profile?.availableEquipment || []);
   const [constraints, setConstraints] = useState<EquipmentProfile["constraints"]>(profile?.constraints || {});
-  const [error, setError] = useState("");
+  const [nameError, setNameError] = useState("");
+  const [configurationError, setConfigurationError] = useState("");
 
   function loadInput(key: ConfiguredLoad, label: string) {
     return (
@@ -40,9 +47,13 @@ export function EquipmentProfileEditor({
   }
 
   function save() {
-    if (!name.trim()) return setError("Profile name is required.");
+    const normalizedName = normalizedProfileName(name);
+    if (!normalizedName) return setNameError("Profile name is required.");
+    if (profiles.some((candidate) => candidate?.id !== profile?.id && normalizedProfileName(candidate?.name) === normalizedName)) {
+      return setNameError("An equipment profile with this name already exists.");
+    }
     if (Object.values(constraints).some((value) => typeof value === "number" && (!Number.isFinite(value) || value < 0))) {
-      return setError("Equipment loads must be zero or greater.");
+      return setConfigurationError("Equipment loads must be zero or greater.");
     }
 
     const now = new Date().toISOString();
@@ -63,8 +74,9 @@ export function EquipmentProfileEditor({
       <h3 className="font-bold">{profile ? "Edit Equipment Profile" : "Create Equipment Profile"}</h3>
       <label className="mt-3 block text-sm">
         Profile Name
-        <input value={name} onChange={(event) => setName(event.target.value)} className="mt-1 h-11 w-full rounded-md bg-night px-3" />
+        <input value={name} onChange={(event) => { setName(event.target.value); setNameError(""); }} className="mt-1 h-11 w-full rounded-md bg-night px-3" />
       </label>
+      {nameError && <p className="mt-1 text-sm text-ember">{nameError}</p>}
       <label className="mt-3 block text-sm">
         Description <span className="text-white/50">(optional)</span>
         <textarea value={description} onChange={(event) => setDescription(event.target.value)} className="mt-1 min-h-20 w-full rounded-md bg-night p-3" />
@@ -110,7 +122,7 @@ export function EquipmentProfileEditor({
           </label>
         )}
       </fieldset>
-      {error && <p className="mt-3 text-sm text-ember">{error}</p>}
+      {configurationError && <p className="mt-3 text-sm text-ember">{configurationError}</p>}
       <div className="mt-4 flex gap-2">
         <button type="button" onClick={save} className="h-11 rounded-md bg-moss px-4 font-bold text-night">Save</button>
         <button type="button" onClick={onCancel} className="h-11 rounded-md bg-white/10 px-4 font-bold">Cancel</button>
