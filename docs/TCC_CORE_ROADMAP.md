@@ -10,6 +10,13 @@
 - Known limitations: Phase 1B UI and baseline workflow are not implemented. Existing programme `maximumWeightKg` remains occurrence metadata.
 - Next action: Phase 1B Settings profile/equipment editors and idempotent initial BodyMetric assessment.
 
+### Sprint 2 - Profile Editor
+- Planning: Complete
+- Implementation: Complete
+- Validation: Complete
+- Release: Complete
+- Next sprint: Sprint 3 - Units Editor (Planning)
+
 ## Source Of Truth
 | Data | Canonical owner |
 |---|---|

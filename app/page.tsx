@@ -27,6 +27,7 @@ import { AccountSettingsPanel } from "@/components/account-settings";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
 import { ExternalCoachExportPanel } from "@/components/external-coach-export";
 import { ProgrammeHub } from "@/components/programme-hub";
+import { ProfileEditor } from "@/components/profile-editor";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
@@ -1894,6 +1895,7 @@ function SettingsScreen({
     <section className="space-y-4 pt-4">
       <h2 className="text-2xl font-bold">Settings</h2>
       <AccountSettingsPanel state={state} onHydrate={setState} onExportBackup={exportBackup} />
+      <ProfileEditor profile={state.userProfile} onSave={(userProfile) => setState((current) => ({ ...current, userProfile }))} />
       <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-aqua">AI Coach</h3>
       <AICoachSettingsPanel state={state} setState={setState} />
       <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Personal and training values</h3>
