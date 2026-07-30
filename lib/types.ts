@@ -64,6 +64,7 @@ export interface Exercise {
   targetWeightKg: number;
   /** Optional authored equipment ceiling. Omit when the available machine load is not known. */
   maximumWeightKg?: number;
+  equipmentProfileId?: string;
   targetSets: number;
   targetReps: string;
   targetRir: number;
@@ -74,6 +75,17 @@ export interface Exercise {
   alternatives: ExerciseAlternative[];
   progressionRule: ProgressionRule;
 }
+
+export type WeightUnit = "kg" | "lb";
+export type MeasurementUnit = "cm" | "in";
+export type PrimaryGoal = "fat_loss" | "muscle_gain" | "strength" | "general_fitness" | "body_recomposition";
+export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
+export type ProfileSex = "female" | "male" | "intersex" | "prefer_not_to_say";
+export interface UserProfile { id: string; displayName?: string; dateOfBirth?: string; sex?: ProfileSex; heightCm?: number; primaryGoal?: PrimaryGoal; experienceLevel?: ExperienceLevel; preferredWeightUnit: WeightUnit; preferredMeasurementUnit: MeasurementUnit; setupComplete: boolean; createdAt: string; updatedAt: string; }
+export const equipmentCatalogue = [{ id: "barbell", label: "Barbell" }, { id: "weight-plates", label: "Weight Plates" }, { id: "squat-rack", label: "Squat Rack" }, { id: "bench", label: "Bench" }, { id: "dumbbells", label: "Dumbbells" }, { id: "cable-machine", label: "Cable Machine" }, { id: "selectorised-machine", label: "Selectorised Machine" }, { id: "plate-loaded-machine", label: "Plate-Loaded Machine" }, { id: "smith-machine", label: "Smith Machine" }, { id: "pull-up-bar", label: "Pull-Up Bar" }, { id: "resistance-bands", label: "Resistance Bands" }, { id: "treadmill", label: "Treadmill" }, { id: "exercise-mat", label: "Exercise Mat" }, { id: "bodyweight", label: "Bodyweight" }] as const;
+export type EquipmentId = (typeof equipmentCatalogue)[number]["id"];
+export interface EquipmentConstraints { dumbbellQuantity?: number; dumbbellPairAvailable?: boolean; maxDumbbellWeightKg?: number; maxCombinedDumbbellLoadKg?: number; maxBarbellLoadKg?: number; notes?: string; }
+export interface EquipmentProfile { id: string; name: string; description?: string; active: boolean; availableEquipment: EquipmentId[]; constraints: EquipmentConstraints; createdAt: string; updatedAt: string; }
 
 export interface WorkoutTemplate {
   id: string;
@@ -330,6 +342,8 @@ export interface AppState {
   metrics: BodyMetric[];
   tombstones?: TccTombstone[];
   settings: AppSettings;
+  userProfile?: UserProfile;
+  equipmentProfiles?: EquipmentProfile[];
   exerciseNotes: Record<string, string>;
   deloadDates: string[];
   progression: Record<string, ExerciseProgressionState>;

@@ -2037,12 +2037,14 @@ function normalizeState(state: Partial<AppState>): AppState {
   const progression = mergeProgression(history.progression, templates, migrated.deloadDates || []);
   const syncedTemplates = syncTemplatesWithProgression(templates, progression);
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     templates: syncedTemplates,
     sessions: history.sessions,
     metrics: dedupeMetrics(migrated.metrics || defaultMetrics),
     tombstones: migrated.tombstones || [],
     settings: { ...defaultSettings, ...(migrated.settings || {}) },
+    userProfile: migrated.userProfile,
+    equipmentProfiles: migrated.equipmentProfiles || [],
     exerciseNotes: migrated.exerciseNotes || {},
     deloadDates: migrated.deloadDates || [],
     progression,

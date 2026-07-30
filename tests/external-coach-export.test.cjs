@@ -122,7 +122,7 @@ function state() {
     lastBackupAt: "2026-07-01T12:00:00.000Z"
   };
   const migrated = migratePackage2State(oldExport);
-  assert.equal(migrated.schemaVersion, 2);
+  assert.equal(migrated.schemaVersion, 4);
   assert.equal(migrated.sessions, oldExport.sessions, "workout history must be preserved");
   assert.equal(migrated.progression, oldExport.progression, "progression state must be preserved");
   assert.equal(migrated.lastBackupAt, oldExport.lastBackupAt);
