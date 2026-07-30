@@ -95,11 +95,11 @@ function inferredAvailableLoadsKg(exercise: Exercise): number[] | undefined {
   const equipment = equipmentType(exercise);
   const step = exercise.progressionRule.incrementKg || 2.5;
   if (equipment === "bodyweight" || equipment === "assisted-bodyweight") return [0];
-  if (equipment === "dumbbell-pair") return rangeLoads(0, max ?? 80, step);
-  if (equipment === "cable-stack") return rangeLoads(0, max ?? 120, step);
+  if (equipment === "dumbbell-pair") return max === undefined ? undefined : rangeLoads(0, max, step);
+  if (equipment === "cable-stack") return max === undefined ? undefined : rangeLoads(0, max, step);
   if (equipment === "plate-loaded-machine") return max === undefined ? undefined : rangeLoads(0, max, step);
-  if (equipment === "selectorised-machine") return rangeLoads(0, max ?? 140, step);
-  if (equipment === "barbell" || equipment === "barbell-lower") return rangeLoads(20, max ?? 240, step);
+  if (equipment === "selectorised-machine") return max === undefined ? undefined : rangeLoads(0, max, step);
+  if (equipment === "barbell" || equipment === "barbell-lower") return max === undefined ? undefined : rangeLoads(20, max, step);
   return undefined;
 }
 

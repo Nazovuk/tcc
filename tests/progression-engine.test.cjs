@@ -113,7 +113,7 @@ function runSequence(exercise, statuses, startDate = "2026-07-06") {
 {
   const progress = training.initialProgressionState(bench);
   assert.strictEqual(progress.equipmentType, "barbell");
-  assert.ok(progress.availableLoadsKg.includes(72.5));
+  assert.strictEqual(progress.availableLoadsKg, undefined, "an unconfigured barbell has no inferred finite ceiling");
   assert.match(training.progressionStatusText(bench, progress), /increase after 2 successful sessions/);
 }
 
