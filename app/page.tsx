@@ -30,6 +30,7 @@ import { ProgrammeHub } from "@/components/programme-hub";
 import { ProfileEditor } from "@/components/profile-editor";
 import { UnitsEditor } from "@/components/units-editor";
 import { EquipmentProfilesList } from "@/components/equipment-profiles-list";
+import { InitialAssessmentEditor } from "@/components/initial-assessment-editor";
 import { writeUnitPreferences } from "@/lib/unit-preferences";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
@@ -1900,6 +1901,7 @@ function SettingsScreen({
       <AccountSettingsPanel state={state} onHydrate={setState} onExportBackup={exportBackup} />
       <ProfileEditor profile={state.userProfile} onSave={(userProfile) => setState((current) => ({ ...current, userProfile }))} />
       <UnitsEditor state={state} onSave={(preferences) => setState((current) => writeUnitPreferences(current, preferences))} />
+      <InitialAssessmentEditor state={state} onSave={(initialAssessment) => setState((current) => ({ ...current, initialAssessment }))} />
       <EquipmentProfilesList profiles={state.equipmentProfiles || []} onSave={(profile) => setState((current) => ({ ...current, equipmentProfiles: [...(current.equipmentProfiles || []).filter((item) => item.id !== profile.id), profile] }))} onDelete={(profileId) => setState((current) => ({ ...current, equipmentProfiles: (current.equipmentProfiles || []).filter((profile) => profile.id !== profileId) }))} />
       <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-aqua">AI Coach</h3>
       <AICoachSettingsPanel state={state} setState={setState} />
@@ -2052,6 +2054,7 @@ function normalizeState(state: Partial<AppState>): AppState {
     settings: { ...defaultSettings, ...(migrated.settings || {}) },
     userProfile: migrated.userProfile,
     equipmentProfiles: migrated.equipmentProfiles || [],
+    initialAssessment: migrated.initialAssessment,
     exerciseNotes: migrated.exerciseNotes || {},
     deloadDates: migrated.deloadDates || [],
     progression,
