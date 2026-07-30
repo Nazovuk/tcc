@@ -42,3 +42,24 @@ export function withActiveProgrammeTemplates(state: ProgrammeState, templates: W
     programmes: programmes.map((item) => item.id === programme.id ? { ...item, templates } : item)
   };
 }
+
+export type ProgrammeSummary = {
+  workoutDays: number;
+  totalExercises: number;
+  startDate?: string;
+  durationLabel?: string;
+};
+
+export function programmeSummary(programme: Programme): ProgrammeSummary {
+  return {
+    workoutDays: programme.templates.length,
+    totalExercises: programme.templates.reduce((total, template) => total + template.exercises.length, 0),
+    startDate: programme.startDate,
+    durationLabel: programme.durationWeeks ? `${programme.durationWeeks} week${programme.durationWeeks === 1 ? "" : "s"}` : undefined
+  };
+}
+
+export function formatProgrammeDate(date?: string): string | undefined {
+  if (!date || Number.isNaN(Date.parse(`${date}T12:00:00`))) return undefined;
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${date}T12:00:00`));
+}

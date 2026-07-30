@@ -1,14 +1,14 @@
 import { AI_COACH_SCHEMA_VERSION, normalizeAICoachState } from "@/lib/ai-coach";
 import { normalizeMetricPhotoMetadata } from "@/lib/photo-analysis";
 import { AppState } from "@/lib/types";
-import { activeProgramme, createDefaultProgramme, DEFAULT_PROGRAMME_ID } from "@/lib/programme";
+import { activeProgramme, createDefaultProgramme } from "@/lib/programme";
 
 export function migratePackage2State(state: Partial<AppState>): Partial<AppState> {
   const { templates: legacyTemplates, programmes: persistedProgrammes, activeProgrammeId: persistedActiveProgrammeId, ...rest } = state;
   const programmes = validProgrammes(persistedProgrammes)
     ? persistedProgrammes!
     : [createDefaultProgramme(Array.isArray(legacyTemplates) ? legacyTemplates : [])];
-  const activeProgrammeId = activeProgramme({ programmes, activeProgrammeId: persistedActiveProgrammeId })?.id || DEFAULT_PROGRAMME_ID;
+  const activeProgrammeId = activeProgramme({ programmes, activeProgrammeId: persistedActiveProgrammeId })?.id;
   return {
     ...rest,
     schemaVersion: Math.max(AI_COACH_SCHEMA_VERSION, 5),
@@ -22,7 +22,7 @@ export function migratePackage2State(state: Partial<AppState>): Partial<AppState
 }
 
 function validProgrammes(programmes: Partial<AppState>["programmes"]): programmes is NonNullable<AppState["programmes"]> {
-  return Array.isArray(programmes) && programmes.length > 0 && programmes.every((programme) =>
+  return Array.isArray(programmes) && programmes.every((programme) =>
     Boolean(
       programme &&
       typeof programme.id === "string" &&

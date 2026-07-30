@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Download } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { programmeHubData } from "@/lib/programme-hub";
 import { AppState } from "@/lib/types";
 
@@ -8,7 +8,7 @@ function formatDate(date: string) {
   return new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "short" }).format(new Date(`${date}T12:00:00`));
 }
 
-export function ProgrammeHub({ state, today, onOpenSettings }: { state: AppState; today: string; onOpenSettings: () => void }) {
+export function ProgrammeHub({ state, today, onManageProgrammes }: { state: AppState; today: string; onManageProgrammes: () => void }) {
   const programme = programmeHubData(state, today);
   return (
     <section className="space-y-4 pt-4">
@@ -33,7 +33,7 @@ export function ProgrammeHub({ state, today, onOpenSettings }: { state: AppState
       <details className="rounded-lg border border-white/10 bg-white/[0.06]">
         <summary className="cursor-pointer list-none px-4 py-4 font-bold"><span className="flex items-center justify-between">Manage Programme <ChevronRight size={17} className="text-white/50" /></span></summary>
         <div className="border-t border-white/10 p-4 text-sm">
-          <button type="button" onClick={onOpenSettings} className="flex h-11 w-full items-center justify-between rounded-md bg-aqua px-3 font-bold text-night"><span className="flex items-center gap-2"><Download size={16} />Export / import programme data</span><ChevronRight size={16} /></button>
+          <button type="button" onClick={onManageProgrammes} className="flex h-11 w-full items-center justify-between rounded-md bg-aqua px-3 font-bold text-night"><span>Manage programmes</span><ChevronRight size={16} /></button>
         </div>
       </details>
 

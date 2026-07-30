@@ -27,6 +27,7 @@ import { AccountSettingsPanel } from "@/components/account-settings";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
 import { ExternalCoachExportPanel } from "@/components/external-coach-export";
 import { ProgrammeHub } from "@/components/programme-hub";
+import { ProgrammeEntry, ProgrammeLibrary } from "@/components/programme-library";
 import { ProfileEditor } from "@/components/profile-editor";
 import { UnitsEditor } from "@/components/units-editor";
 import { EquipmentProfilesList } from "@/components/equipment-profiles-list";
@@ -52,7 +53,7 @@ import {
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
 import { canonicalExerciseId, reconcileWorkoutHistory } from "@/lib/history-continuity";
-import { activeProgrammeTemplates, createDefaultProgramme, withActiveProgrammeTemplates } from "@/lib/programme";
+import { activeProgrammeTemplates, withActiveProgrammeTemplates } from "@/lib/programme";
 import { migratePackage2State } from "@/lib/state-migration";
 import { transformationSummary } from "@/lib/transformation-summary";
 import {
@@ -107,6 +108,7 @@ const tabs = [
 ] as const;
 
 type TabId = (typeof tabs)[number]["id"];
+type ProgrammeManagementView = "plan" | "library" | "create" | "edit";
 type MetricDraft = {
   id?: string;
   date: string;
@@ -136,18 +138,15 @@ const defaultReadiness: WorkoutSession["readiness"] = {
   jointPain: false
 };
 
-const defaultProgramme = createDefaultProgramme(workoutTemplates);
-
 const emptyState: AppState = {
   schemaVersion: 5,
-  programmes: [defaultProgramme],
-  activeProgrammeId: defaultProgramme.id,
+  programmes: [],
   sessions: [],
   metrics: defaultMetrics,
   settings: defaultSettings,
   exerciseNotes: {},
   deloadDates: [],
-  progression: buildInitialProgression(workoutTemplates),
+  progression: {},
   aiCoach: defaultAICoachState,
   backup: {},
   doneSuccessCount: 0
@@ -157,6 +156,8 @@ export default function Home() {
   const [state, setState] = useState<AppState>(emptyState);
   const [cloudIsolated, setCloudIsolated] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>("today");
+  const [programmeView, setProgrammeView] = useState<ProgrammeManagementView>("plan");
+  const [programmeEntryId, setProgrammeEntryId] = useState<string>();
   const [activeIndex, setActiveIndex] = useState(0);
   const [mediaExercise, setMediaExercise] = useState<Exercise | null>(null);
   const [todayIso, setTodayIso] = useState(() => localDateKey());
@@ -657,7 +658,10 @@ export default function Home() {
         </section>
       )}
 
-      {activeTab === "calendar" && <ProgrammeHub state={state} today={todayIso} onOpenSettings={() => setActiveTab("settings")} />}
+      {activeTab === "calendar" && programmeView === "plan" && <ProgrammeHub state={state} today={todayIso} onManageProgrammes={() => setProgrammeView("library")} />}
+      {activeTab === "calendar" && programmeView === "library" && <ProgrammeLibrary state={state} onBack={() => setProgrammeView("plan")} onCreate={() => setProgrammeView("create")} onEdit={(programmeId) => { setProgrammeEntryId(programmeId); setProgrammeView("edit"); }} />}
+      {activeTab === "calendar" && programmeView === "create" && <ProgrammeEntry mode="create" onBack={() => setProgrammeView("library")} onContinue={() => setProgrammeView("library")} />}
+      {activeTab === "calendar" && programmeView === "edit" && <ProgrammeEntry mode="edit" programme={state.programmes.find((programme) => programme.id === programmeEntryId)} onBack={() => setProgrammeView("library")} onContinue={() => setProgrammeView("library")} />}
       {activeTab === "dashboard" && <StrengthProgressDashboard state={state} today={todayIso} />}
       {activeTab === "metrics" && (
         <MetricsScreen
@@ -723,7 +727,7 @@ export default function Home() {
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+              onClick={() => { setActiveTab(tab.id); if (tab.id === "calendar") setProgrammeView("plan"); }}
                 className={`flex h-14 flex-col items-center justify-center rounded-lg text-xs transition ${
                   isActive ? "bg-moss text-night" : "bg-white/5 text-white/70"
                 }`}
