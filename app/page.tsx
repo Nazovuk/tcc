@@ -1709,13 +1709,17 @@ function MetricsScreen({
 
   return (
     <section className="space-y-4 pt-4">
-      <div>
-        <h2 className="text-2xl font-bold">Sunday Check-In</h2>
-        <p className="mt-1 text-sm text-white/60">Preferably morning before food, with front, side and back views.</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-2xl font-bold">Body</h2>
+          <p className="mt-1 text-sm text-white/60">Keep your baseline and dated measurements together in one place.</p>
+        </div>
+        <button type="button" onClick={() => setMeasurementEditorOpen(true)} className="h-11 shrink-0 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Measurement</button>
       </div>
-      <button type="button" onClick={() => setMeasurementEditorOpen(true)} className="h-11 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Measurement</button>
-      <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
-      <MeasurementHistory state={state} onAddMeasurement={() => setMeasurementEditorOpen(true)} />
+      <div className="grid gap-4 lg:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.2fr)] lg:items-start">
+        <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
+        <MeasurementHistory state={state} onAddMeasurement={() => setMeasurementEditorOpen(true)} showAddAction={false} />
+      </div>
       <details className="rounded-lg border border-white/10 bg-white/[0.05] p-3 text-sm text-white/65">
         <summary className="cursor-pointer font-semibold text-white">Photo consistency guide</summary>
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs">

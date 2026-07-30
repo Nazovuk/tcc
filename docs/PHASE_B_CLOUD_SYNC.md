@@ -8,6 +8,8 @@ Apply `supabase/migrations/20260729210000_phase_b_cloud_sync.sql` in the configu
 
 `workout_sessions`, `exercise_results`, and `body_measurements` are normalised user-owned records. `cloud_user_state` contains durable settings, programme/template state, progression state, notes, deload history, and AI Coach preferences. It deliberately excludes backup reminders, temporary UI state, the workout cursor, and help counters.
 
+Current TCC body data has typed columns for weight, waist, neck, chest, thigh, notes, local date/timestamp/timezone, and photo metadata. The app does not persist a body-fat percentage: its Navy estimate is derived from waist, neck, and height, so no body-fat column is required in Phase B.
+
 `client_id` / `client_result_id` are user-scoped unique keys. Retry uses upsert, so a partial transfer can be safely repeated. Only after all batches succeed is `cloud_user_state.migration_status` set to `complete`.
 
 ## Conflict policy

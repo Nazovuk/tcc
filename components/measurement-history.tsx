@@ -30,7 +30,7 @@ function displayDate(value: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${value}T12:00:00`));
 }
 
-export function MeasurementHistory({ state, onAddMeasurement }: { state: AppState; onAddMeasurement: () => void }) {
+export function MeasurementHistory({ state, onAddMeasurement, showAddAction = true }: { state: AppState; onAddMeasurement: () => void; showAddAction?: boolean }) {
   const preferences = effectiveUnitPreferences(state);
   const weightMultiplier = preferences.weightUnit === "lb" ? poundsPerKilogram : 1;
   const measurementMultiplier = preferences.measurementUnit === "in" ? inchesPerCentimetre : 1;
@@ -46,7 +46,7 @@ export function MeasurementHistory({ state, onAddMeasurement }: { state: AppStat
       {measurements.length === 0 ? (
         <div className="mt-3">
           <p className="text-sm text-white/60">No body measurements recorded.</p>
-          <button type="button" onClick={onAddMeasurement} className="mt-4 h-10 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Measurement</button>
+          {showAddAction && <button type="button" onClick={onAddMeasurement} className="mt-4 h-10 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Measurement</button>}
         </div>
       ) : (
         <div className="mt-3 space-y-2">
@@ -64,7 +64,7 @@ export function MeasurementHistory({ state, onAddMeasurement }: { state: AppStat
             return (
               <article key={measurement.id} className="rounded-md bg-night/55 p-3">
                 <p className="font-bold">{displayDate(measurement.date)}</p>
-                <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
+                <div className="mt-2 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
                   <Detail label="Body weight" value={display(measurement.bodyWeightKg, weightMultiplier, weightUnit)} />
                   <Detail label="Waist" value={display(measurement.waistCm, measurementMultiplier, measurementUnit)} />
                   {optional.map(([label, value]) => <Detail key={label} label={label} value={value} />)}

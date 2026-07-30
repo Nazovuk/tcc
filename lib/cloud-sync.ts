@@ -120,11 +120,6 @@ export function summarizeLocalData(state: AppState): CloudDataSummary {
   };
 }
 
-function cleanMetric(metric: BodyMetric): BodyMetric {
-  const { photoFront: _photoFront, photoSide: _photoSide, photoBack: _photoBack, ...safeMetric } = metric;
-  return safeMetric;
-}
-
 export function prepareCloudImport(state: AppState, userId: string, timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC") {
   const canonicalSessions = canonicaliseSessions(state.sessions, state.templates);
   const summary = summarizeLocalData({ ...state, sessions: canonicalSessions });

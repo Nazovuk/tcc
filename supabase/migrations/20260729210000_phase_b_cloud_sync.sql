@@ -24,13 +24,14 @@ create table if not exists public.workout_sessions (
   schema_version integer not null default 1,
   created_at timestamptz not null default timezone('utc'::text, now()),
   updated_at timestamptz not null default timezone('utc'::text, now()),
-  unique (user_id, client_id)
+  constraint workout_sessions_user_client_id_key unique (user_id, client_id),
+  constraint workout_sessions_id_user_id_key unique (id, user_id)
 );
 
 create table if not exists public.exercise_results (
   id uuid primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
-  session_id uuid not null references public.workout_sessions(id) on delete cascade,
+  session_id uuid not null,
   client_result_id text not null,
   exercise_id text not null,
   legacy_exercise_id text,
@@ -41,7 +42,9 @@ create table if not exists public.exercise_results (
   result_payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default timezone('utc'::text, now()),
   updated_at timestamptz not null default timezone('utc'::text, now()),
-  unique (user_id, client_result_id)
+  constraint exercise_results_user_client_result_id_key unique (user_id, client_result_id),
+  constraint exercise_results_session_owner_fkey foreign key (session_id, user_id)
+    references public.workout_sessions(id, user_id) on delete cascade
 );
 
 create table if not exists public.body_measurements (
@@ -61,7 +64,7 @@ create table if not exists public.body_measurements (
   photo_metadata jsonb,
   created_at timestamptz not null default timezone('utc'::text, now()),
   updated_at timestamptz not null default timezone('utc'::text, now()),
-  unique (user_id, client_id)
+  constraint body_measurements_user_client_id_key unique (user_id, client_id)
 );
 
 create table if not exists public.tcc_tombstones (
@@ -82,6 +85,13 @@ alter table public.workout_sessions enable row level security;
 alter table public.exercise_results enable row level security;
 alter table public.body_measurements enable row level security;
 alter table public.tcc_tombstones enable row level security;
+
+-- New tables are not automatically exposed/granted in this Supabase project.
+-- RLS remains the owner-enforcement layer; anon receives no Phase B table access.
+grant usage on schema public to authenticated;
+revoke all privileges on table public.cloud_user_state, public.workout_sessions, public.exercise_results, public.body_measurements, public.tcc_tombstones from anon, public;
+grant select, insert, update, delete on table public.cloud_user_state, public.workout_sessions, public.exercise_results, public.body_measurements, public.tcc_tombstones to authenticated;
+-- No sequence grants are needed: all primary keys are client-generated UUIDs.
 
 do $$
 declare table_name text;

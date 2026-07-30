@@ -59,7 +59,7 @@ export function BaselineAssessmentSummary({ state, onOpenEditor }: { state: AppS
         <button type="button" onClick={onOpenEditor} className="h-9 shrink-0 rounded-md bg-white/[0.08] px-3 text-xs font-bold text-aqua">Edit Baseline</button>
       </div>
       {measurements.length > 0 ? (
-        <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+        <div className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
           {measurements.map(([label, value]) => <div key={label} className="rounded-md bg-night/55 p-3"><p className="text-xs text-white/55">{label}</p><p className="mt-1 font-bold">{value}</p></div>)}
         </div>
       ) : (
