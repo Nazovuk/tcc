@@ -8,3 +8,5 @@ Thumbs.db
 .DS_Store
 .vercel
 tsconfig.tsbuildinfo
+
+.git.disconnected-local/
