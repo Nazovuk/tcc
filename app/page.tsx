@@ -26,6 +26,7 @@ import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/
 import { AccountSettingsPanel } from "@/components/account-settings";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
 import { ExternalCoachExportPanel } from "@/components/external-coach-export";
+import { ProgrammeHub } from "@/components/programme-hub";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
@@ -642,7 +643,7 @@ export default function Home() {
         </section>
       )}
 
-      {activeTab === "calendar" && <CalendarScreen templates={state.templates} />}
+      {activeTab === "calendar" && <ProgrammeHub state={state} today={todayIso} onOpenSettings={() => setActiveTab("settings")} />}
       {activeTab === "dashboard" && <StrengthProgressDashboard state={state} today={todayIso} />}
       {activeTab === "metrics" && (
         <MetricsScreen
