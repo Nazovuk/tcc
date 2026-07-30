@@ -1,5 +1,5 @@
 import { workoutTemplates } from "@/data/seed";
-import type { AppState, Programme, WorkoutTemplate } from "@/lib/types";
+import type { AppState, EquipmentProfile, Programme, WorkoutTemplate } from "@/lib/types";
 
 export const DEFAULT_PROGRAMME_ID = "programme-transformation-command-center-v1";
 export const DEFAULT_PROGRAMME_NAME = "Transformation Command Center";
@@ -62,4 +62,61 @@ export function programmeSummary(programme: Programme): ProgrammeSummary {
 export function formatProgrammeDate(date?: string): string | undefined {
   if (!date || Number.isNaN(Date.parse(`${date}T12:00:00`))) return undefined;
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${date}T12:00:00`));
+}
+
+export type ProgrammeDraft = {
+  name: string;
+  description: string;
+  startDate: string;
+  durationWeeks: string;
+  equipmentProfileId: string;
+};
+
+export type ProgrammeValidationErrors = Partial<Record<keyof ProgrammeDraft, string>>;
+
+export function programmeDraft(programme?: Programme): ProgrammeDraft {
+  return {
+    name: programme?.name || "",
+    description: programme?.description || "",
+    startDate: programme?.startDate || "",
+    durationWeeks: programme?.durationWeeks === undefined ? "" : String(programme.durationWeeks),
+    equipmentProfileId: programme?.equipmentProfileId || ""
+  };
+}
+
+function validDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00`));
+}
+
+export function validateProgrammeDraft(draft: ProgrammeDraft, programmes: Programme[], equipmentProfiles: EquipmentProfile[] = [], currentProgrammeId?: string): ProgrammeValidationErrors {
+  const errors: ProgrammeValidationErrors = {};
+  const name = draft.name.trim();
+  if (!name) errors.name = "Programme name is required.";
+  else if (programmes.some((programme) => programme.id !== currentProgrammeId && programme.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) errors.name = "A programme with this name already exists.";
+  if (draft.startDate && !validDate(draft.startDate)) errors.startDate = "Enter a valid start date.";
+  if (draft.durationWeeks && (!/^\d+$/.test(draft.durationWeeks) || Number(draft.durationWeeks) < 1)) errors.durationWeeks = "Duration must be a positive whole number.";
+  if (draft.equipmentProfileId && !equipmentProfiles.some((profile) => profile.id === draft.equipmentProfileId)) errors.equipmentProfileId = "Choose an existing equipment profile.";
+  return errors;
+}
+
+function savedProgrammeMetadata(draft: ProgrammeDraft) {
+  return {
+    name: draft.name.trim(),
+    description: draft.description.trim() || undefined,
+    startDate: draft.startDate || undefined,
+    durationWeeks: draft.durationWeeks ? Number(draft.durationWeeks) : undefined,
+    equipmentProfileId: draft.equipmentProfileId || undefined
+  };
+}
+
+export function createProgramme(state: AppState, draft: ProgrammeDraft, id: string, now: string): AppState {
+  const programme: Programme = { id, ...savedProgrammeMetadata(draft), createdAt: now, updatedAt: now, version: 1, archived: false, templates: [] };
+  return { ...state, programmes: [...state.programmes, programme], activeProgrammeId: state.activeProgrammeId || programme.id };
+}
+
+export function updateProgramme(state: AppState, programmeId: string, draft: ProgrammeDraft, now: string): AppState {
+  return {
+    ...state,
+    programmes: state.programmes.map((programme) => programme.id === programmeId ? { ...programme, ...savedProgrammeMetadata(draft), updatedAt: now } : programme)
+  };
 }

@@ -30,12 +30,7 @@ export function ProgrammeHub({ state, today, onManageProgrammes }: { state: AppS
         </div>
       </details>
 
-      <details className="rounded-lg border border-white/10 bg-white/[0.06]">
-        <summary className="cursor-pointer list-none px-4 py-4 font-bold"><span className="flex items-center justify-between">Manage Programme <ChevronRight size={17} className="text-white/50" /></span></summary>
-        <div className="border-t border-white/10 p-4 text-sm">
-          <button type="button" onClick={onManageProgrammes} className="flex h-11 w-full items-center justify-between rounded-md bg-aqua px-3 font-bold text-night"><span>Manage programmes</span><ChevronRight size={16} /></button>
-        </div>
-      </details>
+      <button type="button" onClick={onManageProgrammes} className="flex h-12 w-full items-center justify-between rounded-lg border border-aqua/35 bg-aqua/10 px-4 font-bold text-aqua"><span>Manage programmes</span><ChevronRight size={17} /></button>
 
       <details className="rounded-lg border border-white/10 bg-white/[0.06]">
         <summary className="cursor-pointer list-none px-4 py-4 font-bold"><span className="flex items-center justify-between">Programme Statistics <ChevronRight size={17} className="text-white/50" /></span></summary>

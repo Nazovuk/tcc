@@ -111,6 +111,7 @@ export interface Programme {
   updatedAt: string;
   startDate?: string;
   durationWeeks?: number;
+  equipmentProfileId?: string;
   archived: boolean;
   version: number;
   templates: WorkoutTemplate[];

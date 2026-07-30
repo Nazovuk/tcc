@@ -27,7 +27,7 @@ import { AccountSettingsPanel } from "@/components/account-settings";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
 import { ExternalCoachExportPanel } from "@/components/external-coach-export";
 import { ProgrammeHub } from "@/components/programme-hub";
-import { ProgrammeEntry, ProgrammeLibrary } from "@/components/programme-library";
+import { ProgrammeLibrary, ProgrammeSetupForm } from "@/components/programme-library";
 import { ProfileEditor } from "@/components/profile-editor";
 import { UnitsEditor } from "@/components/units-editor";
 import { EquipmentProfilesList } from "@/components/equipment-profiles-list";
@@ -660,8 +660,8 @@ export default function Home() {
 
       {activeTab === "calendar" && programmeView === "plan" && <ProgrammeHub state={state} today={todayIso} onManageProgrammes={() => setProgrammeView("library")} />}
       {activeTab === "calendar" && programmeView === "library" && <ProgrammeLibrary state={state} onBack={() => setProgrammeView("plan")} onCreate={() => setProgrammeView("create")} onEdit={(programmeId) => { setProgrammeEntryId(programmeId); setProgrammeView("edit"); }} />}
-      {activeTab === "calendar" && programmeView === "create" && <ProgrammeEntry mode="create" onBack={() => setProgrammeView("library")} onContinue={() => setProgrammeView("library")} />}
-      {activeTab === "calendar" && programmeView === "edit" && <ProgrammeEntry mode="edit" programme={state.programmes.find((programme) => programme.id === programmeEntryId)} onBack={() => setProgrammeView("library")} onContinue={() => setProgrammeView("library")} />}
+      {activeTab === "calendar" && programmeView === "create" && <ProgrammeSetupForm state={state} mode="create" onBack={() => setProgrammeView("library")} onSaved={(nextState) => { setState(nextState); setProgrammeView("library"); }} />}
+      {activeTab === "calendar" && programmeView === "edit" && <ProgrammeSetupForm state={state} mode="edit" programme={state.programmes.find((programme) => programme.id === programmeEntryId)} onBack={() => setProgrammeView("library")} onSaved={(nextState) => { setState(nextState); setProgrammeView("library"); }} />}
       {activeTab === "dashboard" && <StrengthProgressDashboard state={state} today={todayIso} />}
       {activeTab === "metrics" && (
         <MetricsScreen
