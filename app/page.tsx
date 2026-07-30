@@ -1716,19 +1716,25 @@ function MetricsScreen({
         </div>
         <button type="button" onClick={() => setMeasurementEditorOpen(true)} className="h-11 shrink-0 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Measurement</button>
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.2fr)] lg:items-start">
+      <div className="space-y-4">
         <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
         <MeasurementHistory state={state} onAddMeasurement={() => setMeasurementEditorOpen(true)} showAddAction={false} />
       </div>
-      <details className="rounded-lg border border-white/10 bg-white/[0.05] p-3 text-sm text-white/65">
-        <summary className="cursor-pointer font-semibold text-white">Photo consistency guide</summary>
-        <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+      <details className="rounded-lg border border-white/10 bg-white/[0.05] p-4">
+        <summary className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aqua">
+          <span className="block font-bold text-white">Photos &amp; Advanced Check-in</span>
+          <span className="mt-1 block text-sm text-white/60">Weekly measurements, progress photos, notes, and photo-consistency tools.</span>
+        </summary>
+        <div className="mt-4 space-y-4">
+        <details className="rounded-lg border border-white/10 bg-white/[0.05] p-3 text-sm text-white/65">
+          <summary className="cursor-pointer font-semibold text-white">Photo consistency guide</summary>
+          <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
           {["Same location", "Same lighting", "Same camera height", "Same distance", "Same orientation", "Same posture", "Similar clothing", "Morning before food"].map((item) => (
             <p key={item} className="rounded-md bg-night/55 p-2">{item}</p>
           ))}
-        </div>
-      </details>
-      <form ref={checkInFormRef} onSubmit={submitMetric} noValidate>
+          </div>
+        </details>
+        <form ref={checkInFormRef} onSubmit={submitMetric} noValidate>
       {editingMetricId && existingForDate?.id === editingMetricId && (
         <p role="status" className="mb-3 rounded-lg border border-aqua/30 bg-aqua/10 p-3 text-sm font-semibold text-aqua">
           Editing this historical check-in. Update the values below, then select Update Check-In.
@@ -1743,7 +1749,7 @@ function MetricsScreen({
           className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-night px-3 text-lg font-bold outline-none focus:border-aqua"
         />
       </label>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <InputBox label="Morning weight kg" value={metricDraft.weightKg} onChange={(value) => setMetricDraft({ ...metricDraft, weightKg: value })} />
         <InputBox label="Waist cm" value={metricDraft.waistCm} onChange={(value) => setMetricDraft({ ...metricDraft, waistCm: value })} />
         <InputBox label="Neck cm" value={metricDraft.neckCm} onChange={(value) => setMetricDraft({ ...metricDraft, neckCm: value })} />
@@ -1776,7 +1782,7 @@ function MetricsScreen({
               className="h-5 w-5 accent-[#8bd450]"
             />
           </label>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <PhotoConsistencySelect
               label="Lighting"
               value={metricDraft.lightingConsistency}
@@ -1804,8 +1810,8 @@ function MetricsScreen({
           {checkInNotice.kind === "deleted" && `Check-in deleted for ${checkInNotice.date}.`}
         </p>
       )}
-      </form>
-      <div className="space-y-2">
+        </form>
+        <div className="space-y-2">
         {sorted.map((metric) => (
           <div key={metric.id} className="rounded-lg border border-white/10 bg-white/[0.06] p-3">
             <div className="flex items-center justify-between gap-2">
@@ -1834,7 +1840,9 @@ function MetricsScreen({
             )}
           </div>
         ))}
-      </div>
+        </div>
+        </div>
+      </details>
     </section>
   );
 }

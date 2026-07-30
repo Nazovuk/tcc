@@ -43,7 +43,7 @@ textarea {
   min-height: 100dvh;
   padding-top: max(1rem, env(safe-area-inset-top, 0px));
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
-  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
   padding-left: max(1rem, env(safe-area-inset-left, 0px));
 }
 
@@ -76,6 +76,12 @@ textarea {
 .app-bottom-nav {
   padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
   padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+}
+
+@media (min-width: 640px) {
+  .app-shell {
+    padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .app-dialog-backdrop {
