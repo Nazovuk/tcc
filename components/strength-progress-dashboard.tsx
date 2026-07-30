@@ -108,7 +108,7 @@ export function StrengthProgressDashboard({ state, today }: { state: AppState; t
         {(["body", "strength"] as ProgressView[]).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)} className={`h-10 rounded-md text-sm font-bold capitalize ${view === item ? "bg-moss text-night" : "text-white/65"}`}>{item}</button>)}
       </div>
 
-      {view === "body" ? <BodyProgress metrics={state.metrics} settings={state.settings} /> : (!exercises.length || !selectedExercise || !data || !status) ? <div className="rounded-lg border border-white/10 bg-white/[0.06] p-5 text-sm text-white/65">No active programme exercises are available yet.</div> : <>
+      {view === "body" ? <BodyProgress metrics={state.metrics} settings={state.settings} /> : (!exercises.length || !selectedExercise || !data || !status) ? <div className="rounded-lg border border-white/10 bg-white/[0.06] p-5 text-sm text-white/65">No load-tracked exercises are available in the active programme.</div> : <>
 
       <div className="relative">
         <button type="button" onClick={() => setSelectorOpen((open) => !open)} className="flex h-11 w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.06] px-3 text-left font-bold"><span className="truncate">{selectedExercise.name}</span><ChevronDown size={17} className="text-aqua" /></button>

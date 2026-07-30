@@ -1,5 +1,5 @@
 import { canonicalExerciseId, canonicaliseSessions } from "@/lib/history-continuity";
-import { attemptedWorkingWeight, completedWorkingWeight, isAutomaticDeloadActive } from "@/lib/training";
+import { attemptedWorkingWeight, completedWorkingWeight, isAutomaticDeloadActive, isWeightProgressionEligible } from "@/lib/training";
 import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, WorkoutTemplate } from "@/lib/types";
 
 export type StrengthStatus = "Progressing" | "Holding" | "Recovery" | "Deload" | "Plateau Watch";
@@ -38,6 +38,8 @@ export function activeProgrammeExercises(templates: WorkoutTemplate[]): Exercise
   const seen = new Set<string>();
   const unique: Exercise[] = [];
   for (const exercise of templates.flatMap((template) => template.exercises)) {
+    // A zero-load placeholder is not a valid strength metric, even if an old record exists.
+    if (!isWeightProgressionEligible(exercise) || exercise.targetWeightKg <= 0) continue;
     const key = exercise.id?.trim() ? `id:${exercise.id}` : `name:${normalizedExerciseName(exercise.name)}`;
     if (seen.has(key)) continue;
     seen.add(key);
