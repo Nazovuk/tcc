@@ -78,6 +78,28 @@ textarea {
   padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
 }
 
+.advanced-checkin-summary {
+  list-style: none;
+}
+
+.advanced-checkin-summary::-webkit-details-marker {
+  display: none;
+}
+
+.advanced-checkin-chevron {
+  transition: transform 160ms ease;
+}
+
+details[open] > .advanced-checkin-summary .advanced-checkin-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .advanced-checkin-chevron {
+    transition: none;
+  }
+}
+
 @media (min-width: 640px) {
   .app-shell {
     padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));

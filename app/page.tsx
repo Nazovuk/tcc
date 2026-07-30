@@ -1721,9 +1721,12 @@ function MetricsScreen({
         <MeasurementHistory state={state} onAddMeasurement={() => setMeasurementEditorOpen(true)} showAddAction={false} />
       </div>
       <details className="rounded-lg border border-white/10 bg-white/[0.05] p-4">
-        <summary className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-aqua">
-          <span className="block font-bold text-white">Photos &amp; Advanced Check-in</span>
-          <span className="mt-1 block text-sm text-white/60">Weekly measurements, progress photos, notes, and photo-consistency tools.</span>
+        <summary className="advanced-checkin-summary flex min-h-14 cursor-pointer items-start gap-3 rounded-md px-1 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aqua">
+          <ChevronRight size={19} className="advanced-checkin-chevron mt-0.5 shrink-0 text-aqua" aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="block font-bold text-white">Photos &amp; Advanced Check-in</span>
+            <span className="mt-1 block text-sm text-white/60">Weekly measurements, progress photos, notes, and photo-consistency tools.</span>
+          </span>
         </summary>
         <div className="mt-4 space-y-4">
         <details className="rounded-lg border border-white/10 bg-white/[0.05] p-3 text-sm text-white/65">
