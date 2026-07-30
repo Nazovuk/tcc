@@ -3,6 +3,7 @@
 import { ChevronDown, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { activeProgrammeExercises, buildStrengthDashboardData, strengthSelectorExercises, strengthStatusForExercise, type StrengthHistoryEntry } from "@/lib/strength-progress";
+import { activeProgrammeTemplates } from "@/lib/programme";
 import { AppState } from "@/lib/types";
 
 const selectedExerciseStorageKey = "tcc-progress-exercise-v1";
@@ -62,16 +63,17 @@ function StrengthLineChart({ points }: { points: StrengthHistoryEntry[] }) {
 }
 
 export function StrengthProgressDashboard({ state, today }: { state: AppState; today: string }) {
+  const templates = activeProgrammeTemplates(state);
   const exercises = useMemo(
-    () => activeProgrammeExercises(state.templates),
-    [state.templates]
+    () => activeProgrammeExercises(templates),
+    [templates]
   );
   const [query, setQuery] = useState("");
   const [selectedExerciseId, setSelectedExerciseId] = useState("");
   const [tab, setTab] = useState<ProgressTab>("strength");
   const [view, setView] = useState<ProgressView>("body");
   const [selectorOpen, setSelectorOpen] = useState(false);
-  const selectorEntries = useMemo(() => strengthSelectorExercises(state.templates), [state.templates]);
+  const selectorEntries = useMemo(() => strengthSelectorExercises(templates), [templates]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem(selectedExerciseStorageKey);
@@ -97,8 +99,8 @@ export function StrengthProgressDashboard({ state, today }: { state: AppState; t
     ? [{ exercise: selectedExercise, label: selectedExercise.name, searchText: selectedExercise.name.toLocaleLowerCase() }, ...filteredExercises]
     : filteredExercises;
   const data = useMemo(
-    () => selectedExercise ? buildStrengthDashboardData(state.sessions, state.templates, selectedExercise.id) : undefined,
-    [selectedExercise, state.sessions, state.templates]
+    () => selectedExercise ? buildStrengthDashboardData(state.sessions, templates, selectedExercise.id) : undefined,
+    [selectedExercise, state.sessions, templates]
   );
   const status = selectedExercise ? strengthStatusForExercise(selectedExercise, state.progression[selectedExercise.id], today) : undefined;
 

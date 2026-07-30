@@ -17,6 +17,12 @@ import {
 
 export const dayKeys: DayKey[] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
+function programmeTemplates(state: { programmes?: { id: string; archived: boolean; templates: WorkoutTemplate[] }[]; activeProgrammeId?: string; templates?: WorkoutTemplate[] }): WorkoutTemplate[] {
+  const programmes = state.programmes || [];
+  const active = programmes.find((programme) => programme.id === state.activeProgrammeId) || programmes.find((programme) => !programme.archived) || programmes[0];
+  return active?.templates || state.templates || [];
+}
+
 export function getDayKey(date = new Date()): DayKey {
   return dayKeys[date.getDay()];
 }
@@ -714,9 +720,10 @@ function scheduledDateForTemplate(weekStart: string, template: WorkoutTemplate):
   return addDays(weekStart, dayOffset[template.day]);
 }
 
-function remainingScheduledMuscles(state: Pick<AppState, "templates" | "sessions">, weekStart: string, weekEnd: string, today: string) {
+function remainingScheduledMuscles(state: Pick<AppState, "programmes" | "activeProgrammeId" | "sessions">, weekStart: string, weekEnd: string, today: string) {
+  const templates = programmeTemplates(state);
   const remaining = new Set<MuscleGroup>();
-  state.templates.forEach((template) => {
+  templates.forEach((template) => {
     const scheduledDate = scheduledDateForTemplate(weekStart, template);
     if (scheduledDate < today || scheduledDate > weekEnd) return;
     const existing = state.sessions.find((session) => session.date === scheduledDate && session.templateId === template.id);
@@ -732,10 +739,11 @@ function remainingScheduledMuscles(state: Pick<AppState, "templates" | "sessions
   return remaining;
 }
 
-export function volumeAudit(state: Pick<AppState, "templates" | "sessions">, today = new Date()): VolumeAuditItem[] {
+export function volumeAudit(state: Pick<AppState, "programmes" | "activeProgrammeId" | "sessions">, today = new Date()): VolumeAuditItem[] {
+  const templates = programmeTemplates(state);
   const { start, end } = localWeekBounds(today);
   const todayKey = isoDate(today);
-  const exercises = exerciseIndex(state.templates);
+  const exercises = exerciseIndex(templates);
   const plannedDirect = emptyVolumeMap();
   const completedDirect = emptyVolumeMap();
   const completedIndirect = emptyVolumeMap();
@@ -746,7 +754,7 @@ export function volumeAudit(state: Pick<AppState, "templates" | "sessions">, tod
     auditedMuscles.map((muscle) => [muscle, new Set<string>()])
   ) as Record<MuscleGroup, Set<string>>;
 
-  state.templates.forEach((template) => {
+  templates.forEach((template) => {
     template.exercises.forEach((exercise) => {
       const contributions = exerciseContributions(exercise);
       auditedMuscles.forEach((muscle) => {

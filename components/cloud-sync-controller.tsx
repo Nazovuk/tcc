@@ -28,7 +28,8 @@ function emit(telemetry: CloudSyncTelemetry) {
 
 function durableFingerprint(state: AppState) {
   return JSON.stringify({
-    templates: state.templates,
+    programmes: state.programmes,
+    activeProgrammeId: state.activeProgrammeId,
     sessions: state.sessions,
     metrics: state.metrics.map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...metric }) => metric),
     tombstones: state.tombstones || [],

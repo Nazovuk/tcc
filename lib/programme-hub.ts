@@ -1,4 +1,5 @@
 import { localDateKey, nextProgrammedWorkout, parseLocalDate, templateForDate, weekSessionSummary, workoutConsistency } from "@/lib/date-context";
+import { activeProgramme, activeProgrammeTemplates, DEFAULT_PROGRAMME_NAME } from "@/lib/programme";
 import { AppState, WorkoutTemplate } from "@/lib/types";
 
 export type ProgrammeDay = {
@@ -16,13 +17,15 @@ function weekStart(date: string): Date {
   return current;
 }
 
-export function programmeHubData(state: Pick<AppState, "templates" | "sessions" | "settings">, today: string) {
+export function programmeHubData(state: Pick<AppState, "programmes" | "activeProgrammeId" | "sessions" | "settings">, today: string) {
+  const programme = activeProgramme(state);
+  const templates = activeProgrammeTemplates(state);
   const start = weekStart(today);
   const week = Array.from({ length: 7 }, (_, index): ProgrammeDay => {
     const date = new Date(start);
     date.setDate(start.getDate() + index);
     const dateKey = localDateKey(date);
-    const template = templateForDate(state.templates, dateKey);
+    const template = templateForDate(templates, dateKey);
     return {
       date: dateKey,
       dayLabel: new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(date),
@@ -31,20 +34,20 @@ export function programmeHubData(state: Pick<AppState, "templates" | "sessions" 
       completed: Boolean(template && state.sessions.some((session) => session.completed && session.date === dateKey && session.templateId === template.id))
     };
   });
-  const todayTemplate = templateForDate(state.templates, today);
+  const todayTemplate = templateForDate(templates, today);
   const todayCompleted = Boolean(todayTemplate && state.sessions.some((session) => session.completed && session.date === today && session.templateId === todayTemplate.id));
   const next = todayTemplate && !todayCompleted
     ? { date: today, template: todayTemplate }
-    : nextProgrammedWorkout(state.templates, today);
-  const summary = weekSessionSummary(state.templates, state.sessions, today);
+    : nextProgrammedWorkout(templates, today);
+  const summary = weekSessionSummary(templates, state.sessions, today);
 
   return {
-    programmeName: state.templates.length ? "Transformation Command Center" : undefined,
+    programmeName: programme?.name || (templates.length ? DEFAULT_PROGRAMME_NAME : undefined),
     currentWeek: Math.max(1, Math.floor((parseLocalDate(today).getTime() - parseLocalDate("2026-05-24").getTime()) / (7 * 24 * 60 * 60 * 1000)) + 1),
     weeklyCompletion: summary,
     next,
     week,
-    completedWorkouts: new Set(state.sessions.filter((session) => session.completed && state.templates.some((template) => template.id === session.templateId)).map((session) => `${session.date}:${session.templateId}`)).size,
+    completedWorkouts: new Set(state.sessions.filter((session) => session.completed && templates.some((template) => template.id === session.templateId)).map((session) => `${session.date}:${session.templateId}`)).size,
     consistency: workoutConsistency(state, parseLocalDate(today))
   };
 }

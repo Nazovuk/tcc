@@ -52,6 +52,7 @@ import {
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
 import { canonicalExerciseId, reconcileWorkoutHistory } from "@/lib/history-continuity";
+import { activeProgrammeTemplates, createDefaultProgramme, withActiveProgrammeTemplates } from "@/lib/programme";
 import { migratePackage2State } from "@/lib/state-migration";
 import { transformationSummary } from "@/lib/transformation-summary";
 import {
@@ -135,9 +136,12 @@ const defaultReadiness: WorkoutSession["readiness"] = {
   jointPain: false
 };
 
+const defaultProgramme = createDefaultProgramme(workoutTemplates);
+
 const emptyState: AppState = {
-  schemaVersion: 2,
-  templates: workoutTemplates,
+  schemaVersion: 5,
+  programmes: [defaultProgramme],
+  activeProgrammeId: defaultProgramme.id,
   sessions: [],
   metrics: defaultMetrics,
   settings: defaultSettings,
@@ -234,7 +238,8 @@ export default function Home() {
   const today = useMemo(() => parseLocalDate(todayIso), [todayIso]);
   const viewedDate = useMemo(() => parseLocalDate(viewedDateIso), [viewedDateIso]);
   const viewedMode = viewingDateMode(viewedDateIso, today);
-  const viewedTemplate = templateForDate(state.templates, viewedDateIso);
+  const activeTemplates = activeProgrammeTemplates(state);
+  const viewedTemplate = templateForDate(activeTemplates, viewedDateIso);
   const viewedSession = state.sessions.find(
     (session) => session.date === viewedDateIso && session.templateId === viewedTemplate?.id
   );
@@ -298,7 +303,7 @@ export default function Home() {
       const deloadReason = programDeloadReason(projectedHistory, nextProgression, viewedDateIso);
       const programDeload = Boolean(deloadReason);
       const finalProgression = programDeload
-        ? applyProgramDeload(current.templates, nextProgression, viewedDateIso)
+        ? applyProgramDeload(activeProgrammeTemplates(current), nextProgression, viewedDateIso)
         : nextProgression;
       const finalExerciseProgression = finalProgression[activeExercise.id] || progressionResult.progress;
       const nextWeightKg = finalExerciseProgression.currentTargetWeightKg;
@@ -337,7 +342,7 @@ export default function Home() {
         };
       const results = [...session.results.filter((item) => item.exerciseId !== activeExercise.id), result];
       const completed = results.length >= viewedTemplate.exercises.length;
-      const nextTemplates = current.templates.map((template) => ({
+      const nextTemplates = activeProgrammeTemplates(current).map((template) => ({
         ...template,
         exercises: template.exercises.map((exercise) =>
           finalProgression[exercise.id] ? { ...exercise, targetWeightKg: finalProgression[exercise.id].currentTargetWeightKg } : exercise
@@ -345,7 +350,7 @@ export default function Home() {
       }));
       return {
         ...current,
-        templates: nextTemplates,
+        ...withActiveProgrammeTemplates(current, nextTemplates),
         progression: finalProgression,
         doneSuccessCount: normalizedStatus === "done" ? (current.doneSuccessCount || 0) + 1 : current.doneSuccessCount,
         backup: recordMeaningfulChange(current.backup, new Date().toISOString()),
@@ -407,7 +412,7 @@ export default function Home() {
           };
       return {
         ...current,
-        templates: syncTemplatesWithProgression(current.templates, restoredMap),
+        ...withActiveProgrammeTemplates(current, syncTemplatesWithProgression(activeProgrammeTemplates(current), restoredMap)),
         progression: restoredMap,
         sessions: current.sessions.map((session) =>
           session.id === viewedSession.id
@@ -602,7 +607,7 @@ export default function Home() {
           {!viewedTemplate ? (
             <RestDayCard
               date={viewedDateIso}
-              templates={state.templates}
+              templates={activeTemplates}
               sessions={state.sessions}
               metrics={state.metrics}
               viewingMode={viewedMode}
@@ -2074,13 +2079,14 @@ function formatShortDate(date: string): string {
 
 function normalizeState(state: Partial<AppState>): AppState {
   const migrated = migratePackage2State(state);
-  const templates = mergeTemplates(migrated.templates || [], workoutTemplates);
+  const templates = activeProgrammeTemplates(migrated);
   const history = reconcileWorkoutHistory(migrated, templates);
   const progression = mergeProgression(history.progression, templates, migrated.deloadDates || []);
   const syncedTemplates = syncTemplatesWithProgression(templates, progression);
   return {
-    schemaVersion: 4,
-    templates: syncedTemplates,
+    schemaVersion: 5,
+    programmes: withActiveProgrammeTemplates(migrated, syncedTemplates).programmes,
+    activeProgrammeId: migrated.activeProgrammeId,
     sessions: history.sessions,
     metrics: dedupeMetrics(migrated.metrics || defaultMetrics),
     tombstones: migrated.tombstones || [],
@@ -2149,20 +2155,6 @@ function hashDiagnosticId(id: string) {
 
 function formatLongDate(value: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(parseLocalDate(value));
-}
-
-function mergeTemplates(savedTemplates: WorkoutTemplate[], seedTemplates: WorkoutTemplate[]): WorkoutTemplate[] {
-  return seedTemplates.map((seedTemplate) => {
-    const savedTemplate = savedTemplates.find((template) => template.id === seedTemplate.id);
-    if (!savedTemplate) return seedTemplate;
-    return {
-      ...seedTemplate,
-      exercises: seedTemplate.exercises.map((seedExercise) => {
-        const savedExercise = savedTemplate.exercises.find((exercise) => exercise.id === seedExercise.id);
-        return savedExercise ? { ...seedExercise, targetWeightKg: savedExercise.targetWeightKg } : seedExercise;
-      })
-    };
-  });
 }
 
 function buildInitialProgression(templates: WorkoutTemplate[]): AppState["progression"] {

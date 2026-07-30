@@ -98,6 +98,24 @@ export interface WorkoutTemplate {
   exercises: Exercise[];
 }
 
+/**
+ * The durable owner of a programme's scheduled workout templates.
+ * Template and exercise IDs intentionally remain stable across programme versions
+ * because historical sessions and progression records refer to them directly.
+ */
+export interface Programme {
+  id: string;
+  name: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+  startDate?: string;
+  durationWeeks?: number;
+  archived: boolean;
+  version: number;
+  templates: WorkoutTemplate[];
+}
+
 export interface ScheduledWorkout {
   date: string;
   templateId?: string;
@@ -339,7 +357,13 @@ export interface ExerciseProgressionOutcome {
 
 export interface AppState {
   schemaVersion?: number;
-  templates: WorkoutTemplate[];
+  programmes: Programme[];
+  activeProgrammeId?: string;
+  /**
+   * Legacy import-only shape. State migration moves this into programmes and
+   * application code must resolve templates through the active programme.
+   */
+  templates?: WorkoutTemplate[];
   sessions: WorkoutSession[];
   metrics: BodyMetric[];
   tombstones?: TccTombstone[];

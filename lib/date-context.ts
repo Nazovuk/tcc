@@ -1,4 +1,5 @@
 import { AppState, BodyMetric, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import { activeProgrammeTemplates } from "@/lib/programme";
 
 export type ViewingDateMode = "today" | "past" | "future";
 
@@ -81,16 +82,17 @@ export function weekSessionSummary(
   return { completed, planned: templates.length };
 }
 
-export function workoutConsistency(state: Pick<AppState, "templates" | "sessions" | "settings">, today = new Date()): number {
+export function workoutConsistency(state: Pick<AppState, "programmes" | "activeProgrammeId" | "sessions" | "settings"> & { templates?: WorkoutTemplate[] }, today = new Date()): number {
+  const templates = activeProgrammeTemplates(state);
   const current = localDateKey(today);
   const end = current < state.settings.targetDate ? current : state.settings.targetDate;
   if (end < programmeStartDate) return 0;
-  const templateIds = new Set(state.templates.map((template) => template.id));
+  const templateIds = new Set(templates.map((template) => template.id));
   let planned = 0;
   const cursor = parseLocalDate(programmeStartDate);
   const finalDate = parseLocalDate(end);
   while (cursor <= finalDate) {
-    if (templateForDate(state.templates, localDateKey(cursor))) planned += 1;
+    if (templateForDate(templates, localDateKey(cursor))) planned += 1;
     cursor.setDate(cursor.getDate() + 1);
   }
   if (!planned) return 0;

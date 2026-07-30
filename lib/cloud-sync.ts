@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canonicaliseSessions, reconcileProgressionFromHistory } from "@/lib/history-continuity";
+import { activeProgrammeTemplates } from "@/lib/programme";
+import { migratePackage2State } from "@/lib/state-migration";
 import type { AppState, BodyMetric, ExerciseSessionResult, TccTombstone, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 export type CloudDataStatus = "local-only" | "signed-in-unsynced" | "migration-in-progress" | "synced" | "offline-cached" | "sync-error" | "conflict";
@@ -121,8 +123,10 @@ export function summarizeLocalData(state: AppState): CloudDataSummary {
 }
 
 export function prepareCloudImport(state: AppState, userId: string, timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC") {
-  const canonicalSessions = canonicaliseSessions(state.sessions, state.templates);
-  const summary = summarizeLocalData({ ...state, sessions: canonicalSessions });
+  const canonicalState = migratePackage2State(state) as AppState;
+  const templates = activeProgrammeTemplates(canonicalState);
+  const canonicalSessions = canonicaliseSessions(canonicalState.sessions, templates);
+  const summary = summarizeLocalData({ ...canonicalState, sessions: canonicalSessions });
   if (summary.invalidRecords > 0) throw new Error("Local TCC data contains invalid records. Export a backup and correct them before migration.");
 
   const sessionIdByClientId = new Map<string, string>();
@@ -145,7 +149,7 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
     completed_at: result.completedAt,
     result_payload: { ...result }
   })));
-  const measurements: CloudMetricRow[] = state.metrics.map((metric) => ({
+  const measurements: CloudMetricRow[] = canonicalState.metrics.map((metric) => ({
     id: stableCloudId("metric", metric.id),
     user_id: userId,
     client_id: metric.id,
@@ -166,16 +170,17 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
     migration_status: "complete",
     cloud_schema_version: CLOUD_SCHEMA_VERSION,
     state_payload: {
-      schemaVersion: state.schemaVersion,
-      templates: state.templates,
-      settings: state.settings,
-      exerciseNotes: state.exerciseNotes,
-      deloadDates: state.deloadDates,
-      progression: reconcileProgressionFromHistory(state.progression, canonicalSessions, state.templates),
-      aiCoachPreferences: state.aiCoach.preferences
+      schemaVersion: canonicalState.schemaVersion,
+      programmes: canonicalState.programmes,
+      activeProgrammeId: canonicalState.activeProgrammeId,
+      settings: canonicalState.settings,
+      exerciseNotes: canonicalState.exerciseNotes,
+      deloadDates: canonicalState.deloadDates,
+      progression: reconcileProgressionFromHistory(canonicalState.progression, canonicalSessions, templates),
+      aiCoachPreferences: canonicalState.aiCoach.preferences
     }
   };
-  const tombstones: CloudTombstoneRow[] = (state.tombstones || []).map((tombstone) => ({
+  const tombstones: CloudTombstoneRow[] = (canonicalState.tombstones || []).map((tombstone) => ({
     id: stableCloudId("tombstone", `${tombstone.entityType}:${tombstone.clientEntityId}`),
     user_id: userId,
     entity_type: tombstone.entityType,
@@ -243,7 +248,8 @@ export async function fetchCloudState(client: SupabaseClient, userId: string) {
 
 export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnType<typeof fetchCloudState>>): AppState {
   if (!snapshot.state) return current;
-  const payload = snapshot.state.state_payload as Partial<AppState> & { aiCoachPreferences?: AppState["aiCoach"]["preferences"] };
+  const rawPayload = snapshot.state.state_payload as Partial<AppState> & { aiCoachPreferences?: AppState["aiCoach"]["preferences"] };
+  const payload = migratePackage2State(rawPayload) as Partial<AppState> & { aiCoachPreferences?: AppState["aiCoach"]["preferences"] };
   const resultsBySession = new Map<string, ExerciseSessionResult[]>();
   snapshot.results.forEach((row) => {
     const result = row.result_payload as unknown as ExerciseSessionResult;
@@ -274,11 +280,16 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     notes: row.notes || undefined,
     photoMetadata: row.photo_metadata || undefined
   }));
-  const templates = Array.isArray(payload.templates) ? payload.templates as WorkoutTemplate[] : current.templates;
+  const hasProgrammePayload = Array.isArray(rawPayload.programmes) || Array.isArray(rawPayload.templates);
+  const programmes = hasProgrammePayload ? payload.programmes || current.programmes : current.programmes;
+  const activeProgrammeId = hasProgrammePayload ? payload.activeProgrammeId || current.activeProgrammeId : current.activeProgrammeId;
+  const templates = activeProgrammeTemplates({ programmes, activeProgrammeId });
   const canonicalSessions = canonicaliseSessions(sessions, templates);
+  const { templates: _legacyTemplates, ...canonicalCurrent } = current;
   return {
-    ...current,
-    templates,
+    ...canonicalCurrent,
+    programmes,
+    activeProgrammeId,
     sessions: canonicalSessions,
     metrics,
     tombstones: cloudTombstones.map((tombstone): TccTombstone => ({ id: tombstone.id, entityType: tombstone.entity_type, clientEntityId: tombstone.client_entity_id, deletedAt: tombstone.deleted_at })),
