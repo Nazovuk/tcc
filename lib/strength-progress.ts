@@ -48,6 +48,23 @@ export function activeProgrammeExercises(templates: WorkoutTemplate[]): Exercise
   return unique.sort((a, b) => normalizedExerciseName(a.name).localeCompare(normalizedExerciseName(b.name)));
 }
 
+export type StrengthSelectorExercise = { exercise: Exercise; label: string; searchText: string };
+
+export function strengthSelectorExercises(templates: WorkoutTemplate[]): StrengthSelectorExercise[] {
+  const eligible = activeProgrammeExercises(templates);
+  const contexts = new Map<string, string>();
+  for (const template of templates) for (const exercise of template.exercises) {
+    if (eligible.some((item) => item.id === exercise.id)) contexts.set(exercise.id, template.day[0].toUpperCase() + template.day.slice(1));
+  }
+  const counts = new Map<string, number>();
+  eligible.forEach((exercise) => { const key = normalizedExerciseName(exercise.name); counts.set(key, (counts.get(key) || 0) + 1); });
+  return eligible.map((exercise) => {
+    const repeated = (counts.get(normalizedExerciseName(exercise.name)) || 0) > 1;
+    const label = repeated ? `${exercise.name} · ${contexts.get(exercise.id) || "Programme"}` : exercise.name;
+    return { exercise, label, searchText: `${exercise.name} ${label}`.toLocaleLowerCase() };
+  });
+}
+
 function isSuccessfulResult(result: ExerciseSessionResult): boolean {
   return result.status === "done" || result.status === "tooEasy";
 }

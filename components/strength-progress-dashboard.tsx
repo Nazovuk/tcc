@@ -2,7 +2,7 @@
 
 import { ChevronDown, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { activeProgrammeExercises, buildStrengthDashboardData, strengthStatusForExercise, type StrengthHistoryEntry } from "@/lib/strength-progress";
+import { activeProgrammeExercises, buildStrengthDashboardData, strengthSelectorExercises, strengthStatusForExercise, type StrengthHistoryEntry } from "@/lib/strength-progress";
 import { AppState } from "@/lib/types";
 
 const selectedExerciseStorageKey = "tcc-progress-exercise-v1";
@@ -71,6 +71,7 @@ export function StrengthProgressDashboard({ state, today }: { state: AppState; t
   const [tab, setTab] = useState<ProgressTab>("strength");
   const [view, setView] = useState<ProgressView>("body");
   const [selectorOpen, setSelectorOpen] = useState(false);
+  const selectorEntries = useMemo(() => strengthSelectorExercises(state.templates), [state.templates]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem(selectedExerciseStorageKey);
@@ -90,10 +91,10 @@ export function StrengthProgressDashboard({ state, today }: { state: AppState; t
     window.localStorage.setItem(progressViewStorageKey, view);
   }, [view]);
 
-  const filteredExercises = exercises.filter((exercise) => exercise.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const filteredExercises = selectorEntries.filter((entry) => entry.searchText.includes(query.trim().toLocaleLowerCase()));
   const selectedExercise = exercises.find((exercise) => exercise.id === selectedExerciseId);
-  const selectorExercises = selectedExercise && !filteredExercises.some((exercise) => exercise.id === selectedExercise.id)
-    ? [selectedExercise, ...filteredExercises]
+  const selectorExercises = selectedExercise && !filteredExercises.some((entry) => entry.exercise.id === selectedExercise.id)
+    ? [{ exercise: selectedExercise, label: selectedExercise.name, searchText: selectedExercise.name.toLocaleLowerCase() }, ...filteredExercises]
     : filteredExercises;
   const data = useMemo(
     () => selectedExercise ? buildStrengthDashboardData(state.sessions, state.templates, selectedExercise.id) : undefined,
@@ -111,8 +112,8 @@ export function StrengthProgressDashboard({ state, today }: { state: AppState; t
       {view === "body" ? <BodyProgress metrics={state.metrics} settings={state.settings} /> : (!exercises.length || !selectedExercise || !data || !status) ? <div className="rounded-lg border border-white/10 bg-white/[0.06] p-5 text-sm text-white/65">No load-tracked exercises are available in the active programme.</div> : <>
 
       <div className="relative">
-        <button type="button" onClick={() => setSelectorOpen((open) => !open)} className="flex h-11 w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.06] px-3 text-left font-bold"><span className="truncate">{selectedExercise.name}</span><ChevronDown size={17} className="text-aqua" /></button>
-        {selectorOpen && <div className="absolute z-20 mt-2 w-full rounded-lg border border-white/10 bg-night p-2 shadow-xl"><label className="flex items-center gap-2 rounded-md bg-white/[0.06] px-3 text-white/65"><Search size={16} className="text-aqua" /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search exercises" className="h-10 min-w-0 flex-1 bg-transparent text-sm text-white outline-none" aria-label="Search active programme exercises" /></label><div className="mt-2 max-h-56 overflow-y-auto">{selectorExercises.map((exercise) => <button key={exercise.id} type="button" onClick={() => { setSelectedExerciseId(exercise.id); setSelectorOpen(false); setQuery(""); }} className={`block w-full rounded-md px-3 py-2 text-left text-sm ${exercise.id === selectedExercise.id ? "bg-moss/15 text-moss" : "text-white/75"}`}>{exercise.name}</button>)}{filteredExercises.length === 0 && <p className="p-3 text-sm text-white/55">No matching exercise.</p>}</div></div>}
+        <button type="button" onClick={() => setSelectorOpen((open) => !open)} className="flex h-11 w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.06] px-3 text-left font-bold"><span className="truncate">{selectorEntries.find((entry) => entry.exercise.id === selectedExercise.id)?.label || selectedExercise.name}</span><ChevronDown size={17} className="text-aqua" /></button>
+        {selectorOpen && <div className="absolute z-20 mt-2 w-full rounded-lg border border-white/10 bg-night p-2 shadow-xl"><label className="flex items-center gap-2 rounded-md bg-white/[0.06] px-3 text-white/65"><Search size={16} className="text-aqua" /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search exercises" className="h-10 min-w-0 flex-1 bg-transparent text-sm text-white outline-none" aria-label="Search active programme exercises" /></label><div className="mt-2 max-h-56 overflow-y-auto">{selectorExercises.map((entry) => <button key={entry.exercise.id} type="button" onClick={() => { setSelectedExerciseId(entry.exercise.id); setSelectorOpen(false); setQuery(""); }} className={`block w-full rounded-md px-3 py-2 text-left text-sm ${entry.exercise.id === selectedExercise.id ? "bg-moss/15 text-moss" : "text-white/75"}`}>{entry.label}</button>)}{filteredExercises.length === 0 && <p className="p-3 text-sm text-white/55">No matching exercise.</p>}</div></div>}
       </div>
 
       <div className="grid grid-cols-2 rounded-lg border border-white/10 bg-white/[0.05] p-1" role="tablist" aria-label="Progress view">
