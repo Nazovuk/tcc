@@ -1,6 +1,98 @@
 "use client";
-import { Pencil, Plus } from "lucide-react";
+
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { EquipmentProfileEditor } from "@/components/equipment-profile-editor";
 import { EquipmentProfile } from "@/lib/types";
-export function EquipmentProfilesList({ profiles, onSave }: { profiles: EquipmentProfile[]; onSave: (profile: EquipmentProfile) => void }) { const [editing, setEditing] = useState<EquipmentProfile | null | undefined>(); if (editing !== undefined) return <EquipmentProfileEditor profile={editing || undefined} onCancel={() => setEditing(undefined)} onSave={(profile) => { onSave(profile); setEditing(undefined); }} />; return <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">Equipment</h3><button type="button" onClick={() => setEditing(null)} className="flex h-9 items-center gap-1 rounded-md bg-aqua px-3 text-xs font-bold text-night"><Plus size={15} />Create Profile</button></div>{profiles.length ? <div className="mt-3 space-y-2">{profiles.map((profile) => <div key={profile.id} className="rounded-md bg-night/55 p-3"><div className="flex items-center justify-between gap-2"><p className="font-bold">{profile.name}</p><button type="button" onClick={() => setEditing(profile)} aria-label={`Edit ${profile.name}`}><Pencil size={15} /></button></div><span className={`mt-1 inline-block rounded-full px-2 py-1 text-xs font-bold ${profile.active ? "bg-moss/15 text-moss" : "bg-white/10 text-white/55"}`}>{profile.active ? "Active" : "Inactive"}</span>{profile.description && <p className="mt-1 text-sm text-white/60">{profile.description}</p>}</div>)}</div> : <div className="mt-3 rounded-md bg-night/55 p-4 text-sm text-white/60">No equipment profiles yet.</div>}</section>; }
+
+export function EquipmentProfilesList({
+  profiles,
+  onSave,
+  onDelete,
+}: {
+  profiles: EquipmentProfile[];
+  onSave: (profile: EquipmentProfile) => void;
+  onDelete: (profileId: string) => void;
+}) {
+  const [editing, setEditing] = useState<EquipmentProfile | null | undefined>();
+  const [pendingDeletion, setPendingDeletion] = useState<EquipmentProfile | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  function confirmDeletion() {
+    const profileId = pendingDeletion?.id?.trim();
+    if (!profileId || isDeleting) {
+      setPendingDeletion(null);
+      return;
+    }
+
+    setIsDeleting(true);
+    onDelete(profileId);
+    setPendingDeletion(null);
+    setIsDeleting(false);
+  }
+
+  if (editing !== undefined) {
+    return (
+      <EquipmentProfileEditor
+        profile={editing || undefined}
+        onCancel={() => setEditing(undefined)}
+        onSave={(profile) => {
+          onSave(profile);
+          setEditing(undefined);
+        }}
+      />
+    );
+  }
+
+  return (
+    <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-bold">Equipment</h3>
+        <button type="button" onClick={() => setEditing(null)} className="flex h-9 items-center gap-1 rounded-md bg-aqua px-3 text-xs font-bold text-night">
+          <Plus size={15} />Create Profile
+        </button>
+      </div>
+      {profiles.length ? (
+        <div className="mt-3 space-y-2">
+          {profiles.map((profile) => (
+            <div key={profile.id} className="rounded-md bg-night/55 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-bold">{profile.name}</p>
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => setEditing(profile)} aria-label={`Edit ${profile.name}`}>
+                    <Pencil size={15} />
+                  </button>
+                  <button type="button" onClick={() => setPendingDeletion(profile)} aria-label={`Delete ${profile.name}`} className="text-ember">
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+              <span className={`mt-1 inline-block rounded-full px-2 py-1 text-xs font-bold ${profile.active ? "bg-moss/15 text-moss" : "bg-white/10 text-white/55"}`}>
+                {profile.active ? "Active" : "Inactive"}
+              </span>
+              {profile.description && <p className="mt-1 text-sm text-white/60">{profile.description}</p>}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-3 rounded-md bg-night/55 p-4 text-sm text-white/60">No equipment profiles yet.</div>
+      )}
+      {pendingDeletion && (
+        <div className="app-dialog-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-night/90 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="delete-equipment-profile-title">
+          <div className="w-full max-w-sm rounded-lg border border-white/10 bg-graphite p-5 shadow-glow">
+            <h4 id="delete-equipment-profile-title" className="text-xl font-bold">Delete profile?</h4>
+            <p className="mt-2 text-sm text-white/65">Delete &lsquo;{pendingDeletion.name}&rsquo;? This action cannot be undone.</p>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setPendingDeletion(null)} disabled={isDeleting} className="h-12 rounded-lg bg-white/[0.08] font-bold disabled:opacity-50">
+                Cancel
+              </button>
+              <button type="button" onClick={confirmDeletion} disabled={isDeleting} className="h-12 rounded-lg bg-ember px-3 font-bold text-night disabled:opacity-50">
+                Delete Profile
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

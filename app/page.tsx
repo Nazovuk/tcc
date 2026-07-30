@@ -1900,7 +1900,7 @@ function SettingsScreen({
       <AccountSettingsPanel state={state} onHydrate={setState} onExportBackup={exportBackup} />
       <ProfileEditor profile={state.userProfile} onSave={(userProfile) => setState((current) => ({ ...current, userProfile }))} />
       <UnitsEditor state={state} onSave={(preferences) => setState((current) => writeUnitPreferences(current, preferences))} />
-      <EquipmentProfilesList profiles={state.equipmentProfiles || []} onSave={(profile) => setState((current) => ({ ...current, equipmentProfiles: [...(current.equipmentProfiles || []).filter((item) => item.id !== profile.id), profile] }))} />
+      <EquipmentProfilesList profiles={state.equipmentProfiles || []} onSave={(profile) => setState((current) => ({ ...current, equipmentProfiles: [...(current.equipmentProfiles || []).filter((item) => item.id !== profile.id), profile] }))} onDelete={(profileId) => setState((current) => ({ ...current, equipmentProfiles: (current.equipmentProfiles || []).filter((profile) => profile.id !== profileId) }))} />
       <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-aqua">AI Coach</h3>
       <AICoachSettingsPanel state={state} setState={setState} />
       <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Personal and training values</h3>

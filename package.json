@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node tests/date-context.test.cjs && node tests/progression-engine.test.cjs && node tests/history-continuity.test.cjs && node tests/workout-flow.test.cjs && node tests/backup-reminders.test.cjs && node tests/transformation-summary.test.cjs && node tests/mobile-layout.test.cjs && node tests/media-coverage.test.cjs && node tests/volume-audit.test.cjs && node tests/strength-progress.test.cjs && node tests/programme-hub.test.cjs && node tests/profile-editor.test.cjs && node tests/ai-coach.test.cjs && node tests/photo-analysis.test.cjs && node tests/external-coach-export.test.cjs && node tests/auth-foundation.test.cjs && node tests/cloud-sync.test.cjs && node tests/phase-c-sync.test.cjs && node tests/body-lifecycle.test.cjs"
+    "test": "node tests/date-context.test.cjs && node tests/progression-engine.test.cjs && node tests/history-continuity.test.cjs && node tests/workout-flow.test.cjs && node tests/backup-reminders.test.cjs && node tests/transformation-summary.test.cjs && node tests/mobile-layout.test.cjs && node tests/media-coverage.test.cjs && node tests/volume-audit.test.cjs && node tests/strength-progress.test.cjs && node tests/programme-hub.test.cjs && node tests/profile-editor.test.cjs && node tests/equipment-profiles.test.cjs && node tests/ai-coach.test.cjs && node tests/photo-analysis.test.cjs && node tests/external-coach-export.test.cjs && node tests/auth-foundation.test.cjs && node tests/cloud-sync.test.cjs && node tests/phase-c-sync.test.cjs && node tests/body-lifecycle.test.cjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.4",
