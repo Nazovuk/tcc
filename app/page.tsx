@@ -74,9 +74,10 @@ import {
   navyBodyFatEstimate,
   nextIncompleteExerciseIndex,
   plateauDetected,
+  programDeloadReason,
   progressionStatusText,
-  shouldStartProgramDeload,
   startAutomaticDeload,
+  strengthRetentionWarnings,
   volumeAudit,
   workingVolumeKg,
   weeksUntil,
@@ -283,7 +284,8 @@ export default function Home() {
         ...current.progression,
         [activeExercise.id]: progressionResult.progress
       };
-      const programDeload = shouldStartProgramDeload(projectedHistory, nextProgression, viewedDateIso);
+      const deloadReason = programDeloadReason(projectedHistory, nextProgression, viewedDateIso);
+      const programDeload = Boolean(deloadReason);
       const finalProgression = programDeload
         ? applyProgramDeload(current.templates, nextProgression, viewedDateIso)
         : nextProgression;
@@ -307,7 +309,8 @@ export default function Home() {
           nextWeightKg,
           progressionNote,
           previousProgression,
-          current.progression
+          current.progression,
+          deloadReason || progressionResult.reason
         ),
         completedAt: `${viewedDateIso}T12:00:00.000Z`
       };
@@ -1437,7 +1440,7 @@ function DashboardScreen({
   const audit = volumeAudit(state, currentDate);
   const auditInProgress = audit.some((item) => item.status === "In progress");
   const coachNotes = coachReview(state, consistency, currentDate);
-  const strengthWarnings = strengthRetentionWatch(state);
+  const strengthWarnings = strengthRetentionWarnings(state);
   const completedWorkouts = state.sessions.filter((session) => session.completed).length;
   const strengthProgressionSessions = state.sessions.filter((session) =>
     session.results.some((result) => result.status === "done" && result.nextWeightKg > result.targetWeightKg)
@@ -1999,26 +2002,6 @@ function labelStatus(status: WorkoutSession["results"][number]["status"]): strin
 function deloadSets(exercise: Exercise): number {
   if (exercise.type === "cardio") return exercise.targetSets;
   return Math.max(1, Math.ceil(exercise.targetSets * 0.6));
-}
-
-function strengthRetentionWatch(state: AppState): string[] {
-  const watched = ["bench-press", "lat-pulldown", "seated-row", "shoulder-press", "leg-press", "rdl", "incline-db-press"];
-  return watched
-    .map((exerciseId) => {
-      const results = state.sessions
-        .flatMap((session) => session.results.map((result) => ({ ...result, date: session.date })))
-        .filter((result) => result.exerciseId === exerciseId)
-        .sort((a, b) => a.completedAt.localeCompare(b.completedAt));
-      if (results.length < 3) return null;
-      const recent = results.slice(-3);
-      const hardCount = recent.filter((result) => result.status === "failed" || result.status === "tooHard").length;
-      const loadDip = recent[2].nextWeightKg < recent[0].targetWeightKg;
-      if (hardCount >= 2 || loadDip) {
-        return `${recent[2].exerciseName}: strength dip signal over recent logs. Check sleep, calories, and recovery before adding volume.`;
-      }
-      return null;
-    })
-    .filter((item): item is string => Boolean(item));
 }
 
 function waistProgress(latest: BodyMetric | undefined, start: BodyMetric | undefined, state: AppState) {

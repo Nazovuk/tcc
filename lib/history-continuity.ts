@@ -1,4 +1,4 @@
-import { completedWorkingWeight, initialProgressionState, normalizeProgressionState } from "@/lib/training";
+import { attemptedWorkingWeight, completedWorkingWeight, initialProgressionState, isWeightProgressionEligible, progressionThreshold, normalizeProgressionState } from "@/lib/training";
 import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 /** Explicit aliases retained from earlier programme naming conventions. */
@@ -36,6 +36,32 @@ function resultWins(candidate: ExerciseSessionResult, existing: ExerciseSessionR
   return resultTimestamp(candidate, session) > resultTimestamp(existing, session);
 }
 
+function repairLegacyImplicitPlateLoadedCap(result: ExerciseSessionResult, exercise: Exercise): ExerciseSessionResult {
+  const previous = result.previousProgression;
+  const attemptedWeightKg = attemptedWorkingWeight(result);
+  const completedWeightKg = completedWorkingWeight(result);
+  const requiredSuccesses = previous?.requiredSuccesses || progressionThreshold(exercise);
+  const completedThreshold = Boolean(previous && previous.consecutiveDoneCount + 1 >= requiredSuccesses);
+  const wasArtificiallyCapped =
+    result.status === "done" &&
+    isWeightProgressionEligible(exercise) &&
+    !exercise.maximumWeightKg &&
+    !result.progressionReason &&
+    !result.progressionNote?.startsWith("Automatic deload") &&
+    attemptedWeightKg === completedWeightKg &&
+    completedWeightKg >= 300 &&
+    result.nextWeightKg < completedWeightKg &&
+    completedThreshold;
+  if (!wasArtificiallyCapped) return result;
+  const repairedNextWeightKg = Number((completedWeightKg + exercise.progressionRule.incrementKg).toFixed(2));
+  return {
+    ...result,
+    nextWeightKg: repairedNextWeightKg,
+    progressionNote: `New load: ${repairedNextWeightKg} kg`,
+    progressionReason: "progress_success_threshold"
+  };
+}
+
 export function canonicaliseSessions(sessions: WorkoutSession[], templates: WorkoutTemplate[]): WorkoutSession[] {
   const exercises = templates.flatMap((template) => template.exercises);
   return sessions.map((session) => {
@@ -46,9 +72,11 @@ export function canonicaliseSessions(sessions: WorkoutSession[], templates: Work
         byExercise.set(`unmapped:${result.exerciseId}:${result.completedAt}`, result);
         continue;
       }
-      const migrated = canonicalId === result.exerciseId
+      const canonical = canonicalId === result.exerciseId
         ? result
         : { ...result, exerciseId: canonicalId, legacyExerciseId: result.legacyExerciseId || result.exerciseId };
+      const exercise = exercises.find((item) => item.id === canonicalId)!;
+      const migrated = repairLegacyImplicitPlateLoadedCap(canonical, exercise);
       const prior = byExercise.get(canonicalId);
       if (!prior || resultWins(migrated, prior, session)) byExercise.set(canonicalId, migrated);
     }

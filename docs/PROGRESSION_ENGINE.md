@@ -35,6 +35,7 @@ Each exercise stores progression state in `AppState.progression[exercise.id]`:
 - `newlyIncreased`
 - `nextSessionPlan`
 - `tempoProgressionCount`
+- `progressionReason` is stored with each recorded result so target changes remain auditable.
 
 Existing `tcc-state-v1` localStorage data is migrated by filling missing fields with safe defaults while preserving target weights, sessions, check-ins, photos, notes and previous deload dates.
 
@@ -47,7 +48,7 @@ For eligible loaded exercises:
 - The completed session keeps its attempted load in history; only the next target changes.
 - Saturday low-fatigue pump exercises require 4 consecutive `Done` results.
 - Increases use the exercise's configured `progressionRule.incrementKg`.
-- Load is capped where equipment is known to be capped, such as Saturday dumbbells.
+- Load is capped only where that exercise has an authored `maximumWeightKg`, such as Saturday dumbbells. Machines without an authored maximum are not given an inferred ceiling.
 - When load cannot increase because of a cap, TCC records an internal quality/tempo progression without requiring extra user input.
 
 ## Equipment-specific progression
@@ -62,6 +63,8 @@ Progression is configured from each active exercise, not one global increment:
 - Selectorised machine: selector-stack compatible jumps for stable machine work.
 - Bodyweight, assisted bodyweight, mobility, rehabilitation and cardio: no automatic load increase.
 - Saturday capped dumbbell work: no increase beyond two 10 kg dumbbells; once capped, progression is tracked internally as quality/tempo progress.
+
+An authored maximum below an already confirmed working load is treated as invalid configuration. TCC retains normal progression and records an `invalid_explicit_maximum` decision reason rather than silently reducing the target.
 
 ## Failures
 
@@ -85,6 +88,8 @@ Automatic deload begins when:
 - An exercise records 3 failure events in its latest 4 attempts.
 - The programme records 5 Fail results within 14 days.
 - At least 6 weeks have passed since the latest deload and recent performance is declining.
+
+There is no calendar-week deload trigger: `isDeloadWeek` is a display-era helper and is not part of the active decision flow. Body-measurement plateau detection is also a dashboard signal, not a load-reset rule.
 
 Deload behavior:
 

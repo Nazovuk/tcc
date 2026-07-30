@@ -30,6 +30,18 @@ export type EquipmentType =
   | "cardio"
   | "mobility";
 export type NextSessionPlan = "repeat" | "increase" | "retry" | "deload" | "quality";
+export type ProgressionDecisionReason =
+  | "hold_first_success"
+  | "progress_success_threshold"
+  | "explicit_maximum"
+  | "invalid_explicit_maximum"
+  | "repeat_failed_target"
+  | "reduce_repeated_failures"
+  | "deload_exercise_failures"
+  | "deload_program_failures"
+  | "deload_six_week_decline"
+  | "active_deload"
+  | "not_load_eligible";
 
 export interface ExerciseAlternative {
   id: string;
@@ -50,6 +62,8 @@ export interface Exercise {
   muscleGroup: MuscleGroup;
   type: ExerciseType;
   targetWeightKg: number;
+  /** Optional authored equipment ceiling. Omit when the available machine load is not known. */
+  maximumWeightKg?: number;
   targetSets: number;
   targetReps: string;
   targetRir: number;
@@ -94,6 +108,7 @@ export interface ExerciseSessionResult {
   nextWeightKg: number;
   calories: number;
   progressionNote?: string;
+  progressionReason?: ProgressionDecisionReason;
   previousProgression?: ExerciseProgressionState;
   previousProgressionSnapshot?: Record<string, ExerciseProgressionState>;
 }
@@ -305,6 +320,7 @@ export interface ExerciseProgressionOutcome {
   attemptedLoadKg: number;
   nextLoadKg: number;
   note: string;
+  reason?: ProgressionDecisionReason;
 }
 
 export interface AppState {

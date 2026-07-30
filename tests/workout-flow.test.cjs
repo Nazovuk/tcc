@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const page = fs.readFileSync("app/page.tsx", "utf8");
 
 assert.match(page, /resultInFlightRef\.current/, "rapid Done or Fail taps are guarded while a result is being recorded");
+assert.match(page, /existing\?\.results\.some\(\(result\) => result\.exerciseId === activeExercise\.id\)/, "duplicate logging remains blocked after the in-flight guard clears");
 assert.match(page, /nextIncompleteExerciseIndex\(viewedTemplate\.exercises, completedAfterResult, activeIndex\)/, "each recorded result advances to the next incomplete exercise");
 assert.match(page, /setActiveIndex\(nextIndex\)/, "the next incomplete exercise opens automatically");
 assert.match(page, /onClick=\{\(\) => setActiveIndex\(index\)\}/, "manual exercise navigation remains available");
@@ -11,5 +12,6 @@ assert.doesNotMatch(page, />\s*Next exercise\s*</, "the redundant manual next-ex
 assert.match(page, /completedWeightKg = normalizedStatus === "done"/, "Fail uses a distinct completed working weight");
 assert.match(page, /completed \{completedWorkingWeight\(result\)\} kg/, "workout history distinguishes completed load from attempted load");
 assert.match(page, /workingVolumeKg\(exercise, result\)/, "workout workload uses the completed working load");
+assert.match(page, /results\.length >= viewedTemplate\.exercises\.length/, "the final logged exercise alone controls workout completion");
 
 console.log("workout flow tests passed");

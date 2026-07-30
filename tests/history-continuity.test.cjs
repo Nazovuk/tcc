@@ -38,6 +38,17 @@ const session = (results) => ({ id: "session", templateId: "lower-strength", dat
 }
 
 {
+  const sessions = canonicaliseSessions([
+    session([{ exerciseId: "leg-press", exerciseName: "Leg Press", status: "done", completedAt: "2026-07-15T12:00:00.000Z", targetWeightKg: 320, attemptedWeightKg: 320, completedWeightKg: 320, nextWeightKg: 300, progressionNote: "New load: 300 kg", previousProgression: { ...initialProgressionState(legPress), currentTargetWeightKg: 320, lastConfirmedLoadKg: 320, consecutiveDoneCount: 1 }, calories: 1 }])
+  ], workoutTemplates);
+  const repaired = sessions[0].results[0];
+  assert.equal(repaired.nextWeightKg, 325, "the legacy implicit 300 kg plate-loaded clamp is repaired from its saved decision context");
+  assert.equal(repaired.progressionReason, "progress_success_threshold");
+  assert.equal(reconcileProgressionFromHistory({}, sessions, workoutTemplates)["leg-press"].currentTargetWeightKg, 325, "repaired history restores the corrected derived target");
+  assert.deepEqual(canonicaliseSessions(sessions, workoutTemplates), sessions, "legacy cap reconciliation is idempotent");
+}
+
+{
   const progression = reconcileProgressionFromHistory({}, [], workoutTemplates);
   assert.equal(progression["bench-press"].currentTargetWeightKg, bench.targetWeightKg, "no history uses programme default");
   assert.equal(progression["bench-press"].currentTargetWeightKg, initialProgressionState(bench).currentTargetWeightKg);
