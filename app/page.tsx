@@ -31,6 +31,7 @@ import { ProfileEditor } from "@/components/profile-editor";
 import { UnitsEditor } from "@/components/units-editor";
 import { EquipmentProfilesList } from "@/components/equipment-profiles-list";
 import { InitialAssessmentEditor } from "@/components/initial-assessment-editor";
+import { BaselineAssessmentSummary } from "@/components/baseline-assessment-summary";
 import { writeUnitPreferences } from "@/lib/unit-preferences";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
@@ -658,6 +659,7 @@ export default function Home() {
           addMetric={addMetric}
           checkInNotice={checkInNotice}
           deleteMetric={deleteMetric}
+          onOpenInitialAssessment={() => setActiveTab("settings")}
         />
       )}
       {activeTab === "settings" && (
@@ -1601,7 +1603,8 @@ function MetricsScreen({
   setMetricDraft,
   addMetric,
   checkInNotice,
-  deleteMetric
+  deleteMetric,
+  onOpenInitialAssessment
 }: {
   state: AppState;
   metricDraft: MetricDraft;
@@ -1609,6 +1612,7 @@ function MetricsScreen({
   addMetric: () => void;
   checkInNotice?: CheckInNotice;
   deleteMetric: (metric: BodyMetric) => void;
+  onOpenInitialAssessment: () => void;
 }) {
   const [validationMessage, setValidationMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -1698,6 +1702,7 @@ function MetricsScreen({
         <h2 className="text-2xl font-bold">Sunday Check-In</h2>
         <p className="mt-1 text-sm text-white/60">Preferably morning before food, with front, side and back views.</p>
       </div>
+      <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
       <details className="rounded-lg border border-white/10 bg-white/[0.05] p-3 text-sm text-white/65">
         <summary className="cursor-pointer font-semibold text-white">Photo consistency guide</summary>
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
