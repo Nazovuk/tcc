@@ -1,4 +1,4 @@
-import { localWeekBounds, volumeAudit } from "@/lib/training";
+import { attemptedWorkingWeight, completedWorkingWeight, localWeekBounds, volumeAudit } from "@/lib/training";
 import {
   AICoachConfidence,
   AICoachEvidence,
@@ -66,6 +66,8 @@ export interface CoachWorkoutSnapshot {
     exerciseName: string;
     status: "done" | "failed";
     targetWeightKg: number;
+    attemptedWeightKg: number;
+    completedWeightKg: number;
     nextWeightKg: number;
     progressionNote?: string;
   }>;
@@ -250,6 +252,8 @@ function selectedWorkouts(
         exerciseName: result.exerciseName,
         status: normalizeResultStatus(result.status),
         targetWeightKg: result.targetWeightKg,
+        attemptedWeightKg: attemptedWorkingWeight(result),
+        completedWeightKg: completedWorkingWeight(result),
         nextWeightKg: result.nextWeightKg,
         progressionNote: result.progressionNote
       }))

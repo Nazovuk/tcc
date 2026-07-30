@@ -85,7 +85,12 @@ export interface ExerciseSessionResult {
   status: ResultStatus | LegacyResultStatus;
   selectedAlternative?: string;
   completedAt: string;
+  /** Historical compatibility field: this is the prescribed/attempted load. */
   targetWeightKg: number;
+  /** The prescribed load attempted for this session. */
+  attemptedWeightKg?: number;
+  /** The load used to complete the prescribed work; this is the workload source of truth. */
+  completedWeightKg?: number;
   nextWeightKg: number;
   calories: number;
   progressionNote?: string;

@@ -24,11 +24,15 @@ function loadTraining() {
 module.exports = {
   addDays,
   applyProgressionResult,
+  completedWorkingWeight,
+  createResult,
   initialProgressionState,
   isAutomaticDeloadActive,
   normalizeProgressionState,
+  nextIncompleteExerciseIndex,
   progressionStatusText,
-  startAutomaticDeload
+  startAutomaticDeload,
+  workingVolumeKg
 };`;
   const js = ts.transpileModule(code, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
@@ -73,6 +77,26 @@ function runSequence(exercise, statuses, startDate = "2026-07-06") {
   assert.strictEqual(rows[2].progress.lastConfirmedLoadKg, 70);
   assert.strictEqual(rows[2].progress.newlyIncreased, false);
   assert.match(rows[2].result.note, /Not completed/);
+}
+
+{
+  const progress = runSequence(bench, ["done", "done"])[1].progress;
+  const failed = training.applyProgressionResult({ exercise: bench, progress, status: "failed", today: "2026-07-20", history: [] });
+  const result = training.createResult(bench, "failed", 88, undefined, progress.currentTargetWeightKg, progress.lastConfirmedLoadKg, failed.nextWeightKg);
+  assert.strictEqual(result.attemptedWeightKg, 72.5, "Fail records the attempted target load");
+  assert.strictEqual(result.completedWeightKg, 70, "Fail records the previous successful working load");
+  assert.strictEqual(training.completedWorkingWeight(result), 70, "workload resolves to the completed working load");
+  assert.strictEqual(training.workingVolumeKg(bench, result), 1400, "working volume uses the completed 70 kg load rather than the failed 72.5 kg attempt");
+  assert.strictEqual(failed.progress.lastConfirmedLoadKg, 70, "a failed target never becomes the confirmed strength level");
+}
+
+{
+  const ids = new Set([monday.exercises[0].id]);
+  assert.strictEqual(training.nextIncompleteExerciseIndex(monday.exercises, ids, 0), 1, "Done advances to the next incomplete exercise");
+  ids.add(monday.exercises[1].id);
+  assert.strictEqual(training.nextIncompleteExerciseIndex(monday.exercises, ids, 4), 5, "manual selection advances from the manually selected card to the next incomplete exercise");
+  monday.exercises.forEach((exercise) => ids.add(exercise.id));
+  assert.strictEqual(training.nextIncompleteExerciseIndex(monday.exercises, ids, 0), undefined, "the final logged exercise has no next card and completes the workout");
 }
 
 {

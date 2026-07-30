@@ -91,6 +91,14 @@ function scheduledSession(id, template, date, exercises = template.exercises) {
 }
 
 {
+  const failedBench = result(monday.exercises[0], "failed");
+  failedBench.attemptedWeightKg = 72.5;
+  failedBench.completedWeightKg = 70;
+  const state = { templates: [monday], sessions: [{ ...scheduledSession("failed-working-set", monday, "2026-07-27", [monday.exercises[0]]), results: [failedBench] }] };
+  assert.strictEqual(auditByGroup(state, "chest").completedDirectSets, monday.exercises[0].targetSets, "a Fail still contributes the completed working sets to weekly volume");
+}
+
+{
   const state = { templates: [monday, thursday], sessions: [scheduledSession("mon", monday, "2026-07-27")] };
   assert.strictEqual(auditByGroup(state, "chest").status, "Low", "below-target chest stays low when no remaining session contributes chest volume");
   assert.strictEqual(auditByGroup(state, "quads").status, "In progress", "a remaining lower session is evaluated muscle-by-muscle");
@@ -134,9 +142,9 @@ function scheduledSession(id, template, date, exercises = template.exercises) {
   };
   const chest = auditByGroup(state, "chest");
   const back = auditByGroup(state, "back");
-  assert.strictEqual(chest.completedDirectSets, 2);
+  assert.strictEqual(chest.completedDirectSets, 6, "a failed target still records completed fallback working sets");
   assert.strictEqual(back.completedDirectSets, 3);
-  assert.strictEqual(chest.contributingExercises.includes("Bench Press"), false);
+  assert.strictEqual(chest.contributingExercises.includes("Bench Press"), true);
 }
 
 {

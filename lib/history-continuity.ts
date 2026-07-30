@@ -1,4 +1,4 @@
-import { initialProgressionState, normalizeProgressionState } from "@/lib/training";
+import { completedWorkingWeight, initialProgressionState, normalizeProgressionState } from "@/lib/training";
 import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 /** Explicit aliases retained from earlier programme naming conventions. */
@@ -63,14 +63,21 @@ export function latestCompletedResult(sessions: WorkoutSession[], exerciseId: st
     .sort((a, b) => resultTimestamp(b.result, b.session).localeCompare(resultTimestamp(a.result, a.session)))[0]?.result;
 }
 
+function latestRecordedResult(sessions: WorkoutSession[], exerciseId: string): ExerciseSessionResult | undefined {
+  return sessions
+    .flatMap((session) => session.results.map((result) => ({ result, session })))
+    .filter(({ result }) => result.exerciseId === exerciseId)
+    .sort((a, b) => resultTimestamp(b.result, b.session).localeCompare(resultTimestamp(a.result, a.session)))[0]?.result;
+}
+
 function validLoad(value: number | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 /**
- * History is authoritative for the next prescribed load. Progression counters and
- * deload metadata are retained from the stored state, but a completed result's
- * nextWeightKg (or its working weight for older records) wins over a template default.
+ * History is authoritative for the next prescribed load. A failed target is never
+ * treated as a confirmed strength level: the latest recorded recommendation wins,
+ * while the latest Done working load remains the confirmed progression baseline.
  */
 export function reconcileProgressionFromHistory(
   saved: Record<string, ExerciseProgressionState> | undefined,
@@ -82,14 +89,15 @@ export function reconcileProgressionFromHistory(
       canonicalExerciseId(savedId, undefined, [exercise]) === exercise.id
     )?.[1];
     const previous = normalizeProgressionState(exercise, saved?.[exercise.id] || legacyProgression || initialProgressionState(exercise));
-    const latest = latestCompletedResult(sessions, exercise.id);
+    const latest = latestRecordedResult(sessions, exercise.id);
     if (!latest) return [exercise.id, previous];
-    const historicalTarget = validLoad(latest.nextWeightKg) ? latest.nextWeightKg : latest.targetWeightKg;
+    const historicalTarget = validLoad(latest.nextWeightKg) ? latest.nextWeightKg : completedWorkingWeight(latest);
     if (!validLoad(historicalTarget)) return [exercise.id, previous];
+    const latestSuccessful = latestCompletedResult(sessions, exercise.id);
     return [exercise.id, {
       ...previous,
       currentTargetWeightKg: historicalTarget,
-      lastConfirmedLoadKg: validLoad(latest.targetWeightKg) ? latest.targetWeightKg : historicalTarget,
+      lastConfirmedLoadKg: latestSuccessful ? completedWorkingWeight(latestSuccessful) : previous.lastConfirmedLoadKg,
       lastAttemptDate: latest.completedAt
     }];
   }));

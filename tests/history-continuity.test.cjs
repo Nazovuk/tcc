@@ -28,6 +28,16 @@ const session = (results) => ({ id: "session", templateId: "lower-strength", dat
 }
 
 {
+  const sessions = canonicaliseSessions([
+    session([{ exerciseId: "leg-press", exerciseName: "Leg Press", status: "done", completedAt: "2026-07-01T12:00:00.000Z", targetWeightKg: 300, attemptedWeightKg: 300, completedWeightKg: 300, nextWeightKg: 320, calories: 1 }]),
+    { ...session([{ exerciseId: "leg-press", exerciseName: "Leg Press", status: "failed", completedAt: "2026-07-08T12:00:00.000Z", targetWeightKg: 320, attemptedWeightKg: 320, completedWeightKg: 300, nextWeightKg: 300, calories: 1 }]), id: "failed-target", date: "2026-07-08" }
+  ], workoutTemplates);
+  const progression = reconcileProgressionFromHistory({}, sessions, workoutTemplates)["leg-press"];
+  assert.equal(progression.currentTargetWeightKg, 300, "the latest failed target uses its retry recommendation, not the failed load");
+  assert.equal(progression.lastConfirmedLoadKg, 300, "history restores the latest successful completed working load");
+}
+
+{
   const progression = reconcileProgressionFromHistory({}, [], workoutTemplates);
   assert.equal(progression["bench-press"].currentTargetWeightKg, bench.targetWeightKg, "no history uses programme default");
   assert.equal(progression["bench-press"].currentTargetWeightKg, initialProgressionState(bench).currentTargetWeightKg);

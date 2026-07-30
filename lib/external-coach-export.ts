@@ -99,7 +99,7 @@ export function buildExternalCoachExport(
         const results = session.results
           .map(
             (result) =>
-              `${result.exerciseName}: ${displayStatus(result.status)}, ${result.targetWeightKg} kg -> ${result.nextWeightKg} kg`
+              `${result.exerciseName}: attempted ${result.attemptedWeightKg} kg, completed ${result.completedWeightKg} kg, ${displayStatus(result.status)}, next ${result.nextWeightKg} kg`
           )
           .join("; ");
         lines.push(`- ${session.date} (${session.templateId}): ${results || "no results"}`);

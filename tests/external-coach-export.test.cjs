@@ -73,7 +73,7 @@ function state() {
   assert.match(exportText, /No AI analysis has occurred inside TCC/);
   assert.match(exportText, /Report period: 2026-07-27 to 2026-07-29/);
   assert.match(exportText, /Weekly Volume Audit/);
-  assert.match(exportText, /Bench Press: Done/);
+  assert.match(exportText, /Bench Press: attempted 70 kg, completed 70 kg, Done/);
   assert.match(exportText, /Progression and deloads/);
   assert.doesNotMatch(exportText, /Private note/, "unselected notes must not be exported");
   assert.doesNotMatch(exportText, /data:image/, "raw photo data must never enter the text export");

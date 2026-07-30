@@ -58,6 +58,8 @@ import {
 } from "@/lib/types";
 import {
   applyProgressionResult,
+  attemptedWorkingWeight,
+  completedWorkingWeight,
   createResult,
   coachReview,
   currentWeekNumber,
@@ -70,11 +72,13 @@ import {
   isWeightProgressionEligible,
   normalizeProgressionState,
   navyBodyFatEstimate,
+  nextIncompleteExerciseIndex,
   plateauDetected,
   progressionStatusText,
   shouldStartProgramDeload,
   startAutomaticDeload,
   volumeAudit,
+  workingVolumeKg,
   weeksUntil,
   workoutCalories
 } from "@/lib/training";
@@ -142,6 +146,9 @@ export default function Home() {
   const [todayIso, setTodayIso] = useState(() => localDateKey());
   const [viewedDateIso, setViewedDateIso] = useState(() => localDateKey());
   const [pendingResult, setPendingResult] = useState<ResultStatus | null>(null);
+  const [workoutResultNotice, setWorkoutResultNotice] = useState<{ exerciseName: string; status: ResultStatus; advanced: boolean }>();
+  const resultInFlightRef = useRef(false);
+  const resultNoticeTimeoutRef = useRef<number>();
   const [lastRecordedContext, setLastRecordedContext] = useState<{
     date: string;
     templateId: string;
@@ -165,6 +172,10 @@ export default function Home() {
   const [restoreText, setRestoreText] = useState("");
   const [checkInNotice, setCheckInNotice] = useState<CheckInNotice>();
   const [backupReminderOpen, setBackupReminderOpen] = useState(false);
+
+  useEffect(() => () => {
+    if (resultNoticeTimeoutRef.current) window.clearTimeout(resultNoticeTimeoutRef.current);
+  }, []);
 
   useEffect(() => {
     const localToday = localDateKey();
@@ -244,7 +255,8 @@ export default function Home() {
   }
 
   function recordResult(status: ResultStatus) {
-    if (!viewedTemplate || !activeExercise) return;
+    if (!viewedTemplate || !activeExercise || resultInFlightRef.current) return;
+    resultInFlightRef.current = true;
     const normalizedStatus: ResultStatus = status === "done" ? "done" : "failed";
     setState((current) => {
       const history = current.sessions.flatMap((session) => session.results);
@@ -280,13 +292,18 @@ export default function Home() {
       const progressionNote = programDeload
         ? `Automatic deload -> ${nextWeightKg} kg`
         : progressionResult.note;
+      const attemptedWeightKg = previousProgression.currentTargetWeightKg;
+      const completedWeightKg = normalizedStatus === "done"
+        ? attemptedWeightKg
+        : previousProgression.lastConfirmedLoadKg;
       const result = {
         ...createResult(
           activeExercise,
           normalizedStatus,
           current.settings.bodyweightKg,
           undefined,
-          previousProgression.currentTargetWeightKg,
+          attemptedWeightKg,
+          completedWeightKg,
           nextWeightKg,
           progressionNote,
           previousProgression,
@@ -324,6 +341,14 @@ export default function Home() {
         ]
       };
     });
+    const completedAfterResult = new Set(completedIds);
+    completedAfterResult.add(activeExercise.id);
+    const nextIndex = nextIncompleteExerciseIndex(viewedTemplate.exercises, completedAfterResult, activeIndex);
+    if (nextIndex !== undefined) setActiveIndex(nextIndex);
+    setWorkoutResultNotice({ exerciseName: activeExercise.name, status: normalizedStatus, advanced: nextIndex !== undefined });
+    if (resultNoticeTimeoutRef.current) window.clearTimeout(resultNoticeTimeoutRef.current);
+    resultNoticeTimeoutRef.current = window.setTimeout(() => setWorkoutResultNotice(undefined), 2400);
+    window.setTimeout(() => { resultInFlightRef.current = false; }, 250);
     setLastRecordedContext({
       date: viewedDateIso,
       templateId: viewedTemplate.id,
@@ -586,6 +611,11 @@ export default function Home() {
                 <Undo2 size={17} />
                 Undo Last
               </button>
+              {workoutResultNotice && (
+                <p role="status" className="rounded-lg border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">
+                  {workoutResultNotice.exerciseName}: {workoutResultNotice.status === "done" ? "Done" : "Fail"} logged.{workoutResultNotice.advanced ? " Moving to the next exercise." : " Workout complete."}
+                </p>
+              )}
               <ProgressPills template={viewedTemplate} completedIds={completedIds} activeIndex={activeIndex} setActiveIndex={setActiveIndex} />
               {activeExercise ? (
                 <ExerciseCard
@@ -600,11 +630,6 @@ export default function Home() {
                   onResult={requestResult}
                   showDoneHelp={!state.doneHelpDismissed && (state.doneSuccessCount || 0) < 3}
                   onDismissDoneHelp={() => setState((current) => ({ ...current, doneHelpDismissed: true }))}
-                  onNext={
-                    activeIndex < viewedTemplate.exercises.length - 1
-                      ? () => setActiveIndex((index) => Math.min(index + 1, viewedTemplate.exercises.length - 1))
-                      : undefined
-                  }
                 />
               ) : null}
               {viewedSession?.completed && <WorkoutSummary template={viewedTemplate} session={viewedSession} />}
@@ -938,7 +963,6 @@ function ExerciseCard({
   viewedDate,
   onOpenMedia,
   onResult,
-  onNext,
   showDoneHelp,
   onDismissDoneHelp
 }: {
@@ -951,7 +975,6 @@ function ExerciseCard({
   viewedDate: string;
   onOpenMedia: () => void;
   onResult: (status: ResultStatus) => void;
-  onNext?: () => void;
   showDoneHelp: boolean;
   onDismissDoneHelp: () => void;
 }) {
@@ -992,7 +1015,7 @@ function ExerciseCard({
       {lastPerformance && (
         <div className="mb-3 rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-sm text-white/75">
           <span className="font-bold text-aqua">Last performance:</span>{" "}
-          {lastPerformance.date} · {lastPerformance.targetWeightKg} kg · {labelStatus(lastPerformance.status)} · next {lastPerformance.nextWeightKg} kg
+          {lastPerformance.date} · attempted {attemptedWorkingWeight(lastPerformance)} kg · completed {completedWorkingWeight(lastPerformance)} kg · {labelStatus(lastPerformance.status)} · next {lastPerformance.nextWeightKg} kg
         </div>
       )}
       {deloadApplied && (
@@ -1020,21 +1043,11 @@ function ExerciseCard({
         <p className="mt-1">Use Done only when the prescribed working sets and minimum reps were completed with acceptable form.</p>
       </details>
       {completed && (
-        <div className="mt-3 space-y-2">
+        <div className="mt-3">
           <p className="flex items-center gap-2 rounded-lg bg-moss/10 p-3 text-sm font-semibold text-moss">
             <CheckCircle2 size={17} />
             Result logged for this session.
           </p>
-          {onNext && (
-            <button
-              type="button"
-              onClick={onNext}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-aqua font-bold text-night"
-            >
-              Next exercise
-              <ChevronRight size={18} />
-            </button>
-          )}
         </div>
       )}
     </div>
@@ -1353,11 +1366,23 @@ function ActionButton({
 
 function WorkoutSummary({ template, session }: { template: WorkoutTemplate; session: WorkoutSession }) {
   const total = session.results.reduce((sum, result) => sum + result.calories, 0);
+  const workingVolume = session.results.reduce((sum, result) => {
+    const exercise = template.exercises.find((item) => item.id === result.exerciseId);
+    return sum + (exercise ? workingVolumeKg(exercise, result) : 0);
+  }, 0);
   return (
     <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
       <h3 className="text-xl font-bold text-moss">Workout complete</h3>
       <p className="mt-1 text-sm text-white/70">{template.title} logged with {session.results.length} items completed.</p>
       <p className="mt-3 text-sm text-white/70">Estimated calories: <span className="font-bold text-white">{total}</span></p>
+      {workingVolume > 0 && <p className="mt-1 text-sm text-white/70">Completed working volume: <span className="font-bold text-white">{workingVolume.toLocaleString()} kg</span></p>}
+      <div className="mt-3 space-y-2">
+        {session.results.map((result) => (
+          <p key={`${result.exerciseId}:${result.completedAt}`} className="rounded-md bg-night/40 p-2 text-sm text-white/70">
+            <span className="font-semibold text-white">{result.exerciseName}</span> · attempted {attemptedWorkingWeight(result)} kg · completed {completedWorkingWeight(result)} kg · {labelStatus(result.status)}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }

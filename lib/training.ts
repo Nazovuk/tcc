@@ -133,7 +133,8 @@ export function createResult(
   status: ResultStatus,
   bodyweightKg: number,
   selectedAlternative: string | undefined,
-  targetWeightKg: number,
+  attemptedWeightKg: number,
+  completedWeightKg: number,
   nextWeightKg: number,
   progressionNote?: string,
   previousProgression?: ExerciseProgressionState,
@@ -145,13 +146,39 @@ export function createResult(
     status,
     selectedAlternative,
     completedAt: new Date().toISOString(),
-    targetWeightKg,
+    targetWeightKg: attemptedWeightKg,
+    attemptedWeightKg,
+    completedWeightKg,
     nextWeightKg,
     calories: estimateCalories(exercise, bodyweightKg),
     progressionNote,
     previousProgression,
     previousProgressionSnapshot
   };
+}
+
+/** Older records predate separate attempt and completion loads. Their target was the completed load. */
+export function attemptedWorkingWeight(result: Pick<ExerciseSessionResult, "targetWeightKg" | "attemptedWeightKg">): number {
+  return result.attemptedWeightKg ?? result.targetWeightKg;
+}
+
+export function completedWorkingWeight(result: Pick<ExerciseSessionResult, "targetWeightKg" | "completedWeightKg">): number {
+  return result.completedWeightKg ?? result.targetWeightKg;
+}
+
+export function workingVolumeKg(exercise: Exercise, result: Pick<ExerciseSessionResult, "targetWeightKg" | "completedWeightKg">): number {
+  const workingWeightKg = completedWorkingWeight(result);
+  const minimumReps = Number(exercise.targetReps.match(/\d+/)?.[0] || 0);
+  if (workingWeightKg <= 0 || minimumReps <= 0 || exercise.type === "cardio" || exercise.muscleGroup === "recovery") return 0;
+  return workingWeightKg * exercise.targetSets * minimumReps;
+}
+
+export function nextIncompleteExerciseIndex(exercises: Exercise[], completedIds: Set<string>, activeIndex: number): number | undefined {
+  const incomplete = exercises
+    .map((exercise, index) => ({ exercise, index }))
+    .filter(({ exercise }) => !completedIds.has(exercise.id));
+  if (!incomplete.length) return undefined;
+  return incomplete.find(({ index }) => index > activeIndex)?.index ?? incomplete[0].index;
 }
 
 type ResultLike = Pick<ExerciseSessionResult, "exerciseId" | "status" | "completedAt">;
@@ -607,7 +634,8 @@ function exerciseIndex(templates: WorkoutTemplate[]): Map<string, Exercise> {
 }
 
 function countableCompletedSets(exercise: Exercise, status: ExerciseSessionResult["status"]): number {
-  if (status !== "done") return 0;
+  // A Fail means the prescribed target was missed but the exercise was completed at the previous working load.
+  if (status !== "done" && status !== "failed") return 0;
   if (exercise.type === "cardio" || exercise.muscleGroup === "recovery") return 0;
   return exercise.targetSets;
 }
