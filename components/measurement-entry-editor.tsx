@@ -1,0 +1,106 @@
+"use client";
+
+import { useState } from "react";
+import { effectiveUnitPreferences } from "@/lib/unit-preferences";
+import { AppState, BodyMeasurement } from "@/lib/types";
+
+const kilogramsPerPound = 0.45359237;
+const centimetresPerInch = 2.54;
+
+type MeasurementDraft = Record<"date" | "bodyWeight" | "waist" | "chest" | "hip" | "leftUpperArm" | "rightUpperArm" | "leftThigh" | "rightThigh" | "bodyFat", string>;
+
+function todayDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: AppState; onSave: (measurement: BodyMeasurement) => void; onCancel: () => void }) {
+  const preferences = effectiveUnitPreferences(state);
+  const weightMultiplier = preferences.weightUnit === "lb" ? 1 / kilogramsPerPound : 1;
+  const measurementMultiplier = preferences.measurementUnit === "in" ? 1 / centimetresPerInch : 1;
+  const weightLabel = preferences.weightUnit === "lb" ? "lb" : "kg";
+  const measurementLabel = preferences.measurementUnit === "in" ? "in" : "cm";
+  const [draft, setDraft] = useState<MeasurementDraft>({ date: todayDate(), bodyWeight: "", waist: "", chest: "", hip: "", leftUpperArm: "", rightUpperArm: "", leftThigh: "", rightThigh: "", bodyFat: "" });
+  const [error, setError] = useState("");
+
+  function update(field: keyof MeasurementDraft, value: string) {
+    setDraft({ ...draft, [field]: value });
+    setError("");
+  }
+
+  function parseRequired(field: "bodyWeight" | "waist", label: string) {
+    const value = Number(draft[field]);
+    if (!draft[field] || !Number.isFinite(value) || value <= 0) throw new Error(`${label} must be greater than zero.`);
+    return value;
+  }
+
+  function parseOptional(field: Exclude<keyof MeasurementDraft, "date" | "bodyWeight" | "waist" | "bodyFat">, label: string) {
+    if (!draft[field]) return undefined;
+    const value = Number(draft[field]);
+    if (!Number.isFinite(value) || value <= 0) throw new Error(`${label} must be greater than zero.`);
+    return value;
+  }
+
+  function save() {
+    try {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date) || !Number.isFinite(new Date(`${draft.date}T12:00:00`).getTime())) {
+        throw new Error("Enter a valid measurement date.");
+      }
+      const weight = parseRequired("bodyWeight", "Body weight");
+      const waist = parseRequired("waist", "Waist circumference");
+      const chest = parseOptional("chest", "Chest circumference");
+      const hip = parseOptional("hip", "Hip circumference");
+      const leftUpperArm = parseOptional("leftUpperArm", "Left upper arm");
+      const rightUpperArm = parseOptional("rightUpperArm", "Right upper arm");
+      const leftThigh = parseOptional("leftThigh", "Left thigh");
+      const rightThigh = parseOptional("rightThigh", "Right thigh");
+      const bodyFat = draft.bodyFat ? Number(draft.bodyFat) : undefined;
+      if (bodyFat !== undefined && (!Number.isFinite(bodyFat) || bodyFat < 1 || bodyFat > 75)) {
+        throw new Error("Body fat percentage must be between 1 and 75%.");
+      }
+
+      onSave({
+        id: crypto.randomUUID(),
+        date: draft.date,
+        bodyWeightKg: weight / weightMultiplier,
+        waistCm: waist / measurementMultiplier,
+        chestCm: chest === undefined ? undefined : chest / measurementMultiplier,
+        hipCm: hip === undefined ? undefined : hip / measurementMultiplier,
+        leftUpperArmCm: leftUpperArm === undefined ? undefined : leftUpperArm / measurementMultiplier,
+        rightUpperArmCm: rightUpperArm === undefined ? undefined : rightUpperArm / measurementMultiplier,
+        leftThighCm: leftThigh === undefined ? undefined : leftThigh / measurementMultiplier,
+        rightThighCm: rightThigh === undefined ? undefined : rightThigh / measurementMultiplier,
+        bodyFatPct: bodyFat,
+        createdAt: new Date().toISOString(),
+      });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Enter valid measurement values.");
+    }
+  }
+
+  return (
+    <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
+      <h3 className="font-bold">Add Measurement</h3>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+        <Field label="Date" value={draft.date} type="date" onChange={(value) => update("date", value)} required />
+        <Field label={`Body Weight (${weightLabel})`} value={draft.bodyWeight} onChange={(value) => update("bodyWeight", value)} required />
+        <Field label={`Waist Circumference (${measurementLabel})`} value={draft.waist} onChange={(value) => update("waist", value)} required />
+        <Field label={`Chest Circumference (${measurementLabel})`} value={draft.chest} onChange={(value) => update("chest", value)} />
+        <Field label={`Hip Circumference (${measurementLabel})`} value={draft.hip} onChange={(value) => update("hip", value)} />
+        <Field label={`Left Upper Arm (${measurementLabel})`} value={draft.leftUpperArm} onChange={(value) => update("leftUpperArm", value)} />
+        <Field label={`Right Upper Arm (${measurementLabel})`} value={draft.rightUpperArm} onChange={(value) => update("rightUpperArm", value)} />
+        <Field label={`Left Thigh (${measurementLabel})`} value={draft.leftThigh} onChange={(value) => update("leftThigh", value)} />
+        <Field label={`Right Thigh (${measurementLabel})`} value={draft.rightThigh} onChange={(value) => update("rightThigh", value)} />
+        <Field label="Body Fat Percentage (%)" value={draft.bodyFat} onChange={(value) => update("bodyFat", value)} />
+      </div>
+      {error && <p className="mt-3 text-sm text-ember">{error}</p>}
+      <div className="mt-4 flex gap-2">
+        <button type="button" onClick={save} className="h-11 rounded-md bg-moss px-4 font-bold text-night">Save</button>
+        <button type="button" onClick={onCancel} className="h-11 rounded-md bg-white/10 px-4 font-bold">Cancel</button>
+      </div>
+    </section>
+  );
+}
+
+function Field({ label, value, type = "number", onChange, required = false }: { label: string; value: string; type?: "date" | "number"; onChange: (value: string) => void; required?: boolean }) {
+  return <label>{label}{required && <span className="text-ember"> *</span>}<input type={type} min={type === "number" ? "0" : undefined} value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 h-11 w-full rounded-md bg-night px-3" /></label>;
+}

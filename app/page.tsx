@@ -32,6 +32,7 @@ import { UnitsEditor } from "@/components/units-editor";
 import { EquipmentProfilesList } from "@/components/equipment-profiles-list";
 import { InitialAssessmentEditor } from "@/components/initial-assessment-editor";
 import { BaselineAssessmentSummary } from "@/components/baseline-assessment-summary";
+import { MeasurementEntryEditor } from "@/components/measurement-entry-editor";
 import { writeUnitPreferences } from "@/lib/unit-preferences";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
@@ -55,6 +56,7 @@ import { transformationSummary } from "@/lib/transformation-summary";
 import {
   AppState,
   BodyMetric,
+  BodyMeasurement,
   Exercise,
   ExerciseProgressionState,
   PhotoComparabilityMark,
@@ -660,6 +662,7 @@ export default function Home() {
           checkInNotice={checkInNotice}
           deleteMetric={deleteMetric}
           onOpenInitialAssessment={() => setActiveTab("settings")}
+          onSaveBodyMeasurement={(measurement) => setState((current) => ({ ...current, bodyMeasurements: [...(Array.isArray(current.bodyMeasurements) ? current.bodyMeasurements : []), measurement] }))}
         />
       )}
       {activeTab === "settings" && (
@@ -1604,7 +1607,8 @@ function MetricsScreen({
   addMetric,
   checkInNotice,
   deleteMetric,
-  onOpenInitialAssessment
+  onOpenInitialAssessment,
+  onSaveBodyMeasurement
 }: {
   state: AppState;
   metricDraft: MetricDraft;
@@ -1613,10 +1617,12 @@ function MetricsScreen({
   checkInNotice?: CheckInNotice;
   deleteMetric: (metric: BodyMetric) => void;
   onOpenInitialAssessment: () => void;
+  onSaveBodyMeasurement: (measurement: BodyMeasurement) => void;
 }) {
   const [validationMessage, setValidationMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [editingMetricId, setEditingMetricId] = useState<string>();
+  const [measurementEditorOpen, setMeasurementEditorOpen] = useState(false);
   const checkInFormRef = useRef<HTMLFormElement>(null);
   const sorted = [...state.metrics].sort((a, b) => b.date.localeCompare(a.date));
   const existingForDate = state.metrics.find((metric) => metric.id === metricDraft.id) || state.metrics.find((metric) => metric.date === metricDraft.date);
@@ -1696,12 +1702,17 @@ function MetricsScreen({
     window.setTimeout(() => setSubmitting(false), 0);
   }
 
+  if (measurementEditorOpen) {
+    return <MeasurementEntryEditor state={state} onSave={(measurement) => { onSaveBodyMeasurement(measurement); setMeasurementEditorOpen(false); }} onCancel={() => setMeasurementEditorOpen(false)} />;
+  }
+
   return (
     <section className="space-y-4 pt-4">
       <div>
         <h2 className="text-2xl font-bold">Sunday Check-In</h2>
         <p className="mt-1 text-sm text-white/60">Preferably morning before food, with front, side and back views.</p>
       </div>
+      <button type="button" onClick={() => setMeasurementEditorOpen(true)} className="h-11 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Measurement</button>
       <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
       <details className="rounded-lg border border-white/10 bg-white/[0.05] p-3 text-sm text-white/65">
         <summary className="cursor-pointer font-semibold text-white">Photo consistency guide</summary>
@@ -2060,6 +2071,7 @@ function normalizeState(state: Partial<AppState>): AppState {
     userProfile: migrated.userProfile,
     equipmentProfiles: migrated.equipmentProfiles || [],
     initialAssessment: migrated.initialAssessment,
+    bodyMeasurements: Array.isArray(migrated.bodyMeasurements) ? migrated.bodyMeasurements : [],
     exerciseNotes: migrated.exerciseNotes || {},
     deloadDates: migrated.deloadDates || [],
     progression,

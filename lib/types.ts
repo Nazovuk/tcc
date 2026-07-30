@@ -87,6 +87,7 @@ export type EquipmentId = (typeof equipmentCatalogue)[number]["id"];
 export interface EquipmentConstraints { dumbbellQuantity?: number; dumbbellPairAvailable?: boolean; maxDumbbellWeightKg?: number; maxCombinedDumbbellLoadKg?: number; maxBarbellLoadKg?: number; totalPlateWeightKg?: number; adjustableBench?: boolean; resistanceBandsAvailable?: boolean; notes?: string; }
 export interface EquipmentProfile { id: string; name: string; description?: string; active: boolean; availableEquipment: EquipmentId[]; constraints: EquipmentConstraints; createdAt: string; updatedAt: string; }
 export interface InitialAssessment { id: string; bodyWeightKg: number; waistCm: number; chestCm?: number; hipCm?: number; leftUpperArmCm?: number; rightUpperArmCm?: number; leftThighCm?: number; rightThighCm?: number; bodyFatPct?: number; createdAt: string; updatedAt: string; }
+export interface BodyMeasurement { id: string; date: string; bodyWeightKg: number; waistCm: number; chestCm?: number; hipCm?: number; leftUpperArmCm?: number; rightUpperArmCm?: number; leftThighCm?: number; rightThighCm?: number; bodyFatPct?: number; createdAt: string; }
 
 export interface WorkoutTemplate {
   id: string;
@@ -346,6 +347,7 @@ export interface AppState {
   userProfile?: UserProfile;
   equipmentProfiles?: EquipmentProfile[];
   initialAssessment?: InitialAssessment;
+  bodyMeasurements?: BodyMeasurement[];
   exerciseNotes: Record<string, string>;
   deloadDates: string[];
   progression: Record<string, ExerciseProgressionState>;
