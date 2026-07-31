@@ -6,6 +6,19 @@ export type StrengthChartScale = {
   ticks: number[];
 };
 
+export type StrengthChartPlot = {
+  axisWidth: number;
+  bottom: number;
+  left: number;
+  right: number;
+  top: number;
+};
+
+export type StrengthTooltipPlacement = { x: number; y: number; placement: "above" | "below" };
+
+/** The right axis is deliberately outside this plot boundary. */
+export const strengthChartPlot: StrengthChartPlot = { axisWidth: 19, bottom: 77, left: 3, right: 98, top: 4 };
+
 const POUNDS_PER_KILOGRAM = 2.2046226218;
 const NICE_MULTIPLIERS = [1, 2, 2.5, 5, 10];
 
@@ -47,4 +60,30 @@ export function strengthChartScale(values: number[]): StrengthChartScale {
 
   for (let tick = minimum; tick <= maximum + step / 100; tick += step) ticks.push(rounded(tick));
   return { minimum, maximum: maximum > minimum ? maximum : rounded(minimum + step), ticks };
+}
+
+export function strengthChartDateLabelIndexes(pointCount: number, maximumLabels: number): number[] {
+  if (pointCount <= 0 || maximumLabels <= 0) return [];
+  if (pointCount <= maximumLabels) return Array.from({ length: pointCount }, (_, index) => index);
+  const indexes = new Set<number>();
+  for (let label = 0; label < maximumLabels; label += 1) indexes.add(Math.round((label / (maximumLabels - 1)) * (pointCount - 1)));
+  return Array.from(indexes).sort((left, right) => left - right);
+}
+
+export function strengthTooltipPlacement(
+  point: { x: number; y: number },
+  plot: StrengthChartPlot = strengthChartPlot,
+  tooltip = { height: 17, width: 35 }
+): StrengthTooltipPlacement {
+  const preferredX = point.x - tooltip.width / 2;
+  const horizontalX = preferredX < plot.left
+    ? point.x + 5
+    : preferredX + tooltip.width > plot.right
+      ? point.x - tooltip.width - 5
+      : preferredX;
+  const x = Math.max(plot.left, Math.min(horizontalX, plot.right - tooltip.width));
+  const preferredY = point.y - tooltip.height - 5;
+  const placement = preferredY >= plot.top ? "above" : "below";
+  const y = placement === "above" ? preferredY : Math.min(point.y + 5, plot.bottom - tooltip.height);
+  return { placement, x: rounded(x), y: rounded(y) };
 }

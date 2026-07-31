@@ -6,7 +6,7 @@ import { bodyTrendValues, canonicalBodyCheckIns } from "@/lib/body-checkins";
 import { localDateKey, parseLocalDate } from "@/lib/date-context";
 import { bodyMetricDelta, formatMetricDelta, programmeConsistencyOverview, strengthOverview, type BodyTrendMetric } from "@/lib/progress-experience";
 import { activeProgrammeTemplates } from "@/lib/programme";
-import { displayWeight, formatChartWeight, strengthChartScale, type WeightUnit } from "@/lib/strength-chart";
+import { displayWeight, formatChartWeight, strengthChartDateLabelIndexes, strengthChartPlot, strengthChartScale, strengthTooltipPlacement, type WeightUnit } from "@/lib/strength-chart";
 import { activeProgrammeExercises, buildStrengthDashboardData, strengthSelectorExercises, strengthStatusForExercise, type StrengthHistoryEntry } from "@/lib/strength-progress";
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
 import { AppState, WorkoutTemplate } from "@/lib/types";
@@ -30,25 +30,28 @@ function StrengthLineChart({ points, weightUnit }: { points: StrengthHistoryEntr
   if (!points.length) return <p className="py-10 text-center text-sm text-white/55">Complete a successful session to see your working-load trend.</p>;
   const values = points.map((point) => displayWeight(point.completedWeightKg, weightUnit));
   const scale = strengthChartScale(values);
-  const plot = { bottom: 82, left: 5, right: 79, top: 7 };
+  const plot = strengthChartPlot;
   const span = scale.maximum - scale.minimum;
   const coordinates = values.map((value, index) => ({ x: points.length === 1 ? (plot.left + plot.right) / 2 : plot.left + (index / (points.length - 1)) * (plot.right - plot.left), y: plot.bottom - ((value - scale.minimum) / span) * (plot.bottom - plot.top) }));
   const active = activePoint === null ? null : coordinates[activePoint];
   const activeValue = activePoint === null ? null : values[activePoint];
   const summary = `Successful completed loads: first ${formatChartWeight(values[0], weightUnit)}, latest ${formatChartWeight(values.at(-1)!, weightUnit)}, net ${formatChartWeight(values.at(-1)! - values[0], weightUnit)}.`;
   const dismiss = () => setActivePoint(null);
-  return <div className="mt-4" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) dismiss(); }}>
+  const mobileDateIndexes = strengthChartDateLabelIndexes(points.length, 3);
+  const wideDateIndexes = strengthChartDateLabelIndexes(points.length, 5);
+  return <div className="mt-3" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) dismiss(); }}>
     <p className="sr-only" id="strength-chart-summary">{summary}</p>
-    <svg viewBox="0 0 100 100" className="h-48 w-full overflow-visible" role="img" aria-label="Monthly strength progress chart using successful completed loads" aria-describedby="strength-chart-summary" onClick={dismiss} onKeyDown={(event) => { if (event.key === "Escape") dismiss(); }}>
+    <svg viewBox="0 0 120 100" className="h-48 w-full overflow-visible" role="img" aria-label="Monthly strength progress chart using successful completed loads" aria-describedby="strength-chart-summary" onClick={dismiss} onKeyDown={(event) => { if (event.key === "Escape") dismiss(); }}>
       <defs><clipPath id="strength-plot"><rect x={plot.left} y={plot.top} width={plot.right - plot.left} height={plot.bottom - plot.top} /></clipPath></defs>
       <rect x={plot.left} y={plot.top} width={plot.right - plot.left} height={plot.bottom - plot.top} fill="transparent" />
-      <g clipPath="url(#strength-plot)">{scale.ticks.map((tick) => { const y = plot.bottom - ((tick - scale.minimum) / span) * (plot.bottom - plot.top); return <line key={tick} x1={plot.left} x2={plot.right} y1={y} y2={y} stroke="currentColor" strokeOpacity=".18" strokeWidth=".45" strokeDasharray="1.5 1.5" />; })}</g>
-      {scale.ticks.map((tick) => { const y = plot.bottom - ((tick - scale.minimum) / span) * (plot.bottom - plot.top); return <text key={tick} x="82" y={y + 1.8} fill="currentColor" fillOpacity=".55" fontSize="4" aria-hidden="true">{formatChartWeight(tick, weightUnit)}</text>; })}
+      <g clipPath="url(#strength-plot)">{scale.ticks.map((tick) => { const y = plot.bottom - ((tick - scale.minimum) / span) * (plot.bottom - plot.top); return <line key={tick} x1={plot.left} x2={plot.right} y1={y} y2={y} stroke="currentColor" strokeOpacity=".16" strokeWidth=".4" strokeDasharray="1.25 1.75" />; })}</g>
+      {scale.ticks.map((tick) => { const y = plot.bottom - ((tick - scale.minimum) / span) * (plot.bottom - plot.top); return <text key={tick} x={plot.right + 3} y={y + 1.6} fill="currentColor" fillOpacity=".52" fontSize="3.7" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" aria-hidden="true">{formatChartWeight(tick, weightUnit)}</text>; })}
       <polyline points={coordinates.map((point) => `${point.x},${point.y}`).join(" ")} fill="none" className="stroke-aqua" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" clipPath="url(#strength-plot)" />
-      {coordinates.map((point, index) => <circle key={`${points[index].completedAt}-${index}`} cx={point.x} cy={point.y} r="2.8" className="fill-night stroke-aqua focus:fill-aqua" strokeWidth="1.4" role="button" tabIndex={0} aria-label={`${formatChartWeight(values[index], weightUnit)} on ${formatDate(points[index].date)}`} onClick={(event) => { event.stopPropagation(); setActivePoint(index); }} onFocus={() => setActivePoint(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setActivePoint(index); } }} />)}
-      {active && activeValue !== null ? (() => { const width = 34; const x = Math.max(plot.left, Math.min(active.x - width / 2, plot.right - width)); const y = active.y < 34 ? active.y + 5 : active.y - 22; return <g pointerEvents="none"><rect x={x} y={y} width={width} height="17" rx="2" className="fill-night" stroke="currentColor" strokeOpacity=".25" strokeWidth=".5" /><text x={x + 3} y={y + 6.5} fill="currentColor" fontSize="4" fontWeight="700">{formatChartWeight(activeValue, weightUnit)}</text><text x={x + 3} y={y + 12.5} fill="currentColor" fillOpacity=".65" fontSize="3.5">{formatDate(points[activePoint!].date)}</text></g>; })() : null}
+      {coordinates.map((point, index) => { const first = index === 0; const latest = index === coordinates.length - 1; const selected = activePoint === index; const radius = latest ? 3 : first ? 2.25 : 2.5; return <g key={`${points[index].completedAt}-${index}`}><circle cx={point.x} cy={point.y} r="6" fill="transparent" role="button" tabIndex={0} aria-label={`${first ? "First visible successful load, " : latest ? "Latest successful load, " : ""}${formatChartWeight(values[index], weightUnit)} on ${formatDate(points[index].date)}`} onClick={(event) => { event.stopPropagation(); setActivePoint(index); }} onFocus={() => setActivePoint(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setActivePoint(index); } }} /><circle cx={point.x} cy={point.y} r={selected ? radius + 2.25 : latest ? radius + 1.45 : first ? radius + .9 : radius} fill="none" stroke="currentColor" strokeOpacity={selected ? ".9" : latest ? ".5" : first ? ".38" : "0"} strokeWidth={selected ? "0.9" : "0.55"} pointerEvents="none" /><circle cx={point.x} cy={point.y} r={radius} className="fill-night stroke-aqua" strokeWidth={latest ? "1.6" : "1.3"} pointerEvents="none" /></g>; })}
+      {active && activeValue !== null ? (() => { const tooltip = strengthTooltipPlacement(active, plot); return <g pointerEvents="none" aria-hidden="true"><rect x={tooltip.x} y={tooltip.y} width="35" height="17" rx="2" className="fill-night" stroke="currentColor" strokeOpacity=".25" strokeWidth=".5" /><text x={tooltip.x + 3} y={tooltip.y + 6.5} fill="currentColor" fontSize="4" fontWeight="700">{formatChartWeight(activeValue, weightUnit)}</text><text x={tooltip.x + 3} y={tooltip.y + 12.5} fill="currentColor" fillOpacity=".65" fontSize="3.5">{formatDate(points[activePoint!].date)}</text></g>; })() : null}
+      <g className="sm:hidden" aria-hidden="true">{mobileDateIndexes.map((index) => <text key={index} x={coordinates[index].x} y="90" textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"} fill="currentColor" fillOpacity=".52" fontSize="3.8">{formatDate(points[index].date).replace(/ \d{4}$/, "")}</text>)}</g>
+      <g className="hidden sm:block" aria-hidden="true">{wideDateIndexes.map((index) => <text key={index} x={coordinates[index].x} y="90" textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"} fill="currentColor" fillOpacity=".52" fontSize="3.8">{formatDate(points[index].date).replace(/ \d{4}$/, "")}</text>)}</g>
     </svg>
-    <div className="flex justify-between gap-3 text-xs text-white/50"><span>{formatDate(points[0].date)}</span><span>{formatDate(points.at(-1)!.date)}</span></div>
   </div>;
 }
 

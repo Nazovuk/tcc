@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const { workoutTemplates } = require("../data/seed.ts");
 const { activeProgrammeExercises, buildStrengthDashboardData, strengthHistoryForExercise, strengthStatusForExercise } = require("../lib/strength-progress.ts");
 const { initialProgressionState } = require("../lib/training.ts");
-const { displayWeight, formatChartWeight, strengthChartScale } = require("../lib/strength-chart.ts");
+const { displayWeight, formatChartWeight, strengthChartDateLabelIndexes, strengthChartPlot, strengthChartScale, strengthTooltipPlacement } = require("../lib/strength-chart.ts");
 
 const bench = workoutTemplates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "bench-press");
 
@@ -47,12 +47,30 @@ const sessions = [
   assert.ok(equal.maximum > equal.minimum && equal.ticks.length >= 4, "equal loads receive a stable padded scale");
   assert.equal(formatChartWeight(displayWeight(70, "lb"), "lb"), "154.3 lb", "chart labels honour the selected weight unit");
 
+  assert.equal(strengthChartPlot.right - strengthChartPlot.left, 95, "the plot uses most of the available chart width before its dedicated axis");
+  assert.ok(strengthChartPlot.right + strengthChartPlot.axisWidth <= 120, "the right axis has its own viewbox column outside plot coordinates");
+  assert.deepEqual(strengthChartDateLabelIndexes(8, 3), [0, 4, 7], "narrow layouts keep first, middle and latest dates");
+  assert.deepEqual(strengthChartDateLabelIndexes(8, 5), [0, 2, 4, 5, 7], "wide layouts add restrained intermediate dates without duplicates");
+  assert.deepEqual(strengthChartDateLabelIndexes(2, 5), [0, 1], "short histories do not duplicate date labels");
+
+  const above = strengthTooltipPlacement({ x: 50, y: 40 });
+  const below = strengthTooltipPlacement({ x: 4, y: 6 });
+  const nearRight = strengthTooltipPlacement({ x: 97, y: 40 });
+  assert.equal(above.placement, "above", "tooltips prefer placement above a point");
+  assert.equal(below.placement, "below", "tooltips move below points near the plot top");
+  assert.ok(below.x >= strengthChartPlot.left && nearRight.x + 35 <= strengthChartPlot.right, "tooltips remain inside the plot near either horizontal boundary");
+
   const dashboard = fs.readFileSync("components/strength-progress-dashboard.tsx", "utf8");
   assert.match(dashboard, /strengthChartScale/, "strength chart uses dynamic tick generation");
   assert.match(dashboard, /strokeDasharray/, "strength chart renders subtle dashed grid lines");
   assert.match(dashboard, /tabIndex=\{0\}/, "strength chart points are keyboard focusable");
   assert.match(dashboard, /onKeyDown/, "strength chart supports keyboard tooltip interactions");
   assert.match(dashboard, /weightUnit=\{preferences\.weightUnit\}/, "strength chart receives the current weight unit");
+  assert.match(dashboard, /strengthChartPlot/, "strength chart has an explicit plot and dedicated axis boundary");
+  assert.match(dashboard, /Latest successful load/, "latest point has a non-colour accessible distinction");
+  assert.match(dashboard, /const radius = latest \? 3 : first \? 2\.25 : 2\.5/, "latest point is visually larger than intermediate points");
+  assert.match(dashboard, /r="6" fill="transparent"/, "touch hit areas do not visually enlarge the chart nodes");
+  assert.match(dashboard, /strengthTooltipPlacement/, "tooltips use bounded geometry rather than fixed offsets");
 }
 
 {
