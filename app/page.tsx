@@ -158,6 +158,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<TabId>("today");
   const [programmeView, setProgrammeView] = useState<ProgrammeManagementView>("plan");
   const [programmeEntryId, setProgrammeEntryId] = useState<string>();
+  const [programmeNotice, setProgrammeNotice] = useState<string>();
   const [activeIndex, setActiveIndex] = useState(0);
   const [mediaExercise, setMediaExercise] = useState<Exercise | null>(null);
   const [todayIso, setTodayIso] = useState(() => localDateKey());
@@ -659,9 +660,9 @@ export default function Home() {
       )}
 
       {activeTab === "calendar" && programmeView === "plan" && <ProgrammeHub state={state} today={todayIso} onManageProgrammes={() => setProgrammeView("library")} />}
-      {activeTab === "calendar" && programmeView === "library" && <ProgrammeLibrary state={state} onBack={() => setProgrammeView("plan")} onCreate={() => setProgrammeView("create")} onEdit={(programmeId) => { setProgrammeEntryId(programmeId); setProgrammeView("edit"); }} />}
-      {activeTab === "calendar" && programmeView === "create" && <ProgrammeSetupForm state={state} mode="create" onBack={() => setProgrammeView("library")} onSaved={(nextState) => { setState(nextState); setProgrammeView("library"); }} />}
-      {activeTab === "calendar" && programmeView === "edit" && <ProgrammeSetupForm state={state} mode="edit" programme={state.programmes.find((programme) => programme.id === programmeEntryId)} onBack={() => setProgrammeView("library")} onSaved={(nextState) => { setState(nextState); setProgrammeView("library"); }} />}
+      {activeTab === "calendar" && programmeView === "library" && <ProgrammeLibrary state={state} notice={programmeNotice} onBack={() => setProgrammeView("plan")} onCreate={() => { setProgrammeNotice(undefined); setProgrammeView("create"); }} onEdit={(programmeId) => { setProgrammeNotice(undefined); setProgrammeEntryId(programmeId); setProgrammeView("edit"); }} />}
+      {activeTab === "calendar" && programmeView === "create" && <ProgrammeSetupForm state={state} mode="create" onBack={() => setProgrammeView("library")} onSaved={(nextState) => { setState(nextState); setProgrammeNotice("Programme created."); setProgrammeView("library"); }} />}
+      {activeTab === "calendar" && programmeView === "edit" && <ProgrammeSetupForm state={state} mode="edit" programme={state.programmes.find((programme) => programme.id === programmeEntryId)} onBack={() => setProgrammeView("library")} onSaved={(nextState) => { setState(nextState); setProgrammeNotice("Programme saved."); setProgrammeView("library"); }} />}
       {activeTab === "dashboard" && <StrengthProgressDashboard state={state} today={todayIso} />}
       {activeTab === "metrics" && (
         <MetricsScreen

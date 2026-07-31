@@ -206,3 +206,43 @@ export function validateProgrammeExercises(days: WorkoutDayDraft[]): Record<stri
   });
   return errors;
 }
+
+export type WizardValidation = { errors: string[]; warnings: string[] };
+export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], programme?: Programme): WizardValidation {
+  const errors: string[] = [];
+  const details = validateProgrammeDraft(draft, state.programmes, state.equipmentProfiles || [], programme?.id);
+  Object.values(details).forEach((error) => { if (error) errors.push(`Programme: ${error}`); });
+  const dayValidation = validateWorkoutDayDrafts(days);
+  if (dayValidation.days) errors.push(`Workout days: ${dayValidation.days}`);
+  Object.entries(dayValidation.byId).forEach(([id, error]) => errors.push(`Workout day ${days.find((day) => day.id === id)?.title || id}: ${error}`));
+  const exerciseValidation = validateProgrammeExercises(days);
+  Object.entries(exerciseValidation).forEach(([id, error]) => errors.push(`Workout day ${days.find((day) => day.id === id)?.title || id}: ${error}`));
+  const allExerciseIds = new Set<string>();
+  days.forEach((day) => day.exercises.forEach((exercise) => {
+    if (allExerciseIds.has(exercise.id)) errors.push(`Exercise ${exercise.name}: duplicate exercise ID.`);
+    allExerciseIds.add(exercise.id);
+    const validation = validateExerciseDraft(exerciseDraft(exercise), state.equipmentProfiles || []);
+    Object.values(validation).forEach((error) => { if (error) errors.push(`Exercise ${exercise.name}: ${error}`); });
+  }));
+  if (programme) {
+    programme.templates.forEach((template) => {
+      if (days.some((day) => day.id === template.id)) return;
+      const reason = workoutDayRemovalReason({ ...template, isExisting: true }, state.sessions);
+      if (reason) errors.push(`Workout day ${template.title}: ${reason}`);
+    });
+    const draftExercises = new Set(days.flatMap((day) => day.exercises.map((exercise) => exercise.id)));
+    programme.templates.flatMap((template) => template.exercises).forEach((exercise) => {
+      if (draftExercises.has(exercise.id)) return;
+      const reason = exerciseRemovalReason(exerciseDraft(exercise), state);
+      if (reason) errors.push(`Exercise ${exercise.name}: ${reason}`);
+    });
+  }
+  return { errors, warnings: [] };
+}
+
+export function saveProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], mode: "create" | "edit", programme: Programme | undefined, makeActive: boolean, programmeId: string, now: string): AppState {
+  const templates = orderedWorkoutDays(days).map(({ isExisting: _isExisting, ...template }) => template);
+  const saved = mode === "create" ? createProgramme(state, draft, programmeId, now, templates) : programme ? updateProgramme(state, programme.id, draft, now, templates) : state;
+  const activeProgrammeId = mode === "edit" && state.activeProgrammeId === programme?.id ? programme?.id : makeActive ? (mode === "create" ? programmeId : programme?.id) : saved.activeProgrammeId;
+  return { ...saved, activeProgrammeId };
+}

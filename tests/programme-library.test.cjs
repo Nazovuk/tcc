@@ -2,7 +2,7 @@ require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, presetWeekdays, updateProgramme, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
+const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, presetWeekdays, saveProgrammeWizard, updateProgramme, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
 const { workoutTemplates } = require("../data/seed.ts");
 
 const primary = createDefaultProgramme(workoutTemplates);
@@ -22,6 +22,28 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.equal(summary.workoutDays, workoutTemplates.length, "card workout-day count comes from programme templates");
   assert.equal(summary.totalExercises, workoutTemplates.reduce((total, template) => total + template.exercises.length, 0), "card exercise total comes from programme templates");
   assert.equal(summary.startDate, primary.startDate, "optional start date is preserved without fabrication");
+}
+
+{
+  const exercise = exerciseFromDraft(Object.assign(exerciseDraft(undefined, "exercise-review"), { name: "Row", muscleGroup: "back", targetSets: "3", targetReps: "8-10", restSeconds: "60", targetWeightKg: "20", maximumWeightKg: "", equipmentProfileId: "" }));
+  const days = [{ ...createWorkoutDayDraft("monday", "template-review"), exercises: [exercise] }];
+  const draft = { name: "Reviewed Programme", description: "", startDate: "", durationWeeks: "", equipmentProfileId: "" };
+  const blank = { programmes: [], activeProgrammeId: undefined, equipmentProfiles, sessions: [], metrics: [], settings: {}, exerciseNotes: {}, deloadDates: [], progression: {}, aiCoach: {} };
+  assert.deepEqual(validateProgrammeWizard(blank, draft, days).errors, [], "final review reruns the complete wizard validation successfully");
+  const created = saveProgrammeWizard(blank, draft, days, "create", undefined, true, "programme-review", "2026-08-01T12:00:00.000Z");
+  assert.equal(created.programmes.length, 1, "final confirmation creates exactly one programme");
+  assert.equal(created.activeProgrammeId, "programme-review", "first programme activates when selected");
+  assert.equal(created.programmes[0].templates[0].id, "template-review", "final confirmation preserves draft template IDs");
+  assert.equal(created.programmes[0].templates[0].exercises[0].id, "exercise-review", "final confirmation preserves draft exercise IDs");
+  const existing = { ...blank, programmes: [primary], activeProgrammeId: primary.id };
+  const second = saveProgrammeWizard(existing, draft, days, "create", undefined, false, "programme-second-review", "2026-08-01T12:00:00.000Z");
+  assert.equal(second.activeProgrammeId, primary.id, "a new programme does not silently replace the active programme");
+  const activated = saveProgrammeWizard(existing, draft, days, "create", undefined, true, "programme-active-review", "2026-08-01T12:00:00.000Z");
+  assert.equal(activated.activeProgrammeId, "programme-active-review", "activation changes only the active programme reference");
+  assert.equal(activated.programmes[0], primary, "activation does not modify the previous programme");
+  const edited = saveProgrammeWizard(existing, { ...draft, name: "Edited active" }, workoutDayDrafts(primary), "edit", primary, false, primary.id, "2026-08-01T12:00:00.000Z");
+  assert.equal(edited.activeProgrammeId, primary.id, "editing an active programme keeps it active");
+  assert.equal(edited.programmes[0].createdAt, primary.createdAt, "final edit preserves createdAt");
 }
 
 {
@@ -154,7 +176,7 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.match(component, /Add Exercise/, "exercise builder supports direct entry");
   assert.match(component, /Move Up/, "exercise builder supports keyboard-accessible reordering");
   assert.match(component, /Continue to Review/, "step three advances without persisting canonical state");
-  assert.match(component, /onClick=\{onBack\}[^>]*>Cancel/, "cancel returns without calling the save path");
+  assert.match(component, /Discard unsaved programme changes/, "cancel confirms unsaved wizard changes without calling the save path");
   assert.doesNotMatch(plan, /<details[\s\S]*?Manage Programme/, "Plan has no nested programme-management disclosure");
   assert.equal((plan.match(/Manage programmes/g) || []).length, 1, "Plan exposes one clear programme-management action");
   assert.match(plan, /onManageProgrammes/, "Plan management action enters the Programme Library");
