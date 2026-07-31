@@ -54,8 +54,13 @@ export async function GET(request: NextRequest) {
       { onConflict: "user_id", ignoreDuplicates: true }
     );
     if (profileError) {
-      if (!googleHealthProof) return redirectWithStatus(request, next, "profile-error");
-      console.error("[google-health] profile upsert failed during proof", profileUpsertDiagnostic(profileError));
+      if (!googleHealthProof && !googleHealthConnect) return redirectWithStatus(request, next, "profile-error");
+      console.error(
+        googleHealthConnect
+          ? "[google-health] profile upsert failed during connection"
+          : "[google-health] profile upsert failed during proof",
+        profileUpsertDiagnostic(profileError)
+      );
     }
     if (googleHealthProof) {
       if (!isGoogleHealthProofConfigured() || !data.session?.provider_token) {

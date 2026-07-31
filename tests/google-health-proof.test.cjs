@@ -121,8 +121,9 @@ verifyRequestForwarding().then(dataProofTests).then(() => {
   assert.match(proofRoute, /supabase\.auth\.getUser\(\)/, "proof route requires an authenticated user");
   assert.match(proofRoute, /consumeGoogleHealthProofSession/, "provider token remains server-only and single-use");
   assert.match(callback, /storeGoogleHealthProofSession/, "callback receives the provider token server-side");
-  assert.match(callback, /if \(!googleHealthProof\) return redirectWithStatus\(request, next, "profile-error"\)/, "ordinary sign-in retains mandatory profile creation");
+  assert.match(callback, /if \(!googleHealthProof && !googleHealthConnect\) return redirectWithStatus\(request, next, "profile-error"\)/, "ordinary sign-in retains mandatory profile creation while both Health flows continue");
   assert.match(callback, /profile upsert failed during proof/, "proof path records a safe profile diagnostic instead of blocking");
+  assert.match(callback, /profile upsert failed during connection/, "production connection records the same safe diagnostic instead of blocking");
   assert.match(callback, /providerRefreshTokenAvailable/, "proof logging records refresh-token availability without logging its value");
   assert.match(callback, /api\/google-health\/test\/data/, "callback directs the one-time token to the data proof");
   assert.match(dataRoute, /consumeGoogleHealthProofSession/, "data proof consumes and invalidates the one-time cookie");
