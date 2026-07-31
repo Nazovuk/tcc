@@ -17,7 +17,6 @@ import {
   ShieldCheck,
   Trash2,
   Undo2,
-  Upload,
   Wand2,
   X
 } from "lucide-react";
@@ -35,6 +34,7 @@ import { InitialAssessmentEditor } from "@/components/initial-assessment-editor"
 import { BaselineAssessmentSummary } from "@/components/baseline-assessment-summary";
 import { MeasurementEntryEditor } from "@/components/measurement-entry-editor";
 import { MeasurementHistory } from "@/components/measurement-history";
+import { BackupRestorePanel } from "@/components/backup-restore-panel";
 import { writeUnitPreferences } from "@/lib/unit-preferences";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
@@ -53,6 +53,7 @@ import {
 } from "@/lib/date-context";
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
+import { canonicalBackupExport } from "@/lib/backup-restore";
 import { canonicalExerciseId, reconcileWorkoutHistory } from "@/lib/history-continuity";
 import { activeProgrammeTemplates, withActiveProgrammeTemplates } from "@/lib/programme";
 import { migratePackage2State } from "@/lib/state-migration";
@@ -189,7 +190,6 @@ export default function Home() {
     lightingConsistency: "unknown",
     postureConsistency: "unknown"
   });
-  const [restoreText, setRestoreText] = useState("");
   const [checkInNotice, setCheckInNotice] = useState<CheckInNotice>();
   const [backupReminderOpen, setBackupReminderOpen] = useState(false);
 
@@ -545,15 +545,20 @@ export default function Home() {
   function exportBackup() {
     const exportedAt = new Date().toISOString();
     const backupState = { ...state, lastBackupAt: exportedAt, backup: recordBackupExport(state.backup, exportedAt) };
-    download("transformation-backup.json", JSON.stringify(backupState, null, 2), "application/json");
+    download("transformation-backup.json", JSON.stringify(canonicalBackupExport(backupState, exportedAt), null, 2), "application/json");
     setState(backupState);
     setBackupReminderOpen(false);
   }
 
-  function restoreBackup() {
-    const parsed = JSON.parse(restoreText) as AppState;
-    setState(normalizeState(parsed));
-    setRestoreText("");
+  function replaceRestoredBackup(next: AppState): boolean {
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(next));
+      setState(next);
+      setBackupReminderOpen(backupReminderDue(next));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   const calories = viewedTemplate ? workoutCalories(viewedTemplate, state.settings.bodyweightKg) : null;
@@ -709,9 +714,8 @@ export default function Home() {
           updateSetting={updateSetting}
           download={download}
           exportBackup={exportBackup}
-          restoreText={restoreText}
-          setRestoreText={setRestoreText}
-          restoreBackup={restoreBackup}
+          normalizeBackup={normalizeState}
+          replaceBackup={replaceRestoredBackup}
           setState={setState}
         />
       )}
@@ -1952,18 +1956,16 @@ function SettingsScreen({
   updateSetting,
   download,
   exportBackup,
-  restoreText,
-  setRestoreText,
-  restoreBackup,
+  normalizeBackup,
+  replaceBackup,
   setState
 }: {
   state: AppState;
   updateSetting: <K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) => void;
   download: (filename: string, text: string, type: string) => void;
   exportBackup: () => void;
-  restoreText: string;
-  setRestoreText: (value: string) => void;
-  restoreBackup: () => void;
+  normalizeBackup: (value: Partial<AppState>) => AppState;
+  replaceBackup: (value: AppState) => boolean;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
 }) {
   return (
@@ -1992,7 +1994,6 @@ function SettingsScreen({
         Show estimated calories
         <ChevronRight size={20} />
       </button>
-      <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Backup and restore</h3>
       <div className="rounded-lg border border-white/10 bg-white/[0.06] p-3 text-sm text-white/65">
         <p className="font-semibold text-white">{state.backup?.lastExportAt || state.lastBackupAt ? "Backup recorded" : "No JSON export recorded"}</p>
         <p className="mt-1 text-xs">Last export: {state.backup?.lastExportAt || state.lastBackupAt ? new Date(state.backup?.lastExportAt || state.lastBackupAt!).toLocaleString() : "Never"}</p>
@@ -2014,16 +2015,7 @@ function SettingsScreen({
           CSV
         </button>
       </div>
-      <textarea
-        value={restoreText}
-        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setRestoreText(event.target.value)}
-        placeholder="Paste JSON backup to restore"
-        className="min-h-24 w-full rounded-lg border border-white/10 bg-white/[0.06] p-3 outline-none focus:border-aqua"
-      />
-      <button onClick={restoreBackup} className="flex h-14 w-full items-center justify-center gap-2 rounded-lg bg-ember font-bold text-night">
-        <Upload size={18} />
-        Restore Backup
-      </button>
+      <BackupRestorePanel state={state} normalize={normalizeBackup} onReplace={replaceBackup} />
       <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Data export</h3>
       <ExternalCoachExportPanel state={state} />
       <div className="rounded-lg border border-white/10 bg-white/[0.06] p-4 text-sm text-white/65">
