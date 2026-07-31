@@ -93,6 +93,11 @@ export function bodyCheckIns(state: Pick<AppState, "bodyMeasurements" | "metrics
   return normalizeBodyCheckIns(state.bodyMeasurements, state.metrics);
 }
 
+/** Canonical-only read path for screens that must never consider legacy migration input. */
+export function canonicalBodyCheckIns(state: Pick<AppState, "bodyMeasurements">): BodyMeasurement[] {
+  return normalizeBodyCheckIns(state.bodyMeasurements, []);
+}
+
 /** Compatibility adapter for legacy visual helpers while reads move to canonical check-ins. */
 export function checkInAsLegacyMetric(checkIn: BodyMeasurement): BodyMetric {
   return {

@@ -1,0 +1,60 @@
+require("./register-typescript.cjs");
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { bodyMetricDelta, formatMetricDelta, programmeConsistencyOverview, strengthOverview } = require("../lib/progress-experience.ts");
+const { defaultSettings, workoutTemplates } = require("../data/seed.ts");
+
+const base = {
+  programmes: [{ id: "programme", name: "Programme", createdAt: "2026-06-01T00:00:00.000Z", updatedAt: "2026-06-01T00:00:00.000Z", version: 1, archived: false, templates: workoutTemplates }],
+  activeProgrammeId: "programme",
+  sessions: [],
+  metrics: [{ id: "legacy-only", date: "2026-07-30", weightKg: 999, waistCm: 999 }],
+  bodyMeasurements: [
+    { id: "one", date: "2026-07-01", bodyWeightKg: 82, waistCm: 92, bodyFatPct: 20, createdAt: "2026-07-01T12:00:00.000Z" },
+    { id: "two", date: "2026-07-08", bodyWeightKg: 81.1, waistCm: 91, createdAt: "2026-07-08T12:00:00.000Z" },
+    { id: "three", date: "2026-07-15", bodyWeightKg: 81, waistCm: 90.5, bodyFatPct: 19, createdAt: "2026-07-15T12:00:00.000Z" }
+  ],
+  settings: defaultSettings,
+  exerciseNotes: {}, deloadDates: [], progression: {}, aiCoach: { preferences: {}, provider: {}, reports: [] }
+};
+
+assert.deepEqual(bodyMetricDelta(base, "weight"), { current: 81, previous: 81.1, delta: -0.1, date: "2026-07-15" }, "weight comparison uses the immediately previous canonical value only");
+assert.deepEqual(bodyMetricDelta(base, "waist"), { current: 90.5, previous: 91, delta: -0.5, date: "2026-07-15" }, "waist comparison uses the immediately previous canonical value only");
+assert.deepEqual(bodyMetricDelta(base, "bodyFat"), { current: 19, previous: 20, delta: -1, date: "2026-07-15" }, "body-fat comparison skips missing values safely");
+assert.equal(formatMetricDelta(-0.9, "kg"), "Down 0.9 kg");
+assert.equal(formatMetricDelta(0, "cm"), "No change");
+assert.equal(formatMetricDelta(undefined, "%"), "No previous measurement");
+assert.equal(bodyMetricDelta({ ...base, bodyMeasurements: [base.bodyMeasurements[0]], metrics: [{ id: "bad", date: "2026-07-31", weightKg: 10, waistCm: 10 }] }, "weight").delta, undefined, "legacy metrics never supply body Progress deltas");
+
+const sessions = [
+  { id: "monday", templateId: "upper-strength", date: "2026-07-27", completed: true, readiness: {}, results: [] },
+  { id: "optional", templateId: "home-pump", date: "2026-08-01", completed: true, readiness: {}, results: [] },
+  { id: "future", templateId: "upper-hypertrophy", date: "2026-07-31", completed: false, readiness: {}, results: [] }
+];
+const consistency = programmeConsistencyOverview({ ...base, sessions }, new Date(2026, 6, 30, 12));
+assert.equal(consistency.current.completedRequired, 1, "completed required workouts are counted");
+assert.equal(consistency.current.scheduledRequired, 3, "only required workouts due by today are scheduled");
+assert.equal(consistency.current.optionalCompleted, 0, "future optional workouts do not affect the current week");
+assert.equal(consistency.current.status, "In Progress", "future sessions are not marked missed");
+assert.equal(consistency.weeks.length, 8, "consistency detail is bounded to eight weeks");
+assert.equal(consistency.hasActiveProgramme, true);
+assert.equal(programmeConsistencyOverview({ ...base, activeProgrammeId: undefined }, new Date(2026, 6, 30, 12)).hasActiveProgramme, false, "consistency requires an explicit active programme");
+const fourWeekSessions = ["2026-06-29", "2026-07-06", "2026-07-13", "2026-07-20"].map((date, index) => ({ id: `week-${index}`, templateId: "upper-strength", date, completed: true, readiness: {}, results: [] }));
+assert.equal(programmeConsistencyOverview({ ...base, sessions: fourWeekSessions }, new Date(2026, 6, 30, 12)).fourWeekPercentage, 20, "four completed weeks aggregate required-workout completion without counting optional sessions");
+
+const bench = workoutTemplates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "bench-press");
+const strength = strengthOverview({ ...base, sessions: [
+  { id: "strength-one", templateId: "upper-strength", date: "2026-07-06", completed: true, readiness: {}, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-07-06T12:00:00.000Z", targetWeightKg: 70, completedWeightKg: 70, nextWeightKg: 70, calories: 1 }] },
+  { id: "strength-two", templateId: "upper-strength", date: "2026-07-13", completed: true, readiness: {}, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-07-13T12:00:00.000Z", targetWeightKg: 72.5, completedWeightKg: 72.5, nextWeightKg: 72.5, calories: 1 }] }
+] }, workoutTemplates, "2026-07-30");
+assert.equal(strength.improving, 1, "strength summary uses successful completed loads only");
+assert.equal(strength.strongestImprovement.name, "Bench Press");
+
+const dashboard = fs.readFileSync("components/strength-progress-dashboard.tsx", "utf8");
+assert.match(dashboard, /\["overview", "strength", "body", "consistency"\]/, "detail navigation includes the four Progress views");
+assert.match(dashboard, /See whether your training, body measurements and consistency/, "overview has the intended supporting explanation");
+assert.match(dashboard, /canonicalBodyCheckIns\(state\)/, "Body detail reads canonical check-ins");
+assert.doesNotMatch(dashboard, /state\.metrics/, "Progress screen does not read legacy metrics");
+
+console.log("progress experience tests passed");

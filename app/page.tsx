@@ -690,7 +690,7 @@ export default function Home() {
       {activeTab === "calendar" && programmeView === "library" && <ProgrammeLibrary state={state} notice={programmeNotice} onBack={() => setProgrammeView("plan")} onCreate={() => { setProgrammeNotice(undefined); setProgrammeView("create"); }} onEdit={(programmeId) => { setProgrammeNotice(undefined); setProgrammeEntryId(programmeId); setProgrammeView("edit"); }} />}
       {activeTab === "calendar" && programmeView === "create" && <ProgrammeSetupForm state={state} mode="create" onBack={() => setProgrammeView("library")} onSaved={(nextState) => { setState(nextState); setProgrammeNotice("Programme created."); setProgrammeView("library"); }} />}
       {activeTab === "calendar" && programmeView === "edit" && <ProgrammeSetupForm state={state} mode="edit" programme={state.programmes.find((programme) => programme.id === programmeEntryId)} onBack={() => setProgrammeView("library")} onSaved={(nextState) => { setState(nextState); setProgrammeNotice("Programme saved."); setProgrammeView("library"); }} />}
-      {activeTab === "dashboard" && <StrengthProgressDashboard state={state} today={todayIso} />}
+      {activeTab === "dashboard" && <StrengthProgressDashboard state={state} today={todayIso} onOpenProgrammes={() => { setActiveTab("calendar"); setProgrammeView("library"); }} />}
       {activeTab === "metrics" && (
         <MetricsScreen
           state={state}
