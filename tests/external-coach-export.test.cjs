@@ -122,12 +122,12 @@ function state() {
     lastBackupAt: "2026-07-01T12:00:00.000Z"
   };
   const migrated = migratePackage2State(oldExport);
-  assert.equal(migrated.schemaVersion, 6);
+  assert.equal(migrated.schemaVersion, 7);
   assert.equal(migrated.sessions, oldExport.sessions, "workout history must be preserved");
   assert.equal(migrated.progression, oldExport.progression, "progression state must be preserved");
   assert.equal(migrated.lastBackupAt, oldExport.lastBackupAt);
-  assert.equal(migrated.metrics[0].photoFront, photo, "existing photo data must be preserved");
-  assert.equal(migrated.metrics[0].photoMetadata.front.viewType, "front");
+  assert.equal(migrated.bodyMeasurements[0].photoFront, photo, "existing photo data must be preserved");
+  assert.equal(migrated.bodyMeasurements[0].photoMetadata.front.viewType, "front");
   assert.equal(migrated.aiCoach.preferences.enabled, false);
   assert.equal(migrated.aiCoach.preferences.includeProgressPhotos, false);
   assert.equal(migrated.aiCoach.reports.length, 0);

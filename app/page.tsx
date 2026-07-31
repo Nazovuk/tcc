@@ -39,6 +39,7 @@ import { writeUnitPreferences } from "@/lib/unit-preferences";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
+import { bodyCheckIns, checkInsAsLegacyMetrics, normalizeBodyCheckIns } from "@/lib/body-checkins";
 import {
   localDateKey,
   nextProgrammedWorkout,
@@ -139,10 +140,11 @@ const defaultReadiness: WorkoutSession["readiness"] = {
 };
 
 const emptyState: AppState = {
-  schemaVersion: 6,
+  schemaVersion: 7,
   programmes: [],
   sessions: [],
-  metrics: defaultMetrics,
+  metrics: [],
+  bodyMeasurements: normalizeBodyCheckIns([], defaultMetrics),
   settings: defaultSettings,
   exerciseNotes: {},
   deloadDates: [],
@@ -249,7 +251,9 @@ export default function Home() {
   const activeProgress = activeExercise ? state.progression[activeExercise.id] : undefined;
   const completedIds = new Set(viewedSession?.results.map((result) => result.exerciseId) || []);
   const isViewedDeloaded = isAutomaticDeloadActive(activeProgress, viewedDateIso);
-  const checkInMissing = shouldShowCheckInReminder(state.metrics, today);
+  const canonicalCheckIns = bodyCheckIns(state);
+  const displayMetrics = checkInsAsLegacyMetrics(canonicalCheckIns);
+  const checkInMissing = shouldShowCheckInReminder(displayMetrics, today);
   const lastAction = viewedSession?.results.at(-1);
   const canUndoLastAction = Boolean(
     lastAction &&
@@ -258,10 +262,10 @@ export default function Home() {
           lastRecordedContext.templateId === viewedTemplate?.id &&
           lastRecordedContext.exerciseId === lastAction.exerciseId))
   );
-  const latestMetric = [...state.metrics].sort((a, b) => b.date.localeCompare(a.date))[0];
-  const startMetric = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date))[0];
+  const latestMetric = [...displayMetrics].sort((a, b) => b.date.localeCompare(a.date))[0];
+  const startMetric = [...displayMetrics].sort((a, b) => a.date.localeCompare(b.date))[0];
   const consistency = workoutConsistency(state, today);
-  const plateau = plateauDetected(state.metrics, consistency);
+  const plateau = plateauDetected(displayMetrics, consistency);
   const latestCoachReport = latestAICoachReport(state.aiCoach);
   const currentCoachReport = latestCoachReport && isCurrentCoachReport(latestCoachReport.generatedAt) ? latestCoachReport : undefined;
 
@@ -430,8 +434,9 @@ export default function Home() {
 
   function addMetric() {
     const date = metricDraft.date || latestSundayIso();
-    const sameDateMetrics = state.metrics.filter((metric) => metric.date === date);
-    const existing = state.metrics.find((metric) => metric.id === metricDraft.id) || sameDateMetrics.at(-1);
+    const sameDateMetrics = displayMetrics.filter((metric) => metric.date === date);
+    const existing = displayMetrics.find((metric) => metric.id === metricDraft.id) || sameDateMetrics.at(-1);
+    const existingCheckIn = canonicalCheckIns.find((checkIn) => checkIn.id === existing?.id);
     const photoFront = metricDraft.photoFront || existing?.photoFront;
     const photoSide = metricDraft.photoSide || existing?.photoSide;
     const photoBack = metricDraft.photoBack || existing?.photoBack;
@@ -486,7 +491,28 @@ export default function Home() {
     }
     setState((current) => ({
       ...current,
-      metrics: [...current.metrics.filter((item) => item.date !== date && item.id !== metricId), metric],
+      metrics: [],
+      bodyMeasurements: [
+        ...(current.bodyMeasurements || []).filter((item) => item.id !== metricId),
+        {
+          ...existingCheckIn,
+          id: metricId,
+          date,
+          bodyWeightKg: metric.weightKg,
+          waistCm: metric.waistCm,
+          neckCm: metric.neckCm,
+          chestCm: metric.chestCm,
+          leftThighCm: metric.thighCm,
+          notes: metric.notes,
+          photoFront: metric.photoFront,
+          photoSide: metric.photoSide,
+          photoBack: metric.photoBack,
+          photoMetadata: metric.photoMetadata,
+          createdAt: existingCheckIn?.createdAt || new Date().toISOString(),
+          updatedAt: metric.updatedAt,
+          cloudUpdatedAt: metric.cloudUpdatedAt
+        }
+      ],
       backup: recordMeaningfulChange(current.backup, new Date().toISOString())
     }));
     setMetricDraft((draft) => ({ ...draft, id: metricId }));
@@ -498,7 +524,8 @@ export default function Home() {
     const deletedAt = new Date().toISOString();
     setState((current) => ({
       ...current,
-      metrics: current.metrics.filter((item) => item.id !== metric.id),
+      metrics: [],
+      bodyMeasurements: (current.bodyMeasurements || []).filter((item) => item.id !== metric.id),
       tombstones: [...(current.tombstones || []).filter((item) => item.clientEntityId !== metric.id), { id: crypto.randomUUID(), entityType: "body_measurement", clientEntityId: metric.id, deletedAt }],
       backup: recordMeaningfulChange(current.backup, deletedAt)
     }));
@@ -611,7 +638,7 @@ export default function Home() {
               date={viewedDateIso}
               templates={activeTemplates}
               sessions={state.sessions}
-              metrics={state.metrics}
+              metrics={displayMetrics}
               viewingMode={viewedMode}
             />
           ) : (
@@ -1457,7 +1484,7 @@ function DashboardScreen({
   const strengthProgressionSessions = state.sessions.filter((session) =>
     session.results.some((result) => result.status === "done" && result.nextWeightKg > result.targetWeightKg)
   ).length;
-  const transformation = transformationSummary(state.metrics, state.settings.goalWaistMinCm, state.settings.goalWaistMaxCm);
+  const transformation = transformationSummary(checkInsAsLegacyMetrics(bodyCheckIns(state)), state.settings.goalWaistMinCm, state.settings.goalWaistMaxCm);
 
   return (
     <section className="space-y-4 pt-4">
@@ -1635,8 +1662,9 @@ function MetricsScreen({
   const [editingMetricId, setEditingMetricId] = useState<string>();
   const [measurementEditorOpen, setMeasurementEditorOpen] = useState(false);
   const checkInFormRef = useRef<HTMLFormElement>(null);
-  const sorted = [...state.metrics].sort((a, b) => b.date.localeCompare(a.date));
-  const existingForDate = state.metrics.find((metric) => metric.id === metricDraft.id) || state.metrics.find((metric) => metric.date === metricDraft.date);
+  const canonicalMetrics = checkInsAsLegacyMetrics(bodyCheckIns(state));
+  const sorted = [...canonicalMetrics].sort((a, b) => b.date.localeCompare(a.date));
+  const existingForDate = canonicalMetrics.find((metric) => metric.id === metricDraft.id) || canonicalMetrics.find((metric) => metric.date === metricDraft.date);
 
   useEffect(() => {
     bodyEditDiagnostic("history-rendered", metricDraft.id, { historyCount: sorted.length });
@@ -1652,7 +1680,7 @@ function MetricsScreen({
   }, [editingMetricId, metricDraft.id]);
 
   function applyDate(value: string) {
-    const existing = state.metrics.find((metric) => metric.date === value);
+    const existing = canonicalMetrics.find((metric) => metric.date === value);
     setMetricDraft({
       id: existing?.id,
       date: value,
@@ -1979,7 +2007,7 @@ function SettingsScreen({
           JSON
         </button>
         <button
-          onClick={() => download("body-metrics.csv", exportCsv(state.metrics), "text/csv")}
+          onClick={() => download("body-metrics.csv", exportCsv(checkInsAsLegacyMetrics(bodyCheckIns(state))), "text/csv")}
           className="flex h-14 items-center justify-center gap-2 rounded-lg bg-white/[0.08] font-bold text-white"
         >
           <Download size={18} />
@@ -2089,17 +2117,17 @@ function normalizeState(state: Partial<AppState>): AppState {
   const progression = mergeProgression(history.progression, templates, migrated.deloadDates || []);
   const syncedTemplates = syncTemplatesWithProgression(templates, progression);
   return {
-    schemaVersion: 6,
+    schemaVersion: 7,
     programmes: withActiveProgrammeTemplates(migrated, syncedTemplates).programmes,
     activeProgrammeId: migrated.activeProgrammeId,
     sessions: history.sessions,
-    metrics: dedupeMetrics(migrated.metrics || defaultMetrics),
+    metrics: [],
     tombstones: migrated.tombstones || [],
     settings: { ...defaultSettings, ...(migrated.settings || {}) },
     userProfile: migrated.userProfile,
     equipmentProfiles: migrated.equipmentProfiles || [],
     initialAssessment: migrated.initialAssessment,
-    bodyMeasurements: Array.isArray(migrated.bodyMeasurements) ? migrated.bodyMeasurements : [],
+    bodyMeasurements: normalizeBodyCheckIns(migrated.bodyMeasurements, migrated.metrics),
     exerciseNotes: migrated.exerciseNotes || {},
     deloadDates: migrated.deloadDates || [],
     progression,

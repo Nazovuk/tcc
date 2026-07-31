@@ -92,7 +92,29 @@ export type EquipmentId = (typeof equipmentCatalogue)[number]["id"];
 export interface EquipmentConstraints { dumbbellQuantity?: number; dumbbellPairAvailable?: boolean; maxDumbbellWeightKg?: number; maxCombinedDumbbellLoadKg?: number; maxBarbellLoadKg?: number; totalPlateWeightKg?: number; adjustableBench?: boolean; resistanceBandsAvailable?: boolean; notes?: string; }
 export interface EquipmentProfile { id: string; name: string; description?: string; active: boolean; availableEquipment: EquipmentId[]; constraints: EquipmentConstraints; createdAt: string; updatedAt: string; }
 export interface InitialAssessment { id: string; bodyWeightKg: number; waistCm: number; chestCm?: number; hipCm?: number; leftUpperArmCm?: number; rightUpperArmCm?: number; leftThighCm?: number; rightThighCm?: number; bodyFatPct?: number; createdAt: string; updatedAt: string; }
-export interface BodyMeasurement { id: string; date: string; bodyWeightKg: number; waistCm: number; chestCm?: number; hipCm?: number; leftUpperArmCm?: number; rightUpperArmCm?: number; leftThighCm?: number; rightThighCm?: number; bodyFatPct?: number; createdAt: string; }
+/** The one durable, dated check-in record used by Body, Progress, cloud sync and exports. */
+export interface BodyMeasurement {
+  id: string;
+  date: string;
+  bodyWeightKg: number;
+  waistCm: number;
+  neckCm?: number;
+  chestCm?: number;
+  hipCm?: number;
+  leftUpperArmCm?: number;
+  rightUpperArmCm?: number;
+  leftThighCm?: number;
+  rightThighCm?: number;
+  bodyFatPct?: number;
+  notes?: string;
+  photoFront?: string;
+  photoSide?: string;
+  photoBack?: string;
+  photoMetadata?: Partial<Record<ProgressPhotoView, ProgressPhotoMetadata>>;
+  createdAt: string;
+  updatedAt?: string;
+  cloudUpdatedAt?: string;
+}
 
 export interface WorkoutTemplate {
   id: string;

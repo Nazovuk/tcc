@@ -55,16 +55,16 @@ assert.equal(prepared.measurements[0].thigh_cm, 58, "thigh is a durable typed bo
 assert.equal(prepared.measurements[0].notes, "Zero is deliberate test data.", "notes are a durable typed body field");
 assert.equal(prepared.measurements[0].photo_metadata.front.viewType, "front", "photo metadata is durable while photo files stay local");
 const sparseBody = prepareCloudImport({ ...fixture, metrics: [{ id: "metric-missing", date: "2026-07-22", weightKg: Number.NaN, waistCm: Number.NaN }] }, "00000000-0000-4000-a000-000000000001", "Europe/London");
-assert.equal(sparseBody.measurements[0].weight_kg, null, "missing weight remains null rather than zero");
-assert.equal(sparseBody.measurements[0].waist_cm, null, "missing waist remains null rather than zero");
+assert.equal(sparseBody.measurements.length, 0, "invalid required body values are excluded rather than converted to zero");
 
 const hydrated = hydrateCloudState(fixture, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
 assert.equal(hydrated.sessions[0].results[0].exerciseId, "leg-press", "cloud hydration retains canonical exercise IDs");
 assert.equal(hydrated.progression["leg-press"].currentTargetWeightKg, 300, "completed cloud history wins over template default progression");
-assert.equal(hydrated.metrics[0].waistCm, 0, "cloud hydration preserves zero instead of converting it to missing");
-assert.equal(hydrated.metrics[0].neckCm, 40, "cloud hydration preserves neck");
-assert.equal(hydrated.metrics[0].chestCm, 101, "cloud hydration preserves chest");
-assert.equal(hydrated.metrics[0].thighCm, 58, "cloud hydration preserves thigh");
+assert.equal(hydrated.metrics.length, 0, "legacy metrics are no longer a writable cloud hydration target");
+assert.equal(hydrated.bodyMeasurements[0].waistCm, 0, "cloud hydration preserves zero instead of converting it to missing");
+assert.equal(hydrated.bodyMeasurements[0].neckCm, 40, "cloud hydration preserves neck");
+assert.equal(hydrated.bodyMeasurements[0].chestCm, 101, "cloud hydration preserves chest");
+assert.equal(hydrated.bodyMeasurements[0].leftThighCm, 58, "legacy thigh data remains available in the canonical shape");
 assert.equal(hydrateCloudState(hydrated, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements }).sessions.length, 1, "repeat hydration does not duplicate sessions");
 
 const migration = fs.readFileSync("supabase/migrations/20260729210000_phase_b_cloud_sync.sql", "utf8");
@@ -85,7 +85,6 @@ assert.match(migration, /No sequence grants are needed/, "UUID primary keys avoi
 assert.doesNotMatch(migration, /Google Health|fitness\.activity|fitness\.body/i, "Phase B introduces no Google Health code");
 
 const types = fs.readFileSync("lib/types.ts", "utf8");
-assert.match(types, /weightKg: number;[\s\S]*waistCm: number;[\s\S]*neckCm\?: number;[\s\S]*chestCm\?: number;[\s\S]*thighCm\?: number;[\s\S]*notes\?: string;[\s\S]*photoMetadata\?/, "all durable BodyMetric fields are represented");
-assert.doesNotMatch(types, /bodyFatPercent|bodyFatPercentage/, "body fat is not a stored BodyMetric field");
+assert.match(types, /bodyWeightKg: number;[\s\S]*waistCm: number;[\s\S]*neckCm\?: number;[\s\S]*chestCm\?: number;[\s\S]*hipCm\?: number;[\s\S]*bodyFatPct\?: number;[\s\S]*notes\?: string;[\s\S]*photoMetadata\?/, "all durable canonical check-in fields are represented");
 
 console.log("cloud sync tests passed");

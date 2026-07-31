@@ -33,7 +33,7 @@ const legacyState = {
 };
 
 const migrated = migratePackage2State(legacyState);
-assert.equal(migrated.schemaVersion, 6, "progression configuration migration advances the local schema");
+assert.equal(migrated.schemaVersion, 7, "canonical body check-in migration advances the local schema");
 assert.equal(migrated.programmes.length, 1, "legacy templates become exactly one programme");
 assert.equal(migrated.activeProgrammeId, DEFAULT_PROGRAMME_ID, "migration selects the generated programme");
 assert.equal(migrated.programmes[0].name, "Transformation Command Center", "migration supplies the existing programme name");

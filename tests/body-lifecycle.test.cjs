@@ -27,7 +27,7 @@ assert.equal(prepared.measurements[0].neck_cm, 40, "optional neck value round-tr
 assert.equal(prepared.measurements[0].photo_metadata.front.viewType, "front", "safe photo metadata round-trips without a photo file");
 
 const deletedSnapshot = { ...prepared, state: prepared.cloudState, tombstones: [{ id: "tombstone-1", user_id: "00000000-0000-4000-a000-000000000001", entity_type: "body_measurement", client_entity_id: "body-1", deleted_at: "2026-07-30T10:00:00.000Z" }] };
-assert.equal(hydrateCloudState(state, deletedSnapshot).metrics.length, 0, "tombstones are applied before measurements hydrate");
+assert.equal(hydrateCloudState(state, deletedSnapshot).bodyMeasurements.length, 0, "tombstones are applied before measurements hydrate");
 
 const page = fs.readFileSync("app/page.tsx", "utf8");
 assert.match(page, /kind: "saved" \| "updated" \| "merged" \| "unchanged"/, "check-in messaging records the actual save outcome");

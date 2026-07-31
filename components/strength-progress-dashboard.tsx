@@ -4,6 +4,7 @@ import { ChevronDown, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { activeProgrammeExercises, buildStrengthDashboardData, strengthSelectorExercises, strengthStatusForExercise, type StrengthHistoryEntry } from "@/lib/strength-progress";
 import { activeProgrammeTemplates } from "@/lib/programme";
+import { bodyCheckIns, bodyTrendValues } from "@/lib/body-checkins";
 import { AppState } from "@/lib/types";
 
 const selectedExerciseStorageKey = "tcc-progress-exercise-v1";
@@ -111,7 +112,7 @@ export function StrengthProgressDashboard({ state, today }: { state: AppState; t
         {(["body", "strength"] as ProgressView[]).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)} className={`h-10 rounded-md text-sm font-bold capitalize ${view === item ? "bg-moss text-night" : "text-white/65"}`}>{item}</button>)}
       </div>
 
-      {view === "body" ? <BodyProgress metrics={state.metrics} settings={state.settings} /> : (!exercises.length || !selectedExercise || !data || !status) ? <div className="rounded-lg border border-white/10 bg-white/[0.06] p-5 text-sm text-white/65">No load-tracked exercises are available in the active programme.</div> : <>
+      {view === "body" ? <BodyProgress state={state} /> : (!exercises.length || !selectedExercise || !data || !status) ? <div className="rounded-lg border border-white/10 bg-white/[0.06] p-5 text-sm text-white/65">No load-tracked exercises are available in the active programme.</div> : <>
 
       <div className="relative">
         <button type="button" onClick={() => setSelectorOpen((open) => !open)} className="flex h-11 w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.06] px-3 text-left font-bold"><span className="truncate">{selectorEntries.find((entry) => entry.exercise.id === selectedExercise.id)?.label || selectedExercise.name}</span><ChevronDown size={17} className="text-aqua" /></button>
@@ -154,31 +155,31 @@ function Line({ label, value }: { label: string; value: string }) {
   return <div className="flex items-center justify-between gap-4 rounded-md bg-night/55 px-3 py-2 text-sm"><span className="text-white/55">{label}</span><span className="text-right font-bold">{value}</span></div>;
 }
 
-function BodyProgress({ metrics, settings }: Pick<AppState, "metrics" | "settings">) {
-  const [trend, setTrend] = useState<"weight" | "waist">("weight");
-  const records = useMemo(() => Array.from(new Map(metrics.map((metric) => [metric.date, metric])).values()).sort((a, b) => a.date.localeCompare(b.date)), [metrics]);
+function BodyProgress({ state }: { state: AppState }) {
+  const [trend, setTrend] = useState<"weight" | "waist" | "bodyFat">("weight");
+  const records = useMemo(() => bodyCheckIns(state), [state]);
+  const settings = state.settings;
   const first = records[0];
   const latest = records.at(-1);
   const photos = records.flatMap((metric) => [metric.photoFront, metric.photoSide, metric.photoBack].filter(Boolean).map((photo) => ({ photo: photo!, date: metric.date })));
-  const value = trend === "weight" ? latest?.weightKg : latest?.waistCm;
-  const start = trend === "weight" ? first?.weightKg : first?.waistCm;
-  const unit = trend === "weight" ? "kg" : "cm";
-  const values = records.map((metric) => trend === "weight" ? metric.weightKg : metric.waistCm);
+  const unit = trend === "weight" ? "kg" : trend === "waist" ? "cm" : "%";
+  const pointsForTrend = useMemo(() => bodyTrendValues(records, trend), [records, trend]);
+  const values = pointsForTrend.map((point) => point.value);
   const min = values.length ? Math.min(...values) : 0;
   const max = values.length ? Math.max(...values) : 0;
   const spread = Math.max(1, max - min);
   const points = values.map((point, index) => `${8 + (index / Math.max(1, values.length - 1)) * 84},${88 - ((point - min) / spread) * 66}`).join(" ");
   const change = (current?: number, baseline?: number) => current !== undefined && baseline !== undefined ? Number((current - baseline).toFixed(1)) : undefined;
-  const weightChange = change(latest?.weightKg, first?.weightKg);
+  const weightChange = change(latest?.bodyWeightKg, first?.bodyWeightKg);
   const waistChange = change(latest?.waistCm, first?.waistCm);
   return <div className="space-y-4">
     <section className="rounded-lg border border-moss/30 bg-moss/10 p-4">
       <div className="grid grid-cols-2 gap-4">
-        <BodyKpi label="Weight" current={latest?.weightKg} start={first?.weightKg} change={weightChange} unit="kg" />
+        <BodyKpi label="Weight" current={latest?.bodyWeightKg} start={first?.bodyWeightKg} change={weightChange} unit="kg" />
         <BodyKpi label="Waist" current={latest?.waistCm} start={first?.waistCm} change={waistChange} unit="cm" target={`${settings.goalWaistMinCm}-${settings.goalWaistMaxCm} cm`} />
       </div>
     </section>
-    <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">Body Trend</h3><div className="flex rounded-md bg-night/55 p-1">{(["weight", "waist"] as const).map((item) => <button key={item} onClick={() => setTrend(item)} className={`h-8 rounded px-3 text-xs font-bold capitalize ${trend === item ? "bg-moss text-night" : "text-white/60"}`}>{item}</button>)}</div></div>{values.length < 2 ? <p className="py-8 text-center text-sm text-white/55">Add two measurements on the Body page to see a trend.</p> : <div className="mt-4"><div className="flex justify-between text-xs text-white/50"><span>{min} {unit}</span><span>{max} {unit}</span></div><svg viewBox="0 0 100 100" className="mt-2 h-44 w-full" role="img" aria-label={`${trend} trend`}><path d="M 8 88 H 92" stroke="currentColor" strokeOpacity=".15" strokeWidth=".6" /><polyline points={points} fill="none" className="stroke-aqua" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg><div className="flex justify-between text-xs text-white/50"><span>{formatDate(first!.date)}</span><span>{formatDate(latest!.date)}</span></div></div>}</section>
+    <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-bold">Body Trend</h3><div className="flex rounded-md bg-night/55 p-1">{(["weight", "waist", "bodyFat"] as const).map((item) => <button key={item} onClick={() => setTrend(item)} className={`h-8 rounded px-3 text-xs font-bold ${trend === item ? "bg-moss text-night" : "text-white/60"}`}>{item === "bodyFat" ? "Body fat" : item}</button>)}</div></div>{values.length < 2 ? <p className="py-8 text-center text-sm text-white/55">Add two measurements on the Body page to see a trend.</p> : <div className="mt-4"><div className="flex justify-between text-xs text-white/50"><span>{min} {unit}</span><span>{max} {unit}</span></div><svg viewBox="0 0 100 100" className="mt-2 h-44 w-full" role="img" aria-label={`${trend} trend`}><path d="M 8 88 H 92" stroke="currentColor" strokeOpacity=".15" strokeWidth=".6" /><polyline points={points} fill="none" className="stroke-aqua" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg><div className="flex justify-between text-xs text-white/50"><span>{formatDate(pointsForTrend[0]!.date)}</span><span>{formatDate(pointsForTrend.at(-1)!.date)}</span></div></div>}</section>
     {photos.length ? <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4"><h3 className="font-bold">Progress Photos</h3><div className="mt-3 grid grid-cols-2 gap-2"><Photo label="Before" item={photos[0]} /><Photo label="Latest" item={photos.at(-1)!} /></div></section> : <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4 text-sm text-white/60">No progress photos yet. Add them from the Body page when you are ready.</section>}
     <section className="grid grid-cols-2 gap-2"><Metric label="First measurement" value={first ? formatDate(first.date) : "--"} /><Metric label="Latest measurement" value={latest ? formatDate(latest.date) : "--"} /><Metric label="Weight change" value={weightChange === undefined ? "--" : `${weightChange >= 0 ? "+" : ""}${weightChange} kg`} /><Metric label="Waist change" value={waistChange === undefined ? "--" : `${waistChange >= 0 ? "+" : ""}${waistChange} cm`} /></section>
   </div>;

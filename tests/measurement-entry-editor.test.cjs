@@ -5,7 +5,7 @@ const editor = fs.readFileSync("components/measurement-entry-editor.tsx", "utf8"
 const types = fs.readFileSync("lib/types.ts", "utf8");
 const page = fs.readFileSync("app/page.tsx", "utf8");
 
-assert.match(types, /interface BodyMeasurement \{ id: string; date: string; bodyWeightKg: number; waistCm: number;/, "body measurements have a canonical typed record");
+assert.match(types, /interface BodyMeasurement \{[\s\S]*bodyWeightKg: number;[\s\S]*waistCm: number;/, "body measurements have a canonical typed record");
 assert.match(types, /bodyMeasurements\?: BodyMeasurement\[\];/, "AppState owns the canonical body measurement collection");
 assert.match(editor, /id: crypto\.randomUUID\(\)/, "a new measurement ID is created only in the save path");
 assert.match(editor, /parseRequired\("bodyWeight", "Body weight"\)/, "body weight is required and positive");
@@ -16,7 +16,7 @@ assert.match(editor, /bodyWeightKg: weight \/ weightMultiplier/, "weight saves c
 assert.match(editor, /waistCm: waist \/ measurementMultiplier/, "circumferences save canonically in centimetres");
 assert.match(editor, /onClick=\{onCancel\}/, "cancel discards the entry draft");
 assert.match(page, /onSaveBodyMeasurement=\{\(measurement\) => setState\(\(current\) => \(\{ \.\.\.current, bodyMeasurements: \[\.\.\.\(Array\.isArray\(current\.bodyMeasurements\) \? current\.bodyMeasurements : \[\]\), measurement\] \}\)\)\}/, "save appends only a new canonical body measurement");
-assert.match(page, /bodyMeasurements: Array\.isArray\(migrated\.bodyMeasurements\) \? migrated\.bodyMeasurements : \[\]/, "saved measurements survive state normalization on reload");
+assert.match(page, /bodyMeasurements: normalizeBodyCheckIns\(migrated\.bodyMeasurements, migrated\.metrics\)/, "saved measurements survive state normalization on reload");
 assert.match(page, />Add Measurement</, "Body exposes the new measurement editor action");
 
 console.log("measurement entry editor tests passed");

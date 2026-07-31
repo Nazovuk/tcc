@@ -30,6 +30,7 @@ import {
   selectProgressPhotos
 } from "@/lib/photo-analysis";
 import { AICoachPreferences, AICoachReport, AppState, BodyMetric, ProgressPhotoView } from "@/lib/types";
+import { bodyCheckIns, checkInsAsLegacyMetrics } from "@/lib/body-checkins";
 
 type StateSetter = Dispatch<SetStateAction<AppState>>;
 
@@ -109,14 +110,15 @@ export function AICoachProgressPanel({
   const [photoMode, setPhotoMode] = useState<PhotoComparisonMode>("previous");
   const [baselineCheckInId, setBaselineCheckInId] = useState("");
   const preferences = state.aiCoach.preferences;
+  const canonicalMetrics = useMemo(() => checkInsAsLegacyMetrics(bodyCheckIns(state)), [state]);
   const primaryAction = aiCoachPrimaryAction(state.aiCoach);
   const snapshot = useMemo(() => buildAICoachSnapshot(state, preferences), [state, preferences]);
   const photoSelection = useMemo(
     () =>
       preferences.includeProgressPhotos
-        ? selectProgressPhotos(state.metrics, photoMode, baselineCheckInId)
+        ? selectProgressPhotos(canonicalMetrics, photoMode, baselineCheckInId)
         : selectProgressPhotos([], "latest"),
-    [baselineCheckInId, photoMode, preferences.includeProgressPhotos, state.metrics]
+    [baselineCheckInId, canonicalMetrics, photoMode, preferences.includeProgressPhotos]
   );
   const fingerprint = useMemo(
     () => fingerprintCoachInput(snapshot, photoFingerprintDescriptors(photoSelection)),
@@ -292,7 +294,7 @@ export function AICoachProgressPanel({
           AI connection not configured. A ChatGPT subscription does not configure this app connection.
         </div>
       ) : null}
-      {state.metrics.length < 2 ? (
+      {canonicalMetrics.length < 2 ? (
         <div className="mt-3 flex gap-2 rounded-md bg-night/50 p-3 text-xs text-white/60">
           <Info size={16} className="shrink-0 text-aqua" />
           Fewer than two check-ins are available. The coach can still review training, but body-trend confidence will be limited.
@@ -449,7 +451,7 @@ export function AICoachProgressPanel({
       {showFullReport && latest ? (
         <FullReportDialog
           report={latest}
-          metrics={state.metrics}
+          metrics={canonicalMetrics}
           consentAcceptedAt={preferences.consentAcceptedAt}
           onRemovePhotoAnalysis={() => removePhotoAnalysis(latest.id)}
           onClose={() => setShowFullReport(false)}
@@ -478,7 +480,7 @@ function PhotoSelectionControls({
   matchedViews: ProgressPhotoView[];
   limitations: string[];
 }) {
-  const photoMetrics = state.metrics
+  const photoMetrics = checkInsAsLegacyMetrics(bodyCheckIns(state))
     .filter((metric) => metric.photoFront || metric.photoSide || metric.photoBack)
     .sort((a, b) => a.date.localeCompare(b.date));
   const latestId = photoMetrics.at(-1)?.id;

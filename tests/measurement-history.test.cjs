@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const history = fs.readFileSync("components/measurement-history.tsx", "utf8");
 const page = fs.readFileSync("app/page.tsx", "utf8");
 
-assert.match(history, /Array\.isArray\(state\.bodyMeasurements\) \? state\.bodyMeasurements : \[\]/, "history reads only the canonical body measurement collection");
+assert.match(history, /bodyCheckIns\(state\)/, "history reads only the canonical body measurement collection");
 assert.match(history, /\.sort\(\(left, right\) => right\.date\.localeCompare\(left\.date\)\)/, "history is ordered newest first");
 assert.match(history, /Body weight/, "required body weight renders");
 assert.match(history, /Waist/, "required waist renders");

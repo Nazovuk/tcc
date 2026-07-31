@@ -1,6 +1,7 @@
 "use client";
 
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
+import { bodyCheckIns } from "@/lib/body-checkins";
 import { AppState, BodyMeasurement } from "@/lib/types";
 
 const poundsPerKilogram = 2.2046226218;
@@ -36,7 +37,7 @@ export function MeasurementHistory({ state, onAddMeasurement, showAddAction = tr
   const measurementMultiplier = preferences.measurementUnit === "in" ? inchesPerCentimetre : 1;
   const weightUnit = preferences.weightUnit === "lb" ? "lb" : "kg";
   const measurementUnit = preferences.measurementUnit === "in" ? "in" : "cm";
-  const measurements = (Array.isArray(state.bodyMeasurements) ? state.bodyMeasurements : [])
+  const measurements = bodyCheckIns(state)
     .filter(validMeasurement)
     .sort((left, right) => right.date.localeCompare(left.date));
 
@@ -53,6 +54,7 @@ export function MeasurementHistory({ state, onAddMeasurement, showAddAction = tr
           {measurements.map((measurement) => {
             const optional = [
               ["Body fat", validPositiveNumber(measurement.bodyFatPct) ? `${measurement.bodyFatPct}%` : undefined],
+              ["Neck", validPositiveNumber(measurement.neckCm) ? display(measurement.neckCm, measurementMultiplier, measurementUnit) : undefined],
               ["Chest", validPositiveNumber(measurement.chestCm) ? display(measurement.chestCm, measurementMultiplier, measurementUnit) : undefined],
               ["Hip", validPositiveNumber(measurement.hipCm) ? display(measurement.hipCm, measurementMultiplier, measurementUnit) : undefined],
               ["Left arm", validPositiveNumber(measurement.leftUpperArmCm) ? display(measurement.leftUpperArmCm, measurementMultiplier, measurementUnit) : undefined],
@@ -69,6 +71,7 @@ export function MeasurementHistory({ state, onAddMeasurement, showAddAction = tr
                   <Detail label="Waist" value={display(measurement.waistCm, measurementMultiplier, measurementUnit)} />
                   {optional.map(([label, value]) => <Detail key={label} label={label} value={value} />)}
                 </div>
+                {typeof measurement.notes === "string" && measurement.notes.trim() ? <p className="mt-3 border-t border-white/10 pt-3 text-sm text-white/65">{measurement.notes}</p> : null}
               </article>
             );
           })}

@@ -1,9 +1,10 @@
 import { AppState, BackupState } from "@/lib/types";
+import { bodyCheckIns } from "@/lib/body-checkins";
 
 export const BACKUP_REMINDER_DAYS = 10;
 
-export function hasMeaningfulUserData(state: Pick<AppState, "sessions" | "metrics" | "exerciseNotes">): boolean {
-  return state.sessions.some((session) => session.results.length > 0) || state.metrics.length > 0 || Object.keys(state.exerciseNotes).length > 0;
+export function hasMeaningfulUserData(state: Pick<AppState, "sessions" | "metrics" | "bodyMeasurements" | "exerciseNotes">): boolean {
+  return state.sessions.some((session) => session.results.length > 0) || bodyCheckIns(state).length > 0 || Object.keys(state.exerciseNotes).length > 0;
 }
 
 export function backupReminderDue(state: AppState, now = new Date()): boolean {

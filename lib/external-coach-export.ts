@@ -1,4 +1,5 @@
 import { buildAICoachSnapshot } from "@/lib/ai-coach";
+import { checkInsAsLegacyMetrics, bodyCheckIns } from "@/lib/body-checkins";
 import { AppState } from "@/lib/types";
 
 export interface ExternalCoachExportOptions {
@@ -141,7 +142,7 @@ export function buildExternalCoachExport(
       "Photos are not embedded in this text export. Attach selected originals separately and compare matching views only: front with front, side with side, and back with back.",
       "Use check-ins with the same location, lighting, camera height, distance, orientation, posture and similar clothing where possible."
     );
-    const withPhotos = [...state.metrics]
+    const withPhotos = [...checkInsAsLegacyMetrics(bodyCheckIns(state))]
       .sort((a, b) => a.date.localeCompare(b.date))
       .filter((metric) => photoViews(metric).length);
     if (withPhotos.length) {

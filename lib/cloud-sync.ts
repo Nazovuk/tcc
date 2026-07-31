@@ -1,8 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canonicaliseSessions, reconcileProgressionFromHistory } from "@/lib/history-continuity";
+import { bodyCheckIns, normalizeBodyCheckIns } from "@/lib/body-checkins";
 import { activeProgrammeTemplates } from "@/lib/programme";
 import { migratePackage2State } from "@/lib/state-migration";
-import type { AppState, BodyMetric, ExerciseSessionResult, TccTombstone, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import type { AppState, BodyMeasurement, ExerciseSessionResult, TccTombstone, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 export type CloudDataStatus = "local-only" | "signed-in-unsynced" | "migration-in-progress" | "synced" | "offline-cached" | "sync-error" | "conflict";
 export const CLOUD_SCHEMA_VERSION = 1;
@@ -73,7 +74,7 @@ type CloudMetricRow = {
   chest_cm: number | null;
   thigh_cm: number | null;
   notes?: string | null;
-  photo_metadata: BodyMetric["photoMetadata"] | null;
+  photo_metadata: BodyMeasurement["photoMetadata"] | null;
   updated_at?: string;
 };
 
@@ -105,20 +106,20 @@ function validDate(value: unknown): value is string {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
 }
 
-function metricPhotoCount(metric: BodyMetric) {
+function metricPhotoCount(metric: BodyMeasurement) {
   return Number(Boolean(metric.photoFront)) + Number(Boolean(metric.photoSide)) + Number(Boolean(metric.photoBack));
 }
 
 export function summarizeLocalData(state: AppState): CloudDataSummary {
   const sessions = state.sessions.filter((session) => typeof session.id === "string" && typeof session.templateId === "string" && /^\d{4}-\d{2}-\d{2}$/.test(session.date));
   const results = sessions.flatMap((session) => session.results || []).filter((result) => typeof result.exerciseId === "string" && validDate(result.completedAt));
-  const metrics = state.metrics.filter((metric) => typeof metric.id === "string" && /^\d{4}-\d{2}-\d{2}$/.test(metric.date));
+  const metrics = bodyCheckIns(state).filter((metric) => typeof metric.id === "string" && /^\d{4}-\d{2}-\d{2}$/.test(metric.date));
   return {
     sessions: sessions.length,
     exerciseResults: results.length,
     bodyMeasurements: metrics.length,
     progressPhotosKeptLocal: metrics.reduce((count, metric) => count + metricPhotoCount(metric), 0),
-    invalidRecords: (state.sessions.length - sessions.length) + state.sessions.reduce((count, session) => count + ((session.results || []).length - (session.results || []).filter((result) => typeof result.exerciseId === "string" && validDate(result.completedAt)).length), 0) + (state.metrics.length - metrics.length)
+    invalidRecords: (state.sessions.length - sessions.length) + state.sessions.reduce((count, session) => count + ((session.results || []).length - (session.results || []).filter((result) => typeof result.exerciseId === "string" && validDate(result.completedAt)).length), 0) + (bodyCheckIns(state).length - metrics.length)
   };
 }
 
@@ -149,7 +150,8 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
     completed_at: result.completedAt,
     result_payload: { ...result }
   })));
-  const measurements: CloudMetricRow[] = canonicalState.metrics.map((metric) => ({
+  const checkIns = bodyCheckIns(canonicalState);
+  const measurements: CloudMetricRow[] = checkIns.map((metric) => ({
     id: stableCloudId("metric", metric.id),
     user_id: userId,
     client_id: metric.id,
@@ -157,11 +159,11 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
     measured_at: `${metric.date}T12:00:00.000Z`,
     local_date: metric.date,
     timezone,
-    weight_kg: Number.isFinite(metric.weightKg) ? metric.weightKg : null,
+    weight_kg: Number.isFinite(metric.bodyWeightKg) ? metric.bodyWeightKg : null,
     waist_cm: Number.isFinite(metric.waistCm) ? metric.waistCm : null,
     neck_cm: Number.isFinite(metric.neckCm) ? metric.neckCm! : null,
     chest_cm: Number.isFinite(metric.chestCm) ? metric.chestCm! : null,
-    thigh_cm: Number.isFinite(metric.thighCm) ? metric.thighCm! : null,
+    thigh_cm: Number.isFinite(metric.leftThighCm) ? metric.leftThighCm! : null,
     notes: metric.notes || null,
     photo_metadata: metric.photoMetadata || null
   }));
@@ -177,6 +179,7 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
       exerciseNotes: canonicalState.exerciseNotes,
       deloadDates: canonicalState.deloadDates,
       progression: reconcileProgressionFromHistory(canonicalState.progression, canonicalSessions, templates),
+      bodyMeasurements: checkIns.map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...checkIn }) => checkIn),
       aiCoachPreferences: canonicalState.aiCoach.preferences
     }
   };
@@ -216,7 +219,7 @@ export async function syncLocalState(client: SupabaseClient, userId: string, sta
   const cloudUpdatedAt = new Map((cloudMeasurements || []).map((row) => [row.client_id, row.updated_at]));
   const freshMeasurements = prepared.measurements.filter((metric) => {
     if (deletedIds.has(metric.client_id)) return false;
-    const cloudRevisionAtEditStart = state.metrics.find((item) => item.id === metric.client_id)?.cloudUpdatedAt;
+    const cloudRevisionAtEditStart = bodyCheckIns(state).find((item) => item.id === metric.client_id)?.cloudUpdatedAt;
     const remoteUpdatedAt = cloudUpdatedAt.get(metric.client_id);
     return !remoteUpdatedAt || !cloudRevisionAtEditStart || remoteUpdatedAt === cloudRevisionAtEditStart;
   });
@@ -267,19 +270,25 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
   }));
   const cloudTombstones = snapshot.tombstones || [];
   const deletedIds = new Set(cloudTombstones.map((tombstone) => tombstone.client_entity_id));
-  const metrics: BodyMetric[] = snapshot.measurements.filter((row) => !deletedIds.has(row.client_id)).map((row) => ({
+  const cloudCheckIns: BodyMeasurement[] = snapshot.measurements.filter((row) => !deletedIds.has(row.client_id)).map((row) => ({
     id: row.client_id,
     date: row.local_date,
     updatedAt: row.updated_at,
     cloudUpdatedAt: row.updated_at,
-    weightKg: row.weight_kg ?? Number.NaN,
+    bodyWeightKg: row.weight_kg ?? Number.NaN,
     waistCm: row.waist_cm ?? Number.NaN,
     neckCm: row.neck_cm ?? undefined,
     chestCm: row.chest_cm ?? undefined,
-    thighCm: row.thigh_cm ?? undefined,
+    leftThighCm: row.thigh_cm ?? undefined,
+    createdAt: row.updated_at || `${row.local_date}T12:00:00.000Z`,
     notes: row.notes || undefined,
     photoMetadata: row.photo_metadata || undefined
   }));
+  const payloadCheckIns = normalizeBodyCheckIns(payload.bodyMeasurements, rawPayload.metrics);
+  const bodyMeasurements = normalizeBodyCheckIns(
+    [...(current.bodyMeasurements || []), ...payloadCheckIns, ...cloudCheckIns].filter((checkIn) => !deletedIds.has(checkIn.id)),
+    []
+  );
   const hasProgrammePayload = Array.isArray(rawPayload.programmes) || Array.isArray(rawPayload.templates);
   const programmes = hasProgrammePayload ? payload.programmes || current.programmes : current.programmes;
   const activeProgrammeId = hasProgrammePayload ? payload.activeProgrammeId || current.activeProgrammeId : current.activeProgrammeId;
@@ -291,7 +300,8 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     programmes,
     activeProgrammeId,
     sessions: canonicalSessions,
-    metrics,
+    metrics: [],
+    bodyMeasurements,
     tombstones: cloudTombstones.map((tombstone): TccTombstone => ({ id: tombstone.id, entityType: tombstone.entity_type, clientEntityId: tombstone.client_entity_id, deletedAt: tombstone.deleted_at })),
     settings: payload.settings || current.settings,
     exerciseNotes: payload.exerciseNotes || {},

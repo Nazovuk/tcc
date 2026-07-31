@@ -855,7 +855,10 @@ export function volumeAudit(state: Pick<AppState, "programmes" | "activeProgramm
 }
 
 export function coachReview(state: AppState, consistency: number, today = new Date()): string[] {
-  const metrics = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date));
+  const metrics = (state.bodyMeasurements?.length
+    ? state.bodyMeasurements.map((checkIn) => ({ weightKg: checkIn.bodyWeightKg, waistCm: checkIn.waistCm, date: checkIn.date }))
+    : state.metrics
+  ).sort((a, b) => a.date.localeCompare(b.date));
   const latest = metrics.at(-1);
   const previous = metrics.at(-2);
   const first = metrics[0];

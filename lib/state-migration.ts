@@ -2,6 +2,7 @@ import { AI_COACH_SCHEMA_VERSION, normalizeAICoachState } from "@/lib/ai-coach";
 import { normalizeMetricPhotoMetadata } from "@/lib/photo-analysis";
 import { AppState, Exercise, Programme } from "@/lib/types";
 import { activeProgramme, createDefaultProgramme } from "@/lib/programme";
+import { normalizeBodyCheckIns } from "@/lib/body-checkins";
 
 export function migratePackage2State(state: Partial<AppState>): Partial<AppState> {
   const { templates: legacyTemplates, programmes: persistedProgrammes, activeProgrammeId: persistedActiveProgrammeId, ...rest } = state;
@@ -11,10 +12,14 @@ export function migratePackage2State(state: Partial<AppState>): Partial<AppState
   const activeProgrammeId = activeProgramme({ programmes, activeProgrammeId: persistedActiveProgrammeId })?.id;
   return {
     ...rest,
-    schemaVersion: Math.max(AI_COACH_SCHEMA_VERSION, 6),
+    schemaVersion: Math.max(AI_COACH_SCHEMA_VERSION, 7),
     programmes: programmes.map(normalizeProgrammeProgression),
     activeProgrammeId,
-    metrics: state.metrics?.map(normalizeMetricPhotoMetadata),
+    metrics: [],
+    bodyMeasurements: normalizeBodyCheckIns(
+      state.bodyMeasurements,
+      state.metrics?.map(normalizeMetricPhotoMetadata)
+    ),
     aiCoach: normalizeAICoachState(state.aiCoach),
     userProfile: validProfile(state.userProfile),
     equipmentProfiles: Array.isArray(state.equipmentProfiles) ? state.equipmentProfiles : []

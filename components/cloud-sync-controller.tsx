@@ -13,6 +13,7 @@ import {
   type CloudSyncTelemetry
 } from "@/lib/cloud-sync";
 import type { AppState } from "@/lib/types";
+import { bodyCheckIns } from "@/lib/body-checkins";
 
 const TELEMETRY_EVENT = "tcc-cloud-telemetry";
 const COMMAND_EVENT = "tcc-cloud-command";
@@ -31,7 +32,7 @@ function durableFingerprint(state: AppState) {
     programmes: state.programmes,
     activeProgrammeId: state.activeProgrammeId,
     sessions: state.sessions,
-    metrics: state.metrics.map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...metric }) => metric),
+    bodyMeasurements: bodyCheckIns(state).map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...checkIn }) => checkIn),
     tombstones: state.tombstones || [],
     settings: state.settings,
     exerciseNotes: state.exerciseNotes,
@@ -42,13 +43,13 @@ function durableFingerprint(state: AppState) {
 }
 
 function hasLocalTrainingData(state: AppState) {
-  return state.sessions.length > 0 || state.metrics.length > 1 || Object.keys(state.exerciseNotes).length > 0;
+  return state.sessions.length > 0 || bodyCheckIns(state).length > 1 || Object.keys(state.exerciseNotes).length > 0;
 }
 
 function mutationSummary(state: AppState) {
   return {
     completedSessions: state.sessions.filter((session) => session.completed).length,
-    metrics: state.metrics.length,
+    metrics: bodyCheckIns(state).length,
     tombstones: state.tombstones?.length || 0
   };
 }

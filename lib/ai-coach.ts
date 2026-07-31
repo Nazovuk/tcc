@@ -1,4 +1,5 @@
 import { attemptedWorkingWeight, completedWorkingWeight, localWeekBounds, volumeAudit } from "@/lib/training";
+import { checkInsAsLegacyMetrics, bodyCheckIns } from "@/lib/body-checkins";
 import {
   AICoachConfidence,
   AICoachEvidence,
@@ -292,7 +293,8 @@ export function buildAICoachSnapshot(
   const periodStart = localWeekBounds(today).start;
   const previousEnd = shiftDate(periodStart, -1);
   const previousStart = shiftDate(previousEnd, -6);
-  const sortedMetrics = [...state.metrics].sort((a, b) => a.date.localeCompare(b.date));
+  const canonicalMetrics = checkInsAsLegacyMetrics(bodyCheckIns(state));
+  const sortedMetrics = [...canonicalMetrics].sort((a, b) => a.date.localeCompare(b.date));
   const firstMetric = sortedMetrics.at(0);
   const latestMetric = sortedMetrics.at(-1);
   const previousReport = [...state.aiCoach.reports]
@@ -337,7 +339,7 @@ export function buildAICoachSnapshot(
           ? sortedMetrics.length
           : undefined
     },
-    checkIns: selectedMetrics(state.metrics, preferences),
+    checkIns: selectedMetrics(canonicalMetrics, preferences),
     workouts: selectedWorkouts(state.sessions, periodStart, todayKey, preferences),
     progression: selectedProgression(state, preferences),
     weeklyVolumeAudit: preferences.includeWeeklyVolumeAudit ? volumeAudit(state, today) : undefined,
