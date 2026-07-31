@@ -2,7 +2,7 @@ require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, presetWeekdays, updateProgramme, validateProgrammeDraft, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
+const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, presetWeekdays, updateProgramme, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
 const { workoutTemplates } = require("../data/seed.ts");
 
 const primary = createDefaultProgramme(workoutTemplates);
@@ -22,6 +22,33 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.equal(summary.workoutDays, workoutTemplates.length, "card workout-day count comes from programme templates");
   assert.equal(summary.totalExercises, workoutTemplates.reduce((total, template) => total + template.exercises.length, 0), "card exercise total comes from programme templates");
   assert.equal(summary.startDate, primary.startDate, "optional start date is preserved without fabrication");
+}
+
+{
+  const draft = exerciseDraft(undefined, "exercise-new");
+  Object.assign(draft, { name: "  Goblet Squat  ", muscleGroup: "quads", targetSets: "3", targetReps: "8-10", restSeconds: "90", targetWeightKg: "20", maximumWeightKg: "30", equipmentProfileId: "home" });
+  assert.deepEqual(validateExerciseDraft(draft, equipmentProfiles), {}, "a valid new exercise draft passes validation");
+  const exercise = exerciseFromDraft(draft);
+  assert.equal(exercise.id, "exercise-new", "new exercises retain their generated stable ID");
+  assert.equal(exercise.name, "Goblet Squat", "new exercise text is trimmed at save time");
+  const editedDraft = exerciseDraft(exercise);
+  editedDraft.name = "Goblet Squat (Paused)";
+  assert.equal(exerciseFromDraft(editedDraft).id, exercise.id, "editing an exercise never regenerates its ID");
+  assert.match(validateExerciseDraft({ ...draft, name: "   " }, equipmentProfiles).name, /required/, "exercise names are required");
+  assert.match(validateExerciseDraft({ ...draft, targetSets: "0" }, equipmentProfiles).targetSets, /positive whole number/, "sets validation is enforced");
+  assert.match(validateExerciseDraft({ ...draft, targetReps: "" }, equipmentProfiles).targetReps, /required/, "reps validation is enforced");
+  assert.match(validateExerciseDraft({ ...draft, maximumWeightKg: "10" }, equipmentProfiles).maximumWeightKg, /below target/, "maximum weight cannot be below target weight");
+  assert.match(validateExerciseDraft({ ...draft, equipmentProfileId: "missing" }, equipmentProfiles).equipmentProfileId, /existing equipment profile/, "exercise equipment profile must exist");
+}
+
+{
+  const historical = primary.templates[0].exercises[0];
+  assert.match(exerciseRemovalReason(exerciseDraft(historical), { sessions: [{ results: [{ exerciseId: historical.id }] }], progression: {} }), /recorded history/, "historical exercises cannot be removed");
+  assert.match(exerciseRemovalReason(exerciseDraft(historical), { sessions: [], progression: { [historical.id]: {} } }), /progression data/, "progression-referenced exercises cannot be removed");
+  assert.equal(exerciseRemovalReason(exerciseDraft(undefined, "exercise-unsaved"), { sessions: [], progression: {} }), undefined, "new unreferenced exercises can be removed");
+  const day = createWorkoutDayDraft("monday", "template-exercise");
+  assert.match(validateProgrammeExercises([day])[day.id], /at least one exercise/, "only empty training days are blocked before review");
+  assert.equal(validateProgrammeExercises([{ ...day, exercises: [historical] }])[day.id], undefined, "training days with exercises can continue");
 }
 
 {
@@ -117,12 +144,16 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.match(component, /Set the foundations for your new training programme/, "create form uses product wording");
   assert.match(component, /Update the programme details without changing its workout structure\./, "edit form explains metadata-only changes");
   assert.doesNotMatch(component, /available in the next sprint|implementation phases|development progress/i, "no development-process wording is visible");
-  assert.match(component, /Step \{index \+ 1\} of 4/, "wizard exposes the four-step progress indicator");
-  assert.match(component, /Continue to Workout Days/, "details step advances without saving canonical state");
+  assert.match(component, /\["Programme", "Workout Days", "Exercises", "Review"\]/, "wizard uses simplified progress labels");
+  assert.match(component, /continueToDays/, "details step advances without saving canonical state");
   assert.match(component, /How many training days per week\?/, "workout-day builder is rendered in step two");
   assert.match(component, /Convert to Training Day/, "custom day selection is available from rest-day cards");
-  assert.match(component, /Save Programme Structure/, "edit mode has an explicit final structure save action");
+  assert.match(component, /Continue to Review/, "exercise step advances without committing canonical state");
   assert.match(component, /ProgrammeSetupForm/, "one wizard supports both create and edit modes");
+  assert.match(component, /Manage Exercises/, "step three exposes per-day exercise management");
+  assert.match(component, /Add Exercise/, "exercise builder supports direct entry");
+  assert.match(component, /Move Up/, "exercise builder supports keyboard-accessible reordering");
+  assert.match(component, /Continue to Review/, "step three advances without persisting canonical state");
   assert.match(component, /onClick=\{onBack\}[^>]*>Cancel/, "cancel returns without calling the save path");
   assert.doesNotMatch(plan, /<details[\s\S]*?Manage Programme/, "Plan has no nested programme-management disclosure");
   assert.equal((plan.match(/Manage programmes/g) || []).length, 1, "Plan exposes one clear programme-management action");

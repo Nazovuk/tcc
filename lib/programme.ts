@@ -1,5 +1,5 @@
 import { workoutTemplates } from "@/data/seed";
-import type { AppState, DayKey, EquipmentProfile, Programme, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import type { AppState, DayKey, EquipmentProfile, Exercise, MuscleGroup, Programme, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 export const DEFAULT_PROGRAMME_ID = "programme-transformation-command-center-v1";
 export const DEFAULT_PROGRAMME_NAME = "Transformation Command Center";
@@ -160,4 +160,49 @@ export function workoutDayRemovalReason(day: WorkoutDayDraft, sessions: WorkoutS
   if (day.exercises.length) return "This workout day contains exercises and cannot be removed yet.";
   if (sessions.some((session) => session.templateId === day.id)) return "This workout day has recorded history and cannot be removed yet.";
   return undefined;
+}
+
+export type ExerciseDraft = { id: string; isExisting: boolean; name: string; muscleGroup: "" | MuscleGroup; targetSets: string; targetReps: string; restSeconds: string; targetWeightKg: string; maximumWeightKg: string; progressionKind: "double-progression" | "reps-first" | "cardio"; equipmentProfileId: string; optional: boolean; note: string; source?: Exercise };
+export type ExerciseValidationErrors = Partial<Record<Exclude<keyof ExerciseDraft, "id" | "isExisting" | "source">, string>>;
+
+export function exerciseDraft(exercise?: Exercise, id = `exercise-${crypto.randomUUID()}`): ExerciseDraft {
+  return { id: exercise?.id || id, isExisting: Boolean(exercise), name: exercise?.name || "", muscleGroup: exercise?.muscleGroup || "", targetSets: exercise ? String(exercise.targetSets) : "", targetReps: exercise?.targetReps || "", restSeconds: exercise ? String(exercise.restSeconds) : "", targetWeightKg: exercise ? String(exercise.targetWeightKg) : "", maximumWeightKg: exercise?.maximumWeightKg === undefined ? "" : String(exercise.maximumWeightKg), progressionKind: exercise?.progressionRule.kind || "reps-first", equipmentProfileId: exercise?.equipmentProfileId || "", optional: Boolean(exercise?.note.includes("Optional")), note: exercise?.note || "", source: exercise };
+}
+
+function positiveWhole(value: string) { return /^\d+$/.test(value) && Number(value) > 0; }
+function nonNegative(value: string) { return value === "" || (!Number.isNaN(Number(value)) && Number(value) >= 0); }
+export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: EquipmentProfile[] = []): ExerciseValidationErrors {
+  const errors: ExerciseValidationErrors = {};
+  if (!draft.name.trim()) errors.name = "Exercise name is required.";
+  if (!positiveWhole(draft.targetSets)) errors.targetSets = "Sets must be a positive whole number.";
+  if (!draft.targetReps.trim()) errors.targetReps = "Reps are required.";
+  if (draft.restSeconds && !positiveWhole(draft.restSeconds)) errors.restSeconds = "Rest time must be a positive whole number.";
+  if (!nonNegative(draft.targetWeightKg)) errors.targetWeightKg = "Target weight must be zero or greater.";
+  if (draft.maximumWeightKg && (!Number.isFinite(Number(draft.maximumWeightKg)) || Number(draft.maximumWeightKg) <= 0)) errors.maximumWeightKg = "Maximum weight must be greater than zero.";
+  if (!errors.maximumWeightKg && draft.maximumWeightKg && draft.targetWeightKg && Number(draft.maximumWeightKg) < Number(draft.targetWeightKg)) errors.maximumWeightKg = "Maximum weight cannot be below target weight.";
+  if (draft.equipmentProfileId && !equipmentProfiles.some((profile) => profile.id === draft.equipmentProfileId)) errors.equipmentProfileId = "Choose an existing equipment profile.";
+  return errors;
+}
+
+export function exerciseFromDraft(draft: ExerciseDraft): Exercise {
+  const existing = draft.source;
+  const targetWeightKg = draft.targetWeightKg === "" ? 0 : Number(draft.targetWeightKg);
+  return { id: draft.id, name: draft.name.trim(), muscleGroup: draft.muscleGroup || "core", type: existing?.type || (draft.muscleGroup === "cardio" ? "cardio" : draft.muscleGroup === "core" || !draft.muscleGroup ? "core" : "isolation"), targetWeightKg, maximumWeightKg: draft.maximumWeightKg ? Number(draft.maximumWeightKg) : undefined, equipmentProfileId: draft.equipmentProfileId || undefined, targetSets: Number(draft.targetSets), targetReps: draft.targetReps.trim(), targetRir: existing?.targetRir ?? 2, restSeconds: draft.restSeconds ? Number(draft.restSeconds) : 60, durationMinutes: existing?.durationMinutes ?? 0, met: existing?.met ?? 0, note: draft.note.trim(), alternatives: existing?.alternatives || [], progressionRule: { kind: draft.progressionKind, incrementKg: existing?.progressionRule.incrementKg ?? 0, aggressiveIncrementKg: existing?.progressionRule.aggressiveIncrementKg, topRepTarget: existing?.progressionRule.topRepTarget } };
+}
+
+export function exerciseRemovalReason(exercise: ExerciseDraft, state: Pick<AppState, "sessions" | "progression">): string | undefined {
+  if (!exercise.isExisting) return undefined;
+  if (state.sessions.some((session) => session.results.some((result) => result.exerciseId === exercise.id || result.legacyExerciseId === exercise.id))) return "This exercise has recorded history and cannot be removed yet.";
+  if (state.progression[exercise.id]) return "This exercise has progression data and cannot be removed yet.";
+  return undefined;
+}
+
+export function validateProgrammeExercises(days: WorkoutDayDraft[]): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const ids = new Set<string>();
+  days.forEach((day) => {
+    if (!day.exercises.length) errors[day.id] = "Add at least one exercise to this workout day.";
+    day.exercises.forEach((exercise) => { if (ids.has(exercise.id)) errors[day.id] = "Exercise IDs must be unique within a programme."; ids.add(exercise.id); });
+  });
+  return errors;
 }
