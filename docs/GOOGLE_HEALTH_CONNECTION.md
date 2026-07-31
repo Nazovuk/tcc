@@ -1,0 +1,34 @@
+# Google Health Connection
+
+TCC's production Google Health connection is separate from ordinary Google sign-in and from the diagnostic proof routes.
+
+## OAuth flow
+
+`GET /api/google-health/connect` requires an existing TCC session, then starts Supabase Google OAuth with the four canonical Google Health scopes and offline consent parameters. The shared callback identifies the `google-health-connect` marker, requires a provider access token and refresh token, confirms all scopes through Google's token-info endpoint, encrypts the refresh token, and verifies the access token with Google Health identity.
+
+The proof routes under `/api/google-health/test` remain isolated diagnostics. They use a one-time encrypted cookie and are not exposed by the Settings UI.
+
+## Token lifecycle
+
+Only the Google refresh token is retained. `GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY` is a base64-encoded 32-byte key and encrypts the token with AES-256-GCM using a fresh 96-bit IV and authentication tag for every write. Access tokens exist only in the server request that refreshes and verifies them.
+
+`POST /api/google-health/test-connection` decrypts the refresh token, exchanges it at Google's token endpoint, calls the Health identity endpoint, and records a verification time. An `invalid_grant` response marks the connection as reconnect-required. No health records are stored.
+
+`POST /api/google-health/disconnect` attempts revocation and always deletes the encrypted record, preserving the TCC/Supabase session.
+
+## Database security
+
+Apply `supabase/migrations/20260731163047_google_health_connections.sql` in the Supabase SQL Editor before deploying. The table has RLS enabled and all browser roles are explicitly revoked. Only server-side code using `SUPABASE_SERVICE_ROLE_KEY` accesses it after deriving the user ID from the authenticated Supabase session.
+
+## Required server variables
+
+- `GOOGLE_HEALTH_OAUTH_CLIENT_ID`
+- `GOOGLE_HEALTH_OAUTH_CLIENT_SECRET`
+- `GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+
+Set these for Production and Preview only. Never expose them through `NEXT_PUBLIC_` variables, browser code, logs, or backups.
+
+## Deployment and reconnects
+
+Deploy only after the migration is applied and all four variables are present. A user whose Google refresh token is revoked sees a reconnect action. Future work may remove the temporary proof routes after the production connection has remained stable; no background sync or health-data persistence is part of this implementation.

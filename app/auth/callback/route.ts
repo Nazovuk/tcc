@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { safeAuthRedirectPath } from "@/lib/auth";
+import { getGoogleGrantedScopes, requestGoogleHealthIdentity } from "@/lib/google-health/client";
+import { isGoogleHealthConnectionConfigured, markGoogleHealthConnection, missingGoogleHealthScopes, upsertGoogleHealthConnection } from "@/lib/google-health/connection";
 import { isGoogleHealthProofConfigured, storeGoogleHealthProofSession } from "@/lib/google-health/proof-session";
+import { encryptGoogleHealthRefreshToken } from "@/lib/google-health/token-vault";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -32,6 +35,7 @@ export async function GET(request: NextRequest) {
   const capability = getSupabaseCapability();
   const next = safeAuthRedirectPath(request.nextUrl.searchParams.get("next"));
   const googleHealthProof = request.nextUrl.searchParams.get("google-health-proof") === "1";
+  const googleHealthConnect = request.nextUrl.searchParams.get("google-health-connect") === "1";
   if (!capability.configured) return redirectWithStatus(request, next, "unavailable");
   if (request.nextUrl.searchParams.get("error")) return redirectWithStatus(request, next, "error");
 
@@ -64,6 +68,30 @@ export async function GET(request: NextRequest) {
         providerTokenAvailable: true
       });
       return NextResponse.redirect(new URL("/api/google-health/test/data", request.url));
+    }
+    if (googleHealthConnect) {
+      if (!isGoogleHealthConnectionConfigured()) return redirectWithStatus(request, next, "google-health-configuration-error");
+      if (!data.session?.provider_token || !data.session.provider_refresh_token) {
+        console.info("[google-health] connection authorization requires a new Google refresh token");
+        return redirectWithStatus(request, next, "google-health-reconnect-required");
+      }
+      const grantedScopes = await getGoogleGrantedScopes(data.session.provider_token);
+      if (missingGoogleHealthScopes(grantedScopes).length > 0) {
+        console.info("[google-health] connection authorization was missing required scopes");
+        return redirectWithStatus(request, next, "google-health-missing-permissions");
+      }
+      await upsertGoogleHealthConnection(data.user.id, encryptGoogleHealthRefreshToken(data.session.provider_refresh_token), grantedScopes);
+      const identity = await requestGoogleHealthIdentity(data.session.provider_token);
+      if (identity.status < 200 || identity.status >= 300) {
+        await markGoogleHealthConnection(data.user.id, identity.status === 401 || identity.status === 403 ? "reconnect-required" : "active");
+        console.info("[google-health] connection verification failed", { status: identity.status });
+        return redirectWithStatus(request, next, "google-health-connection-error");
+      }
+      await markGoogleHealthConnection(data.user.id, "active", new Date().toISOString());
+      console.info("[google-health] connection completed");
+      const connected = new URL(next, request.url);
+      connected.searchParams.set("google-health", "connected");
+      return NextResponse.redirect(connected);
     }
     return NextResponse.redirect(new URL(next, request.url));
   } catch {

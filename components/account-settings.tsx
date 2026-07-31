@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cloudSyncEvents } from "@/components/cloud-sync-controller";
+import { GoogleHealthSettingsPanel } from "@/components/google-health-settings";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import type { AuthViewState } from "@/lib/auth";
 import { clearCloudMutations, cloudSchemaIsReady, fetchCloudState, hydrateCloudState, summarizeLocalData, syncLocalState, type CloudDataStatus, type CloudImportReport, type CloudSyncTelemetry } from "@/lib/cloud-sync";
@@ -156,6 +157,7 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup }: { sta
             <div className="min-w-0"><p className="truncate font-semibold text-white">{userLabel(user)}</p><p className="truncate text-xs text-white/55">{user.email}</p></div>
           </div>
           <CloudMigrationPanel user={user} state={state} onHydrate={onHydrate} onExportBackup={onExportBackup} />
+          <GoogleHealthSettingsPanel />
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={signOut} className="flex h-11 items-center justify-center gap-2 rounded-lg bg-white/[0.08] font-bold text-white"><LogOut size={16} /> Sign out</button>
             <a href="https://myaccount.google.com/" target="_blank" rel="noreferrer" className="flex h-11 items-center justify-center gap-2 rounded-lg bg-white/[0.08] font-bold text-white"><ExternalLink size={16} /> Google account</a>

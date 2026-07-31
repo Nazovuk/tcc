@@ -6,7 +6,9 @@ const projectRoot = path.resolve(__dirname, "..");
 const originalResolveFilename = Module._resolveFilename;
 
 Module._resolveFilename = function resolveAlias(request, parent, isMain, options) {
-  const resolvedRequest = request.startsWith("@/")
+  const resolvedRequest = request === "server-only"
+    ? path.join(projectRoot, "tests/fixtures/server-only.cjs")
+    : request.startsWith("@/")
     ? path.join(projectRoot, request.slice(2))
     : request;
   return originalResolveFilename.call(this, resolvedRequest, parent, isMain, options);
