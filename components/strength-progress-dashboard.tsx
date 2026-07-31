@@ -23,7 +23,7 @@ function formatDate(value: string): string {
 function load(value: number | undefined): string { return value === undefined ? "--" : `${value} kg`; }
 function resultLabel(entry: StrengthHistoryEntry): "Done" | "Fail" { return entry.isSuccessful ? "Done" : "Fail"; }
 function statusTone(status: ReturnType<typeof strengthStatusForExercise>): string { return status === "Progressing" ? "border-moss/35 bg-moss/10 text-moss" : status === "Deload" || status === "Recovery" ? "border-ember/35 bg-ember/10 text-ember" : "border-aqua/35 bg-aqua/10 text-aqua"; }
-function Metric({ label, value }: { label: string; value: string }) { return <div className="rounded-md bg-night/55 p-3"><p className="text-[11px] text-white/50">{label}</p><p className="mt-1 break-words text-sm font-bold">{value}</p></div>; }
+function Metric({ label, value }: { label: string; value: string }) { return <div className="tcc-metric"><p className="tcc-metric-label">{label}</p><p className="tcc-metric-value break-words text-sm">{value}</p></div>; }
 
 function StrengthLineChart({ points, weightUnit }: { points: StrengthHistoryEntry[]; weightUnit: WeightUnit }) {
   const [activePoint, setActivePoint] = useState<number | null>(null);

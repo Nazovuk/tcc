@@ -118,7 +118,7 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup }: { sta
   }
 
   return (
-    <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4 text-sm">
+    <section className="tcc-card text-sm">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-bold text-white">Account</h3>
