@@ -10,6 +10,7 @@ const {
 const { refreshGoogleHealthAccessToken } = require("../lib/google-health/oauth.ts");
 const { GOOGLE_HEALTH_PROOF_SCOPES } = require("../lib/google-health/client.ts");
 const { publicGoogleHealthConnectionStatus } = require("../lib/google-health/connection.ts");
+const { aggregateSleepByEndDate, syncDaysForLatestSnapshot } = require("../lib/google-health/sync.ts");
 
 const originalEnvironment = {
   GOOGLE_HEALTH_OAUTH_CLIENT_ID: process.env.GOOGLE_HEALTH_OAUTH_CLIENT_ID,
@@ -42,6 +43,11 @@ async function run() {
   const invalidGrant = await refreshGoogleHealthAccessToken("refresh-token-only-in-test", async () => new Response('{"error":"invalid_grant"}', { status: 400 }));
   assert.equal(invalidGrant.error.reconnectRequired, true, "invalid grants require a reconnect");
   assert.equal(invalidGrant.error.httpStatus, 400, "refresh errors retain Google's safe HTTP status");
+  assert.equal(syncDaysForLatestSnapshot(null, "2026-07-31"), 90, "first sync requests the bounded 90-day range");
+  assert.equal(syncDaysForLatestSnapshot("2026-07-31", "2026-07-31"), 8, "later syncs retain a seven-day overlap plus today");
+  const sleep = aggregateSleepByEndDate([{ startTime: "2026-07-30T21:00:00Z", endTime: "2026-07-31T05:00:00Z", durationMinutes: 480, stagesAvailable: true }, { startTime: "2026-07-31T20:00:00Z", endTime: "2026-08-01T02:00:00Z", durationMinutes: 360, stagesAvailable: false }], "UTC");
+  assert.deepEqual(sleep.get("2026-07-31"), { minutes: 480, sessions: 1, stages: true }, "sleep is attributed to its Google Health timezone end date");
+  assert.deepEqual(sleep.get("2026-08-01"), { minutes: 360, sessions: 1, stages: false }, "separate sessions remain separate daily aggregates");
   assert.deepEqual(publicGoogleHealthConnectionStatus(null), {
     connected: false,
     state: "not-connected",
@@ -99,9 +105,17 @@ async function run() {
   assert.doesNotMatch(migration, /create policy/i, "no browser-facing credential-table policy exists");
   assert.doesNotMatch(statusRoute, /encrypted_refresh_token|encryption_iv|encryption_auth_tag/, "status never returns encrypted credential fields");
   const healthPanel = fs.readFileSync("components/google-health-settings.tsx", "utf8");
+  const todayHealth = fs.readFileSync("components/today-health-summary.tsx", "utf8");
+  const syncRoute = fs.readFileSync("app/api/google-health/sync/route.ts", "utf8");
+  const dailyRoute = fs.readFileSync("app/api/google-health/daily/route.ts", "utf8");
   assert.match(healthPanel, /setLoadingStatus\(false\)/, "status loading ends in the request lifecycle");
   assert.match(healthPanel, /AbortController/, "superseded or unmounted status requests are aborted safely");
   assert.match(healthPanel, /Retry status/, "status failures provide a retry action");
+  assert.match(healthPanel, /Sync now/, "Settings keeps data sync separate from connection testing");
+  assert.match(syncRoute, /syncGoogleHealth/, "sync route uses the server-only sync pipeline");
+  assert.match(dailyRoute, /user\.id/, "daily snapshot reads are bound to the authenticated user");
+  assert.match(todayHealth, /date=\$\{encodeURIComponent\(date\)\}/, "Today requests the selected TCC date");
+  assert.match(todayHealth, /No Google Health data for this date/, "Today has an intentional no-data state");
   console.log("google health connection tests passed");
 }
 

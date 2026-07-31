@@ -23,6 +23,7 @@ import {
 import { ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/components/ai-coach";
 import { AccountSettingsPanel } from "@/components/account-settings";
+import { TodayHealthSummary } from "@/components/today-health-summary";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
 import { ExternalCoachExportPanel } from "@/components/external-coach-export";
 import { ProgrammeHub } from "@/components/programme-hub";
@@ -636,7 +637,7 @@ export default function Home() {
       {activeTab === "today" && (
         <section className="space-y-4 pt-4">
           {checkInMissing && <CheckInReminder />}
-          <HealthSummaryReserved />
+          <TodayHealthSummary date={viewedDateIso} isFuture={viewedMode === "future"} />
           <AICoachTodayCard report={currentCoachReport} onOpen={() => setActiveTab("dashboard")} />
           {!viewedTemplate ? (
             <RestDayCard
@@ -816,14 +817,6 @@ function CheckInReminder() {
   );
 }
 
-function HealthSummaryReserved() {
-  return (
-    <div className="flex min-h-14 items-center gap-3 rounded-lg border border-dashed border-white/10 bg-white/[0.03] px-4 text-sm text-white/45">
-      <HeartPulse size={18} className="text-aqua" />
-      Health summary will appear here when a data source is connected.
-    </div>
-  );
-}
 
 function BackupReminderSheet({ onExport, onSnooze, onClose }: { onExport: () => void; onSnooze: () => void; onClose: () => void }) {
   return (

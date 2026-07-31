@@ -20,6 +20,14 @@ Only the Google refresh token is retained. `GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY` 
 
 Apply `supabase/migrations/20260731163047_google_health_connections.sql` in the Supabase SQL Editor before deploying. The table has RLS enabled and all browser roles are explicitly revoked. Only server-side code using `SUPABASE_SERVICE_ROLE_KEY` accesses it after deriving the user ID from the authenticated Supabase session.
 
+## Daily health snapshots
+
+`google_health_daily_snapshots` is a separate server-managed record set. It stores only normalized daily steps, sleep minutes, resting heart rate, sleep-session count, timezone and sync timestamps. It is not copied into local TCC backups or cloud-state payloads. Apply `supabase/migrations/20260731174714_google_health_daily_snapshots.sql` before enabling sync.
+
+The first foreground sync requests up to 90 calendar days. Later syncs use the newest stored date plus a seven-day overlap, capped at 90 days. Sleep is attributed to the calendar date on which its session ends in the Google Health timezone; valid sessions are summed for that date. Missing values remain `null`, never zero.
+
+Today reads the stored snapshot for TCC's selected date. A snapshot older than six hours is marked as update-available; data remains visible. Disconnect preserves imported snapshots so historical Today views remain intact, but future syncing stops. A future privacy workflow can add explicit health-data deletion.
+
 ## Required server variables
 
 - `GOOGLE_HEALTH_OAUTH_CLIENT_ID`

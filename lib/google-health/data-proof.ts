@@ -124,18 +124,19 @@ function zonedMidnight(parts: { year: number; month: number; day: number }, time
   return new Date(timestamp).toISOString();
 }
 
-export function createGoogleHealthQueryWindow(settings: GoogleSettings | null, now = new Date()) {
+export function createGoogleHealthQueryWindow(settings: GoogleSettings | null, now = new Date(), calendarDays = 8) {
   const configuredTimeZone = typeof settings?.timeZone === "string" && settings.timeZone ? settings.timeZone : null;
   const timeZone = configuredTimeZone || "UTC";
   const timeZoneSource = configuredTimeZone ? "google-settings" as const : "utc-fallback" as const;
   const today = dateParts(now, timeZone);
-  const firstDay = addCalendarDays(today, -7);
+  const safeCalendarDays = Math.max(1, Math.min(90, Math.floor(calendarDays)));
+  const firstDay = addCalendarDays(today, -(safeCalendarDays - 1));
   return {
-    dayWindows: Array.from({ length: 8 }, (_, index) => {
+    dayWindows: Array.from({ length: safeCalendarDays }, (_, index) => {
       const date = addCalendarDays(firstDay, index);
       const nextDate = addCalendarDays(date, 1);
       const startTime = zonedMidnight(date, timeZone);
-      const endTime = index === 7 ? now.toISOString() : zonedMidnight(nextDate, timeZone);
+      const endTime = index === safeCalendarDays - 1 ? now.toISOString() : zonedMidnight(nextDate, timeZone);
       return { date: dateString(date), endTime, startTime };
     }),
     endDateExclusive: dateString(addCalendarDays(today, 1)),
@@ -274,14 +275,14 @@ async function queryIdentity(accessToken: string, fetcher: FetchLike, grantedSco
     : { error: parseGoogleError(result.body), httpStatus: result.status, status: "error" as const };
 }
 
-export async function runGoogleHealthDataProof(accessToken: string, grantedScopes: readonly string[], fetcher: FetchLike = fetch, now = new Date()): Promise<GoogleHealthProof> {
+export async function runGoogleHealthDataProof(accessToken: string, grantedScopes: readonly string[], fetcher: FetchLike = fetch, now = new Date(), calendarDays = 8): Promise<GoogleHealthProof> {
   const requestedScopes = [...GOOGLE_HEALTH_PROOF_SCOPES];
   const grantedScopeSet = new Set(grantedScopes);
   const granted = requestedScopes.filter((scope) => grantedScopeSet.has(scope));
   const missing = requestedScopes.filter((scope) => !grantedScopeSet.has(scope));
   const settingsScope = "https://www.googleapis.com/auth/googlehealth.settings.readonly";
   const settings = hasScope(grantedScopeSet, settingsScope) ? await resolveSettings(accessToken, fetcher) : null;
-  const window = createGoogleHealthQueryWindow(settings, now);
+  const window = createGoogleHealthQueryWindow(settings, now, calendarDays);
   const [identity, steps, sleep, restingHeartRate] = await Promise.all([
     queryIdentity(accessToken, fetcher, grantedScopeSet),
     querySteps(accessToken, window, fetcher, grantedScopeSet),
