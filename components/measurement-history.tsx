@@ -1,11 +1,14 @@
 "use client";
 
+import { ArrowUp, ChevronDown } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
 import { bodyCheckIns } from "@/lib/body-checkins";
-import { AppState, BodyMeasurement } from "@/lib/types";
+import { AppState, BodyMeasurement, ProgressPhotoView } from "@/lib/types";
 
 const poundsPerKilogram = 2.2046226218;
 const inchesPerCentimetre = 1 / 2.54;
+const initialPreviousCount = 5;
 
 function validPositiveNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -31,56 +34,110 @@ function displayDate(value: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${value}T12:00:00`));
 }
 
+type DisplayUnits = { weightMultiplier: number; measurementMultiplier: number; weightUnit: string; measurementUnit: string };
+
+function measurementDetails(measurement: BodyMeasurement, units: DisplayUnits): [string, string][] {
+  return [
+    ["Body fat", validPositiveNumber(measurement.bodyFatPct) ? `${measurement.bodyFatPct}%` : ""],
+    ["Neck", validPositiveNumber(measurement.neckCm) ? display(measurement.neckCm, units.measurementMultiplier, units.measurementUnit) : ""],
+    ["Chest", validPositiveNumber(measurement.chestCm) ? display(measurement.chestCm, units.measurementMultiplier, units.measurementUnit) : ""],
+    ["Hip", validPositiveNumber(measurement.hipCm) ? display(measurement.hipCm, units.measurementMultiplier, units.measurementUnit) : ""],
+    ["Left arm", validPositiveNumber(measurement.leftUpperArmCm) ? display(measurement.leftUpperArmCm, units.measurementMultiplier, units.measurementUnit) : ""],
+    ["Right arm", validPositiveNumber(measurement.rightUpperArmCm) ? display(measurement.rightUpperArmCm, units.measurementMultiplier, units.measurementUnit) : ""],
+    ["Left thigh", validPositiveNumber(measurement.leftThighCm) ? display(measurement.leftThighCm, units.measurementMultiplier, units.measurementUnit) : ""],
+    ["Right thigh", validPositiveNumber(measurement.rightThighCm) ? display(measurement.rightThighCm, units.measurementMultiplier, units.measurementUnit) : ""]
+  ].filter((entry): entry is [string, string] => Boolean(entry[1]));
+}
+
+function photoMetadataDetails(measurement: BodyMeasurement): [ProgressPhotoView, string][] {
+  return (["front", "side", "back"] as ProgressPhotoView[]).flatMap((view) => {
+    const metadata = measurement.photoMetadata?.[view];
+    if (!metadata) return [];
+    const consistency = [metadata.userMarkedComparability, metadata.lightingConsistency, metadata.postureConsistency].filter(Boolean).join(" · ");
+    return [[view, consistency || "Recorded"]];
+  });
+}
+
+function MeasurementDetails({ measurement, units }: { measurement: BodyMeasurement; units: DisplayUnits }) {
+  const optional = measurementDetails(measurement, units);
+  const photoMetadata = photoMetadataDetails(measurement);
+  return <>
+    <div className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+      <Detail label="Body weight" value={display(measurement.bodyWeightKg, units.weightMultiplier, units.weightUnit)} />
+      <Detail label="Waist" value={display(measurement.waistCm, units.measurementMultiplier, units.measurementUnit)} />
+      {optional.map(([label, value]) => <Detail key={label} label={label} value={value} />)}
+    </div>
+    {typeof measurement.notes === "string" && measurement.notes.trim() ? <p className="mt-3 border-t border-white/10 pt-3 text-sm text-white/65">{measurement.notes}</p> : null}
+    {photoMetadata.length ? <div className="mt-3 border-t border-white/10 pt-3"><p className="text-xs font-bold uppercase tracking-[0.12em] text-white/50">Photo metadata</p><div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">{photoMetadata.map(([view, value]) => <Detail key={view} label={view} value={value} />)}</div></div> : null}
+  </>;
+}
+
+function CompactMeasurementSummary({ measurement, units }: { measurement: BodyMeasurement; units: DisplayUnits }) {
+  return <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 pr-2 text-left"><span className="font-bold text-white">{displayDate(measurement.date)}</span><span className="text-xs text-white/60">{display(measurement.bodyWeightKg, units.weightMultiplier, units.weightUnit)}</span><span className="text-xs text-white/60">Waist {display(measurement.waistCm, units.measurementMultiplier, units.measurementUnit)}</span>{validPositiveNumber(measurement.bodyFatPct) ? <span className="text-xs text-white/60">{measurement.bodyFatPct}% body fat</span> : null}</span>;
+}
+
 export function MeasurementHistory({ state, onAddMeasurement, showAddAction = true }: { state: AppState; onAddMeasurement: () => void; showAddAction?: boolean }) {
   const preferences = effectiveUnitPreferences(state);
-  const weightMultiplier = preferences.weightUnit === "lb" ? poundsPerKilogram : 1;
-  const measurementMultiplier = preferences.measurementUnit === "in" ? inchesPerCentimetre : 1;
-  const weightUnit = preferences.weightUnit === "lb" ? "lb" : "kg";
-  const measurementUnit = preferences.measurementUnit === "in" ? "in" : "cm";
-  const measurements = bodyCheckIns(state)
-    .filter(validMeasurement)
-    .sort((left, right) => right.date.localeCompare(left.date));
+  const units: DisplayUnits = {
+    weightMultiplier: preferences.weightUnit === "lb" ? poundsPerKilogram : 1,
+    measurementMultiplier: preferences.measurementUnit === "in" ? inchesPerCentimetre : 1,
+    weightUnit: preferences.weightUnit === "lb" ? "lb" : "kg",
+    measurementUnit: preferences.measurementUnit === "in" ? "in" : "cm"
+  };
+  const measurements = bodyCheckIns(state).filter(validMeasurement).sort((left, right) => right.date.localeCompare(left.date));
+  const latest = measurements[0];
+  const previousMeasurements = measurements.slice(1);
+  const [visiblePreviousCount, setVisiblePreviousCount] = useState(initialPreviousCount);
+  const [openPreviousId, setOpenPreviousId] = useState<string>();
+  const [latestVisible, setLatestVisible] = useState(true);
+  const latestRef = useRef<HTMLDivElement>(null);
+  const hasLongHistory = previousMeasurements.length > initialPreviousCount;
+  const visiblePrevious = previousMeasurements.slice(0, visiblePreviousCount);
+
+  useEffect(() => {
+    setVisiblePreviousCount(initialPreviousCount);
+    setOpenPreviousId((current) => previousMeasurements.some((measurement) => measurement.id === current) ? current : undefined);
+  }, [measurements.length]);
+
+  useEffect(() => {
+    const element = latestRef.current;
+    if (!element || !hasLongHistory || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setLatestVisible(entry.isIntersecting), { threshold: 0.35 });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasLongHistory]);
+
+  function backToLatest() {
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    latestRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+  }
 
   return (
-    <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
-      <h3 className="font-bold">Measurement History</h3>
-      {measurements.length === 0 ? (
+    <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4" aria-labelledby="measurement-history-heading">
+      <h3 id="measurement-history-heading" className="font-bold">Measurement History</h3>
+      {!latest ? (
         <div className="mt-3">
           <p className="text-sm text-white/60">No body measurements recorded.</p>
           {showAddAction && <button type="button" onClick={onAddMeasurement} className="mt-4 h-10 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Measurement</button>}
         </div>
       ) : (
-        <div className="mt-3 space-y-2">
-          {measurements.map((measurement) => {
-            const optional = [
-              ["Body fat", validPositiveNumber(measurement.bodyFatPct) ? `${measurement.bodyFatPct}%` : undefined],
-              ["Neck", validPositiveNumber(measurement.neckCm) ? display(measurement.neckCm, measurementMultiplier, measurementUnit) : undefined],
-              ["Chest", validPositiveNumber(measurement.chestCm) ? display(measurement.chestCm, measurementMultiplier, measurementUnit) : undefined],
-              ["Hip", validPositiveNumber(measurement.hipCm) ? display(measurement.hipCm, measurementMultiplier, measurementUnit) : undefined],
-              ["Left arm", validPositiveNumber(measurement.leftUpperArmCm) ? display(measurement.leftUpperArmCm, measurementMultiplier, measurementUnit) : undefined],
-              ["Right arm", validPositiveNumber(measurement.rightUpperArmCm) ? display(measurement.rightUpperArmCm, measurementMultiplier, measurementUnit) : undefined],
-              ["Left thigh", validPositiveNumber(measurement.leftThighCm) ? display(measurement.leftThighCm, measurementMultiplier, measurementUnit) : undefined],
-              ["Right thigh", validPositiveNumber(measurement.rightThighCm) ? display(measurement.rightThighCm, measurementMultiplier, measurementUnit) : undefined],
-            ].filter((entry): entry is [string, string] => entry[1] !== undefined);
+        <div className="mt-4 space-y-5">
+          <section ref={latestRef} aria-labelledby="latest-measurement-heading" className="scroll-mt-24">
+            <div className="mb-2 flex items-center justify-between gap-3"><h4 id="latest-measurement-heading" className="text-sm font-bold text-aqua">Latest Measurement</h4><span className="rounded-full bg-aqua/15 px-2 py-1 text-[11px] font-bold text-aqua">Latest</span></div>
+            <article className="rounded-md border border-aqua/25 bg-night/55 p-3">
+              <p className="font-bold">{displayDate(latest.date)}</p>
+              <MeasurementDetails measurement={latest} units={units} />
+            </article>
+          </section>
 
-            return (
-              <article key={measurement.id} className="rounded-md bg-night/55 p-3">
-                <p className="font-bold">{displayDate(measurement.date)}</p>
-                <div className="mt-2 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-                  <Detail label="Body weight" value={display(measurement.bodyWeightKg, weightMultiplier, weightUnit)} />
-                  <Detail label="Waist" value={display(measurement.waistCm, measurementMultiplier, measurementUnit)} />
-                  {optional.map(([label, value]) => <Detail key={label} label={label} value={value} />)}
-                </div>
-                {typeof measurement.notes === "string" && measurement.notes.trim() ? <p className="mt-3 border-t border-white/10 pt-3 text-sm text-white/65">{measurement.notes}</p> : null}
-              </article>
-            );
-          })}
+          {previousMeasurements.length ? <section aria-labelledby="previous-measurements-heading"><h4 id="previous-measurements-heading" className="mb-2 text-sm font-bold text-white/75">Previous Measurements</h4><div className="space-y-2">{visiblePrevious.map((measurement) => <details key={measurement.id} open={openPreviousId === measurement.id} onToggle={(event) => setOpenPreviousId(event.currentTarget.open ? measurement.id : undefined)} className="group rounded-md border border-white/10 bg-night/45"><summary aria-expanded={openPreviousId === measurement.id} className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aqua [&::-webkit-details-marker]:hidden"><CompactMeasurementSummary measurement={measurement} units={units} /><ChevronDown size={17} aria-hidden="true" className="shrink-0 text-aqua transition-transform motion-reduce:transition-none group-open:rotate-180" /></summary><div className="border-t border-white/10 px-3 pb-3"><MeasurementDetails measurement={measurement} units={units} /></div></details>)}</div>{hasLongHistory ? <button type="button" onClick={() => setVisiblePreviousCount((count) => count >= previousMeasurements.length ? initialPreviousCount : Math.min(previousMeasurements.length, count + initialPreviousCount))} className="mt-3 h-10 rounded-md border border-white/15 px-3 text-sm font-bold text-white/75 hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua">{visiblePreviousCount >= previousMeasurements.length ? "Show fewer" : "Show older measurements"}</button> : null}</section> : null}
         </div>
       )}
+      {hasLongHistory && !latestVisible ? <button type="button" onClick={backToLatest} className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-30 inline-flex h-10 items-center gap-2 rounded-full border border-aqua/35 bg-night/95 px-3 text-sm font-bold text-aqua shadow-lg backdrop-blur focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aqua" aria-label="Back to latest measurement"><ArrowUp size={16} aria-hidden="true" />Back to latest</button> : null}
     </section>
   );
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
-  return <div><p className="text-xs text-white/55">{label}</p><p className="font-semibold">{value}</p></div>;
+  return <div><p className="text-xs capitalize text-white/55">{label}</p><p className="font-semibold">{value}</p></div>;
 }
