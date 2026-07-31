@@ -115,7 +115,7 @@ export function GoogleHealthSettingsPanel() {
   const reconnectRequired = status?.state === "reconnect-required";
   const connected = status?.state === "connected";
 
-  return <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4 text-sm">
+  return <section className="tcc-card text-sm">
     <div className="flex items-start justify-between gap-3"><div><h3 className="font-bold text-white">Google Health</h3><p className="mt-1 text-xs text-white/60">Connect once to keep Google Health authorization available to TCC.</p></div><HeartPulse size={19} className="shrink-0 text-aqua" aria-hidden="true" /></div>
     {loadingStatus ? <p className="mt-3 flex items-center gap-2 text-xs text-white/60"><Loader2 size={15} className="animate-spin" />Checking Google Health connection</p> : null}
     {configurationError ? <div className="mt-3 space-y-2 rounded-md border border-ember/35 bg-ember/10 p-3 text-xs text-white/75"><p>{status?.message || "Google Health server configuration is incomplete."}</p><button type="button" onClick={() => void refresh()} disabled={loadingStatus} className="flex h-9 items-center gap-2 rounded-md bg-white/[0.10] px-3 font-bold text-white disabled:opacity-60"><RefreshCcw size={14} />Retry status</button></div> : null}
