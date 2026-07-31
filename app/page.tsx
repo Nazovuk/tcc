@@ -139,7 +139,7 @@ const defaultReadiness: WorkoutSession["readiness"] = {
 };
 
 const emptyState: AppState = {
-  schemaVersion: 5,
+  schemaVersion: 6,
   programmes: [],
   sessions: [],
   metrics: defaultMetrics,
@@ -2089,7 +2089,7 @@ function normalizeState(state: Partial<AppState>): AppState {
   const progression = mergeProgression(history.progression, templates, migrated.deloadDates || []);
   const syncedTemplates = syncTemplatesWithProgression(templates, progression);
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     programmes: withActiveProgrammeTemplates(migrated, syncedTemplates).programmes,
     activeProgrammeId: migrated.activeProgrammeId,
     sessions: history.sessions,

@@ -230,4 +230,11 @@ function runSequence(exercise, statuses, startDate = "2026-07-06") {
   assert.strictEqual(rows[2].result.note, "Completed as prescribed.");
 }
 
+{
+  const nonProgressingBench = { ...bench, id: "paused-bench", loadProgression: false, progressionRule: { ...bench.progressionRule, incrementKg: 2.5 } };
+  const rows = runSequence(nonProgressingBench, ["done", "done", "done"]);
+  assert.strictEqual(rows[2].progress.currentTargetWeightKg, 70, "an explicitly non-progressing exercise never receives an automatic target increase");
+  assert.strictEqual(rows[2].result.reason, "not_load_eligible", "the result remains auditable as intentionally non-progressing");
+}
+
 console.log("progression-engine tests passed");

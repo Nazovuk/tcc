@@ -77,9 +77,15 @@ export function isSaturdayPumpExercise(exercise: Exercise): boolean {
 }
 
 export function isWeightProgressionEligible(exercise: Exercise): boolean {
+  if (exercise.loadProgression === false) return false;
   if (exercise.type === "cardio" || exercise.muscleGroup === "recovery") return false;
   if (exercise.targetWeightKg <= 0) return false;
   return exercise.progressionRule.incrementKg > 0 || isSaturdayPumpExercise(exercise);
+}
+
+/** A completed external load can be useful in Strength history even without auto-progression. */
+export function isStrengthTrackable(exercise: Exercise): boolean {
+  return exercise.type !== "cardio" && exercise.muscleGroup !== "recovery" && exercise.targetWeightKg > 0;
 }
 
 export function maxAvailableWeight(exercise: Exercise): number | undefined {

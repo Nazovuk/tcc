@@ -162,15 +162,74 @@ export function workoutDayRemovalReason(day: WorkoutDayDraft, sessions: WorkoutS
   return undefined;
 }
 
-export type ExerciseDraft = { id: string; isExisting: boolean; name: string; muscleGroup: "" | MuscleGroup; targetSets: string; targetReps: string; restSeconds: string; targetWeightKg: string; maximumWeightKg: string; progressionKind: "double-progression" | "reps-first" | "cardio"; equipmentProfileId: string; optional: boolean; note: string; source?: Exercise };
+export type ExerciseDraft = {
+  id: string;
+  isExisting: boolean;
+  name: string;
+  muscleGroup: "" | MuscleGroup;
+  targetSets: string;
+  targetReps: string;
+  restSeconds: string;
+  targetWeightKg: string;
+  maximumWeightKg: string;
+  progressionMode: "" | "load" | "none";
+  loadIncrementKg: string;
+  progressionKind: "double-progression" | "reps-first" | "cardio";
+  equipmentProfileId: string;
+  optional: boolean;
+  note: string;
+  source?: Exercise;
+};
 export type ExerciseValidationErrors = Partial<Record<Exclude<keyof ExerciseDraft, "id" | "isExisting" | "source">, string>>;
 
 export function exerciseDraft(exercise?: Exercise, id = `exercise-${crypto.randomUUID()}`): ExerciseDraft {
-  return { id: exercise?.id || id, isExisting: Boolean(exercise), name: exercise?.name || "", muscleGroup: exercise?.muscleGroup || "", targetSets: exercise ? String(exercise.targetSets) : "", targetReps: exercise?.targetReps || "", restSeconds: exercise ? String(exercise.restSeconds) : "", targetWeightKg: exercise ? String(exercise.targetWeightKg) : "", maximumWeightKg: exercise?.maximumWeightKg === undefined ? "" : String(exercise.maximumWeightKg), progressionKind: exercise?.progressionRule.kind || "reps-first", equipmentProfileId: exercise?.equipmentProfileId || "", optional: Boolean(exercise?.note.includes("Optional")), note: exercise?.note || "", source: exercise };
+  const legacyLoadProgression = Boolean(
+    exercise && exercise.type !== "cardio" && exercise.muscleGroup !== "recovery" && exercise.targetWeightKg > 0 &&
+      (exercise.progressionRule.incrementKg > 0 || exercise.id.endsWith("-pump"))
+  );
+  return {
+    id: exercise?.id || id,
+    isExisting: Boolean(exercise),
+    name: exercise?.name || "",
+    muscleGroup: exercise?.muscleGroup || "",
+    targetSets: exercise ? String(exercise.targetSets) : "",
+    targetReps: exercise?.targetReps || "",
+    restSeconds: exercise ? String(exercise.restSeconds) : "",
+    targetWeightKg: exercise ? String(exercise.targetWeightKg) : "",
+    maximumWeightKg: exercise?.maximumWeightKg === undefined ? "" : String(exercise.maximumWeightKg),
+    progressionMode: exercise ? ((exercise.loadProgression ?? legacyLoadProgression) ? "load" : "none") : "",
+    loadIncrementKg: exercise?.progressionRule.incrementKg ? String(exercise.progressionRule.incrementKg) : "",
+    progressionKind: exercise?.progressionRule.kind || "reps-first",
+    equipmentProfileId: exercise?.equipmentProfileId || "",
+    optional: Boolean(exercise?.note.includes("Optional")),
+    note: exercise?.note || "",
+    source: exercise
+  };
 }
 
 function positiveWhole(value: string) { return /^\d+$/.test(value) && Number(value) > 0; }
 function nonNegative(value: string) { return value === "" || (!Number.isNaN(Number(value)) && Number(value) >= 0); }
+function positiveNumber(value: string) { return Number.isFinite(Number(value)) && Number(value) > 0; }
+
+function equipmentLoadLimits(profile: EquipmentProfile): number[] {
+  const constraints = profile.constraints || {};
+  const limits: number[] = [];
+  if (profile.availableEquipment.includes("dumbbells") && constraints.maxDumbbellWeightKg !== undefined) {
+    const quantity = constraints.dumbbellQuantity || (constraints.dumbbellPairAvailable === false ? 1 : 2);
+    limits.push(constraints.maxCombinedDumbbellLoadKg ?? constraints.maxDumbbellWeightKg * quantity);
+  }
+  if (profile.availableEquipment.includes("barbell") && constraints.maxBarbellLoadKg !== undefined) limits.push(constraints.maxBarbellLoadKg);
+  if (profile.availableEquipment.includes("weight-plates") && constraints.totalPlateWeightKg !== undefined) limits.push(constraints.totalPlateWeightKg);
+  return limits.filter((limit) => Number.isFinite(limit) && limit >= 0);
+}
+
+/** Applies a profile ceiling only when it has one unambiguous configured loading limit. */
+export function applicableEquipmentLoadLimit(profile?: EquipmentProfile): number | undefined {
+  if (!profile) return undefined;
+  const limits = Array.from(new Set(equipmentLoadLimits(profile)));
+  return limits.length === 1 ? limits[0] : undefined;
+}
+
 export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: EquipmentProfile[] = []): ExerciseValidationErrors {
   const errors: ExerciseValidationErrors = {};
   if (!draft.name.trim()) errors.name = "Exercise name is required.";
@@ -181,13 +240,22 @@ export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: E
   if (draft.maximumWeightKg && (!Number.isFinite(Number(draft.maximumWeightKg)) || Number(draft.maximumWeightKg) <= 0)) errors.maximumWeightKg = "Maximum weight must be greater than zero.";
   if (!errors.maximumWeightKg && draft.maximumWeightKg && draft.targetWeightKg && Number(draft.maximumWeightKg) < Number(draft.targetWeightKg)) errors.maximumWeightKg = "Maximum weight cannot be below target weight.";
   if (draft.equipmentProfileId && !equipmentProfiles.some((profile) => profile.id === draft.equipmentProfileId)) errors.equipmentProfileId = "Choose an existing equipment profile.";
+  const automaticallyNonProgressing = draft.muscleGroup === "cardio" || draft.muscleGroup === "recovery";
+  if (!draft.progressionMode && !automaticallyNonProgressing) errors.progressionMode = "Choose how this exercise handles automatic load changes.";
+  if (draft.progressionMode === "load" && !positiveNumber(draft.loadIncrementKg)) errors.loadIncrementKg = "Load progression needs a positive load increment.";
+  if (draft.progressionMode === "none" && draft.loadIncrementKg && !nonNegative(draft.loadIncrementKg)) errors.loadIncrementKg = "Load increment must be zero or greater.";
+  const profile = equipmentProfiles.find((item) => item.id === draft.equipmentProfileId);
+  const profileLimit = applicableEquipmentLoadLimit(profile);
+  if (profileLimit !== undefined && draft.targetWeightKg && Number(draft.targetWeightKg) > profileLimit) errors.targetWeightKg = `Target weight exceeds the ${profile!.name} limit of ${profileLimit} kg.`;
+  if (profileLimit !== undefined && draft.maximumWeightKg && Number(draft.maximumWeightKg) > profileLimit) errors.maximumWeightKg = `Maximum load exceeds the ${profile!.name} limit of ${profileLimit} kg.`;
   return errors;
 }
 
 export function exerciseFromDraft(draft: ExerciseDraft): Exercise {
   const existing = draft.source;
   const targetWeightKg = draft.targetWeightKg === "" ? 0 : Number(draft.targetWeightKg);
-  return { id: draft.id, name: draft.name.trim(), muscleGroup: draft.muscleGroup || "core", type: existing?.type || (draft.muscleGroup === "cardio" ? "cardio" : draft.muscleGroup === "core" || !draft.muscleGroup ? "core" : "isolation"), targetWeightKg, maximumWeightKg: draft.maximumWeightKg ? Number(draft.maximumWeightKg) : undefined, equipmentProfileId: draft.equipmentProfileId || undefined, targetSets: Number(draft.targetSets), targetReps: draft.targetReps.trim(), targetRir: existing?.targetRir ?? 2, restSeconds: draft.restSeconds ? Number(draft.restSeconds) : 60, durationMinutes: existing?.durationMinutes ?? 0, met: existing?.met ?? 0, note: draft.note.trim(), alternatives: existing?.alternatives || [], progressionRule: { kind: draft.progressionKind, incrementKg: existing?.progressionRule.incrementKg ?? 0, aggressiveIncrementKg: existing?.progressionRule.aggressiveIncrementKg, topRepTarget: existing?.progressionRule.topRepTarget } };
+  const loadProgression = draft.progressionMode === "load";
+  return { id: draft.id, name: draft.name.trim(), muscleGroup: draft.muscleGroup || "core", type: existing?.type || (draft.muscleGroup === "cardio" ? "cardio" : draft.muscleGroup === "core" || !draft.muscleGroup ? "core" : "isolation"), targetWeightKg, maximumWeightKg: draft.maximumWeightKg ? Number(draft.maximumWeightKg) : undefined, equipmentProfileId: draft.equipmentProfileId || undefined, targetSets: Number(draft.targetSets), targetReps: draft.targetReps.trim(), targetRir: existing?.targetRir ?? 2, restSeconds: draft.restSeconds ? Number(draft.restSeconds) : 60, durationMinutes: existing?.durationMinutes ?? 0, met: existing?.met ?? 0, note: draft.note.trim(), alternatives: existing?.alternatives || [], loadProgression, progressionRule: { kind: draft.progressionKind, incrementKg: loadProgression ? Number(draft.loadIncrementKg) : 0, aggressiveIncrementKg: existing?.progressionRule.aggressiveIncrementKg, topRepTarget: existing?.progressionRule.topRepTarget } };
 }
 
 export function exerciseRemovalReason(exercise: ExerciseDraft, state: Pick<AppState, "sessions" | "progression">): string | undefined {

@@ -73,6 +73,11 @@ export interface Exercise {
   met: number;
   note: string;
   alternatives: ExerciseAlternative[];
+  /**
+   * Explicitly controls automatic load changes. Older saved exercises may omit
+   * this field and are normalised using their established configuration.
+   */
+  loadProgression?: boolean;
   progressionRule: ProgressionRule;
 }
 

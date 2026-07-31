@@ -1,6 +1,6 @@
 import { AI_COACH_SCHEMA_VERSION, normalizeAICoachState } from "@/lib/ai-coach";
 import { normalizeMetricPhotoMetadata } from "@/lib/photo-analysis";
-import { AppState } from "@/lib/types";
+import { AppState, Exercise, Programme } from "@/lib/types";
 import { activeProgramme, createDefaultProgramme } from "@/lib/programme";
 
 export function migratePackage2State(state: Partial<AppState>): Partial<AppState> {
@@ -11,13 +11,35 @@ export function migratePackage2State(state: Partial<AppState>): Partial<AppState
   const activeProgrammeId = activeProgramme({ programmes, activeProgrammeId: persistedActiveProgrammeId })?.id;
   return {
     ...rest,
-    schemaVersion: Math.max(AI_COACH_SCHEMA_VERSION, 5),
-    programmes,
+    schemaVersion: Math.max(AI_COACH_SCHEMA_VERSION, 6),
+    programmes: programmes.map(normalizeProgrammeProgression),
     activeProgrammeId,
     metrics: state.metrics?.map(normalizeMetricPhotoMetadata),
     aiCoach: normalizeAICoachState(state.aiCoach),
     userProfile: validProfile(state.userProfile),
     equipmentProfiles: Array.isArray(state.equipmentProfiles) ? state.equipmentProfiles : []
+  };
+}
+
+function legacyLoadProgression(exercise: Exercise): boolean {
+  if (exercise.type === "cardio" || exercise.muscleGroup === "recovery" || exercise.targetWeightKg <= 0) return false;
+  // Saturday's established pump exercises already use an internal quality/load-cap path.
+  return exercise.progressionRule.incrementKg > 0 || exercise.id.endsWith("-pump");
+}
+
+function normalizeExerciseProgression(exercise: Exercise): Exercise {
+  return typeof exercise.loadProgression === "boolean"
+    ? exercise
+    : { ...exercise, loadProgression: legacyLoadProgression(exercise) };
+}
+
+function normalizeProgrammeProgression(programme: Programme): Programme {
+  return {
+    ...programme,
+    templates: programme.templates.map((template) => ({
+      ...template,
+      exercises: template.exercises.map(normalizeExerciseProgression)
+    }))
   };
 }
 

@@ -15,7 +15,7 @@ const secondary = {
   durationWeeks: 6,
   version: 2
 };
-const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEquipment: ["dumbbells"], constraints: {}, createdAt: "2026-07-01T00:00:00.000Z", updatedAt: "2026-07-01T00:00:00.000Z" }];
+const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEquipment: ["dumbbells"], constraints: { maxDumbbellWeightKg: 10, dumbbellPairAvailable: true }, createdAt: "2026-07-01T00:00:00.000Z", updatedAt: "2026-07-01T00:00:00.000Z" }];
 
 {
   const summary = programmeSummary(primary);
@@ -25,7 +25,7 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
 }
 
 {
-  const exercise = exerciseFromDraft(Object.assign(exerciseDraft(undefined, "exercise-review"), { name: "Row", muscleGroup: "back", targetSets: "3", targetReps: "8-10", restSeconds: "60", targetWeightKg: "20", maximumWeightKg: "", equipmentProfileId: "" }));
+  const exercise = exerciseFromDraft(Object.assign(exerciseDraft(undefined, "exercise-review"), { name: "Row", muscleGroup: "back", targetSets: "3", targetReps: "8-10", restSeconds: "60", targetWeightKg: "20", maximumWeightKg: "", progressionMode: "load", loadIncrementKg: "2.5", equipmentProfileId: "" }));
   const days = [{ ...createWorkoutDayDraft("monday", "template-review"), exercises: [exercise] }];
   const draft = { name: "Reviewed Programme", description: "", startDate: "", durationWeeks: "", equipmentProfileId: "" };
   const blank = { programmes: [], activeProgrammeId: undefined, equipmentProfiles, sessions: [], metrics: [], settings: {}, exerciseNotes: {}, deloadDates: [], progression: {}, aiCoach: {} };
@@ -48,11 +48,13 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
 
 {
   const draft = exerciseDraft(undefined, "exercise-new");
-  Object.assign(draft, { name: "  Goblet Squat  ", muscleGroup: "quads", targetSets: "3", targetReps: "8-10", restSeconds: "90", targetWeightKg: "20", maximumWeightKg: "30", equipmentProfileId: "home" });
+  Object.assign(draft, { name: "  Goblet Squat  ", muscleGroup: "quads", targetSets: "3", targetReps: "8-10", restSeconds: "90", targetWeightKg: "20", maximumWeightKg: "20", progressionMode: "load", loadIncrementKg: "2.5", equipmentProfileId: "home" });
   assert.deepEqual(validateExerciseDraft(draft, equipmentProfiles), {}, "a valid new exercise draft passes validation");
   const exercise = exerciseFromDraft(draft);
   assert.equal(exercise.id, "exercise-new", "new exercises retain their generated stable ID");
   assert.equal(exercise.name, "Goblet Squat", "new exercise text is trimmed at save time");
+  assert.equal(exercise.loadProgression, true, "load progression is stored explicitly on custom loaded exercises");
+  assert.equal(exercise.progressionRule.incrementKg, 2.5, "the configured increment persists in the canonical rule");
   const editedDraft = exerciseDraft(exercise);
   editedDraft.name = "Goblet Squat (Paused)";
   assert.equal(exerciseFromDraft(editedDraft).id, exercise.id, "editing an exercise never regenerates its ID");
@@ -61,6 +63,15 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.match(validateExerciseDraft({ ...draft, targetReps: "" }, equipmentProfiles).targetReps, /required/, "reps validation is enforced");
   assert.match(validateExerciseDraft({ ...draft, maximumWeightKg: "10" }, equipmentProfiles).maximumWeightKg, /below target/, "maximum weight cannot be below target weight");
   assert.match(validateExerciseDraft({ ...draft, equipmentProfileId: "missing" }, equipmentProfiles).equipmentProfileId, /existing equipment profile/, "exercise equipment profile must exist");
+  assert.match(validateExerciseDraft({ ...draft, loadIncrementKg: "0" }, equipmentProfiles).loadIncrementKg, /positive load increment/, "zero is not valid for load progression");
+  assert.match(validateExerciseDraft({ ...draft, progressionMode: "", loadIncrementKg: "" }, equipmentProfiles).progressionMode, /Choose how/, "custom loaded exercises must choose a progression mode");
+  assert.match(validateExerciseDraft({ ...draft, targetWeightKg: "25", maximumWeightKg: "", equipmentProfileId: "home" }, equipmentProfiles).targetWeightKg, /Home limit/, "a single configured equipment limit rejects impossible target loads");
+  assert.match(validateExerciseDraft({ ...draft, targetWeightKg: "20", maximumWeightKg: "25", equipmentProfileId: "home" }, equipmentProfiles).maximumWeightKg, /Home limit/, "a single configured equipment limit rejects impossible maximum loads");
+  const nonProgressing = exerciseFromDraft({ ...draft, id: "exercise-non-progressing", progressionMode: "none", loadIncrementKg: "" });
+  assert.equal(nonProgressing.loadProgression, false, "non-progressing exercises are represented explicitly");
+  assert.equal(nonProgressing.progressionRule.incrementKg, 0, "non-progressing exercises do not carry an ambiguous increment");
+  const walking = Object.assign(exerciseDraft(undefined, "walk"), { name: "Walking", muscleGroup: "cardio", targetSets: "1", targetReps: "20 min", restSeconds: "", targetWeightKg: "0", maximumWeightKg: "", progressionMode: "none", loadIncrementKg: "", equipmentProfileId: "" });
+  assert.deepEqual(validateExerciseDraft(walking, equipmentProfiles), {}, "cardio remains valid without load progression");
 }
 
 {

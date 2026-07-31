@@ -33,15 +33,17 @@ const legacyState = {
 };
 
 const migrated = migratePackage2State(legacyState);
-assert.equal(migrated.schemaVersion, 5, "programme migration advances the local schema");
+assert.equal(migrated.schemaVersion, 6, "progression configuration migration advances the local schema");
 assert.equal(migrated.programmes.length, 1, "legacy templates become exactly one programme");
 assert.equal(migrated.activeProgrammeId, DEFAULT_PROGRAMME_ID, "migration selects the generated programme");
 assert.equal(migrated.programmes[0].name, "Transformation Command Center", "migration supplies the existing programme name");
 assert.equal(migrated.programmes[0].version, 1, "migration starts the programme version at one");
 assert.equal(migrated.programmes[0].archived, false, "migration creates an active programme");
-assert.deepEqual(migrated.programmes[0].templates, workoutTemplates, "templates survive migration unchanged");
+assert.equal(migrated.programmes[0].templates.length, workoutTemplates.length, "templates survive migration without rebuilding their structure");
 assert.equal(migrated.programmes[0].templates[0].id, workoutTemplates[0].id, "template IDs survive migration");
 assert.equal(migrated.programmes[0].templates[0].exercises[0].id, workoutTemplates[0].exercises[0].id, "exercise IDs survive migration");
+assert.equal(migrated.programmes[0].templates[0].exercises[0].loadProgression, true, "legacy loaded exercises receive an explicit progression setting");
+assert.equal(migrated.programmes[0].templates.find((template) => template.id === "saturday-optional").exercises.find((exercise) => exercise.id === "chin-tuck").loadProgression, false, "legacy mobility remains non-progressing");
 assert.equal(migrated.templates, undefined, "legacy top-level templates are removed after migration");
 assert.deepEqual(migrated.sessions, legacyState.sessions, "workout history survives migration");
 assert.deepEqual(migrated.progression, legacyState.progression, "progression survives migration");

@@ -61,11 +61,12 @@ const sessions = [
 
 {
   const loaded = { ...bench, id: "leg-press", name: "Leg Press", targetWeightKg: 300, progressionRule: { incrementKg: 5 } };
+  const manuallyHeld = { ...bench, id: "manual-bench", name: "Manual Bench Press", targetWeightKg: 70, loadProgression: false, progressionRule: { incrementKg: 0 } };
   const mobility = { ...bench, id: "hip-switch", name: "90/90 Hip Switch", targetWeightKg: 0, type: "core", progressionRule: { incrementKg: 0 } };
   const posture = { ...bench, id: "chin-tuck", name: "Chin Tuck", targetWeightKg: 0, type: "core", progressionRule: { incrementKg: 0 } };
   const cardio = { ...bench, id: "walk", name: "Optional Light Walk", targetWeightKg: 0, type: "cardio", progressionRule: { incrementKg: 0 } };
-  const eligible = activeProgrammeExercises([{ id: "one", day: "monday", title: "One", focus: "", exercises: [mobility, posture, cardio, loaded] }]);
-  assert.deepEqual(eligible.map((exercise) => exercise.id), ["leg-press"], "only meaningful load-progressing exercises enter Strength; 0 kg placeholders and mobility/cardio stay excluded");
+  const eligible = activeProgrammeExercises([{ id: "one", day: "monday", title: "One", focus: "", exercises: [mobility, posture, cardio, loaded, manuallyHeld] }]);
+  assert.deepEqual(eligible.map((exercise) => exercise.id), ["leg-press", "manual-bench"], "completed external loads remain visible in Strength even when their automatic progression is intentionally off");
 }
 
 {
