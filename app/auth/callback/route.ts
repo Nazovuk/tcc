@@ -10,6 +10,24 @@ function redirectWithStatus(request: NextRequest, next: string, status: string) 
   return NextResponse.redirect(url);
 }
 
+function sanitizeDiagnosticValue(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  return value
+    .replace(/[A-Za-z0-9_-]{24,}/g, "[redacted]")
+    .replace(/\s+/g, " ")
+    .slice(0, 500);
+}
+
+function profileUpsertDiagnostic(error: { code?: unknown; details?: unknown; hint?: unknown; message?: unknown }) {
+  return {
+    code: sanitizeDiagnosticValue(error.code),
+    details: sanitizeDiagnosticValue(error.details),
+    hint: sanitizeDiagnosticValue(error.hint),
+    message: sanitizeDiagnosticValue(error.message),
+    operation: "profiles.upsert"
+  };
+}
+
 export async function GET(request: NextRequest) {
   const capability = getSupabaseCapability();
   const next = safeAuthRedirectPath(request.nextUrl.searchParams.get("next"));
@@ -31,14 +49,20 @@ export async function GET(request: NextRequest) {
       { user_id: data.user.id, display_name: displayName, avatar_url: avatarUrl },
       { onConflict: "user_id", ignoreDuplicates: true }
     );
-    if (profileError) return redirectWithStatus(request, next, "profile-error");
+    if (profileError) {
+      if (!googleHealthProof) return redirectWithStatus(request, next, "profile-error");
+      console.error("[google-health] profile upsert failed during proof", profileUpsertDiagnostic(profileError));
+    }
     if (googleHealthProof) {
       if (!isGoogleHealthProofConfigured() || !data.session?.provider_token) {
         console.error("[google-health] proof authorization did not return a usable provider token");
         return redirectWithStatus(request, next, "google-health-proof-error");
       }
       storeGoogleHealthProofSession(data.user.id, data.session.provider_token);
-      console.info("[google-health] proof authorization completed");
+      console.info("[google-health] proof authorization completed", {
+        providerRefreshTokenAvailable: Boolean(data.session.provider_refresh_token),
+        providerTokenAvailable: true
+      });
       return NextResponse.redirect(new URL("/api/google-health/test", request.url));
     }
     return NextResponse.redirect(new URL(next, request.url));

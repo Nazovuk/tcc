@@ -34,6 +34,9 @@ verifyRequestForwarding().then(() => {
   assert.match(proofRoute, /supabase\.auth\.getUser\(\)/, "proof route requires an authenticated user");
   assert.match(proofRoute, /consumeGoogleHealthProofSession/, "provider token remains server-only and single-use");
   assert.match(callback, /storeGoogleHealthProofSession/, "callback receives the provider token server-side");
+  assert.match(callback, /if \(!googleHealthProof\) return redirectWithStatus\(request, next, "profile-error"\)/, "ordinary sign-in retains mandatory profile creation");
+  assert.match(callback, /profile upsert failed during proof/, "proof path records a safe profile diagnostic instead of blocking");
+  assert.match(callback, /providerRefreshTokenAvailable/, "proof logging records refresh-token availability without logging its value");
   console.log("google health proof tests passed");
 }).catch((error) => {
   console.error(error);
