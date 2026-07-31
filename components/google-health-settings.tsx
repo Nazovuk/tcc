@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2, HeartPulse, Loader2, RefreshCcw, Unplug } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 
 type ConnectionStatus = {
@@ -27,17 +27,32 @@ function dateLabel(value: string | null) {
 
 export function GoogleHealthSettingsPanel() {
   const [status, setStatus] = useState<ConnectionStatus | null>(null);
+  const [loadingStatus, setLoadingStatus] = useState(true);
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState<"connect" | "test" | "disconnect" | null>(null);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const requestId = useRef(0);
+  const statusController = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
+    statusController.current?.abort();
+    const controller = new AbortController();
+    statusController.current = controller;
+    const currentRequest = requestId.current + 1;
+    requestId.current = currentRequest;
+    setLoadingStatus(true);
     try {
-      const response = await fetch("/api/google-health/status", { cache: "no-store" });
-      if (!response.ok) throw new Error();
-      setStatus(await response.json() as ConnectionStatus);
-    } catch {
-      setMessage("Google Health status could not be loaded. Try again shortly.");
+      const response = await fetch("/api/google-health/status", { cache: "no-store", signal: controller.signal });
+      const payload: unknown = await response.json();
+      if (!response.ok && (!payload || typeof payload !== "object" || !("state" in payload))) throw new Error();
+      if (requestId.current === currentRequest) setStatus(payload as ConnectionStatus);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (requestId.current === currentRequest) {
+        setStatus({ connected: false, state: "configuration-error", connectedAt: null, lastVerifiedAt: null, grantedScopes: [], missingScopes: [], tokenRefreshAvailable: false, message: "Google Health status could not be loaded. Try again shortly." });
+      }
+    } finally {
+      if (requestId.current === currentRequest) setLoadingStatus(false);
     }
   }, []);
 
@@ -52,6 +67,7 @@ export function GoogleHealthSettingsPanel() {
     };
     if (result && messages[result]) setMessage(messages[result]);
     void refresh();
+    return () => statusController.current?.abort();
   }, [refresh]);
 
   function connect() {
@@ -93,8 +109,8 @@ export function GoogleHealthSettingsPanel() {
 
   return <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4 text-sm">
     <div className="flex items-start justify-between gap-3"><div><h3 className="font-bold text-white">Google Health</h3><p className="mt-1 text-xs text-white/60">Connect once to keep Google Health authorization available to TCC.</p></div><HeartPulse size={19} className="shrink-0 text-aqua" aria-hidden="true" /></div>
-    {!status ? <p className="mt-3 flex items-center gap-2 text-xs text-white/60"><Loader2 size={15} className="animate-spin" />Checking Google Health connection</p> : null}
-    {configurationError ? <p className="mt-3 rounded-md border border-ember/35 bg-ember/10 p-3 text-xs text-white/75">{status?.message || "Google Health server configuration is incomplete."}</p> : null}
+    {loadingStatus ? <p className="mt-3 flex items-center gap-2 text-xs text-white/60"><Loader2 size={15} className="animate-spin" />Checking Google Health connection</p> : null}
+    {configurationError ? <div className="mt-3 space-y-2 rounded-md border border-ember/35 bg-ember/10 p-3 text-xs text-white/75"><p>{status?.message || "Google Health server configuration is incomplete."}</p><button type="button" onClick={() => void refresh()} disabled={loadingStatus} className="flex h-9 items-center gap-2 rounded-md bg-white/[0.10] px-3 font-bold text-white disabled:opacity-60"><RefreshCcw size={14} />Retry status</button></div> : null}
     {status?.state === "not-connected" ? <div className="mt-3 space-y-3"><p className="text-xs text-white/65">TCC will request Google Health permission separately from your TCC sign-in. No health data is imported yet.</p><button type="button" onClick={connect} disabled={working !== null} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-aqua px-3 font-bold text-night disabled:opacity-60">{working === "connect" ? <><Loader2 size={16} className="animate-spin" />Connecting...</> : <><HeartPulse size={16} />Connect Google Health</>}</button></div> : null}
     {reconnectRequired ? <div className="mt-3 space-y-3"><p className="rounded-md border border-ember/35 bg-ember/10 p-3 text-xs text-white/75">Google authorization has expired or was revoked. Reconnect to continue using Google Health.</p><button type="button" onClick={connect} disabled={working !== null} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-aqua px-3 font-bold text-night disabled:opacity-60">{working === "connect" ? <><Loader2 size={16} className="animate-spin" />Connecting...</> : <><RefreshCcw size={16} />Reconnect Google Health</>}</button></div> : null}
     {connected ? <div className="mt-3 space-y-3"><p className="flex items-center gap-2 font-semibold text-aqua"><CheckCircle2 size={16} />Connected</p><dl className="grid gap-2 rounded-md bg-night/45 p-3 text-xs"><div className="flex justify-between gap-3"><dt className="text-white/55">Connected</dt><dd className="text-right text-white">{dateLabel(status.connectedAt)}</dd></div><div className="flex justify-between gap-3"><dt className="text-white/55">Last verified</dt><dd className="text-right text-white">{dateLabel(status.lastVerifiedAt)}</dd></div></dl><div><p className="text-xs font-semibold text-white">Granted categories</p><ul className="mt-2 space-y-1 text-xs text-white/65">{categories.filter(([scope]) => status.grantedScopes.includes(scope)).map(([, label]) => <li key={label}>{label}</li>)}</ul></div><div className="grid grid-cols-2 gap-2"><button type="button" onClick={testConnection} disabled={working !== null} className="flex h-10 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white disabled:opacity-60">{working === "test" ? <Loader2 size={15} className="animate-spin" /> : <RefreshCcw size={15} />}Test connection</button><button type="button" onClick={() => setDisconnectOpen(true)} disabled={working !== null} className="flex h-10 items-center justify-center gap-2 rounded-md border border-ember/40 bg-ember/10 font-bold text-ember disabled:opacity-60"><Unplug size={15} />Disconnect</button></div></div> : null}

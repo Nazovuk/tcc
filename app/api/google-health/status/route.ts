@@ -12,6 +12,6 @@ export async function GET() {
   try {
     return NextResponse.json(publicGoogleHealthConnectionStatus(await readGoogleHealthConnection(user.id)), { headers: { "cache-control": "no-store" } });
   } catch {
-    return NextResponse.json({ error: "Google Health connection status could not be read." }, { status: 502 });
+    return NextResponse.json({ connected: false, state: "configuration-error", connectedAt: null, lastVerifiedAt: null, grantedScopes: [], missingScopes: [], tokenRefreshAvailable: false, message: "Google Health connection status is temporarily unavailable." }, { status: 502, headers: { "cache-control": "no-store" } });
   }
 }

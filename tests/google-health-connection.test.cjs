@@ -9,15 +9,18 @@ const {
 } = require("../lib/google-health/token-vault.ts");
 const { refreshGoogleHealthAccessToken } = require("../lib/google-health/oauth.ts");
 const { GOOGLE_HEALTH_PROOF_SCOPES } = require("../lib/google-health/client.ts");
+const { publicGoogleHealthConnectionStatus } = require("../lib/google-health/connection.ts");
 
 const originalEnvironment = {
   GOOGLE_HEALTH_OAUTH_CLIENT_ID: process.env.GOOGLE_HEALTH_OAUTH_CLIENT_ID,
   GOOGLE_HEALTH_OAUTH_CLIENT_SECRET: process.env.GOOGLE_HEALTH_OAUTH_CLIENT_SECRET,
-  GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY: process.env.GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY
+  GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY: process.env.GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY,
+  SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY
 };
 process.env.GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 process.env.GOOGLE_HEALTH_OAUTH_CLIENT_ID = "server-client-id";
 process.env.GOOGLE_HEALTH_OAUTH_CLIENT_SECRET = "server-client-secret";
+process.env.SUPABASE_SERVICE_ROLE_KEY = "server-only-service-role-key";
 
 async function run() {
   const first = encryptGoogleHealthRefreshToken("refresh-token-only-in-test");
@@ -39,6 +42,28 @@ async function run() {
   const invalidGrant = await refreshGoogleHealthAccessToken("refresh-token-only-in-test", async () => new Response('{"error":"invalid_grant"}', { status: 400 }));
   assert.equal(invalidGrant.error.reconnectRequired, true, "invalid grants require a reconnect");
   assert.equal(invalidGrant.error.httpStatus, 400, "refresh errors retain Google's safe HTTP status");
+  assert.deepEqual(publicGoogleHealthConnectionStatus(null), {
+    connected: false,
+    state: "not-connected",
+    connectedAt: null,
+    lastVerifiedAt: null,
+    grantedScopes: [],
+    missingScopes: [],
+    tokenRefreshAvailable: false
+  }, "a missing connection row is a normal not-connected status");
+  const connectedStatus = publicGoogleHealthConnectionStatus({
+    user_id: "authenticated-user-only",
+    encrypted_refresh_token: "never-public",
+    encryption_iv: "never-public",
+    encryption_auth_tag: "never-public",
+    encryption_version: 1,
+    granted_scopes: Array.from(GOOGLE_HEALTH_PROOF_SCOPES),
+    connected_at: "2026-07-31T12:00:00.000Z",
+    last_verified_at: "2026-07-31T12:05:00.000Z",
+    token_status: "active"
+  });
+  assert.equal(connectedStatus.state, "connected", "connection status exposes safe connected metadata");
+  assert.equal(JSON.stringify(connectedStatus).includes("never-public"), false, "safe status never leaks encrypted credentials");
 
   const connectRoute = fs.readFileSync("app/api/google-health/connect/route.ts", "utf8");
   const callback = fs.readFileSync("app/auth/callback/route.ts", "utf8");
@@ -57,6 +82,7 @@ async function run() {
   assert.match(callback, /missingGoogleHealthScopes/, "missing scopes block persistence");
   assert.match(callback, /encryptGoogleHealthRefreshToken/, "refresh tokens are encrypted before storage");
   assert.match(statusRoute, /publicGoogleHealthConnectionStatus/, "status exposes a safe public model");
+  assert.match(statusRoute, /state: "configuration-error"/, "database errors return a sanitized status model");
   assert.match(testRoute, /refreshGoogleHealthAccessToken/, "connection test refreshes server-side only");
   assert.match(testRoute, /markGoogleHealthConnection/, "connection test records verification or reconnect state");
   assert.match(disconnectRoute, /revokeGoogleHealthAuthorization/, "disconnect attempts token revocation");
@@ -65,8 +91,14 @@ async function run() {
   assert.doesNotMatch(accountPanel, /scopes\s*:/, "ordinary TCC Google sign-in remains without Health scopes");
   assert.match(migration, /enable row level security/, "credential table keeps RLS enabled");
   assert.match(migration, /revoke all privileges on table public\.google_health_connections from anon, authenticated, public/, "browser roles cannot access encrypted credentials");
+  assert.match(migration, /grant usage on schema public to service_role/, "service role can resolve the private server table through PostgREST");
+  assert.match(migration, /grant select, insert, update, delete on table public\.google_health_connections to service_role/, "only service role receives credential-table access");
   assert.doesNotMatch(migration, /create policy/i, "no browser-facing credential-table policy exists");
   assert.doesNotMatch(statusRoute, /encrypted_refresh_token|encryption_iv|encryption_auth_tag/, "status never returns encrypted credential fields");
+  const healthPanel = fs.readFileSync("components/google-health-settings.tsx", "utf8");
+  assert.match(healthPanel, /setLoadingStatus\(false\)/, "status loading ends in the request lifecycle");
+  assert.match(healthPanel, /AbortController/, "superseded or unmounted status requests are aborted safely");
+  assert.match(healthPanel, /Retry status/, "status failures provide a retry action");
   console.log("google health connection tests passed");
 }
 

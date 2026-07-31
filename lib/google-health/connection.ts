@@ -28,6 +28,23 @@ export type GoogleHealthConnectionStatus = {
   message?: string;
 };
 
+type DatabaseFailure = { code?: unknown; details?: unknown; hint?: unknown; message?: unknown };
+
+function safeDiagnosticValue(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  return value.replace(/[A-Za-z0-9_-]{24,}/g, "[redacted]").replace(/\s+/g, " ").slice(0, 500);
+}
+
+function logDatabaseFailure(operation: string, error: DatabaseFailure) {
+  console.error("[google-health] connection database failure", {
+    operation,
+    code: safeDiagnosticValue(error.code),
+    message: safeDiagnosticValue(error.message),
+    details: safeDiagnosticValue(error.details),
+    hint: safeDiagnosticValue(error.hint)
+  });
+}
+
 export function isGoogleHealthConnectionConfigured() {
   return isSupabaseAdminConfigured() && isGoogleHealthOAuthConfigured() && isGoogleHealthTokenVaultConfigured();
 }
@@ -46,7 +63,10 @@ export function missingGoogleHealthScopes(scopes: readonly string[]) {
 
 export async function readGoogleHealthConnection(userId: string): Promise<GoogleHealthConnectionRow | null> {
   const { data, error } = await createSupabaseAdminClient().from("google_health_connections").select("user_id, encrypted_refresh_token, encryption_iv, encryption_auth_tag, encryption_version, granted_scopes, connected_at, last_verified_at, token_status").eq("user_id", userId).maybeSingle();
-  if (error) throw new Error("Google Health connection could not be read.");
+  if (error) {
+    logDatabaseFailure("google_health_connections.select", error);
+    throw new Error("Google Health connection could not be read.");
+  }
   return data as GoogleHealthConnectionRow | null;
 }
 
@@ -81,7 +101,7 @@ export function publicGoogleHealthConnectionStatus(connection: GoogleHealthConne
   if (!isGoogleHealthConnectionConfigured()) {
     return { connected: false, state: "configuration-error", connectedAt: null, lastVerifiedAt: null, grantedScopes: [], missingScopes: requestedScopes(), tokenRefreshAvailable: false, message: "Google Health server configuration is incomplete." };
   }
-  if (!connection) return { connected: false, state: "not-connected", connectedAt: null, lastVerifiedAt: null, grantedScopes: [], missingScopes: requestedScopes(), tokenRefreshAvailable: false };
+  if (!connection) return { connected: false, state: "not-connected", connectedAt: null, lastVerifiedAt: null, grantedScopes: [], missingScopes: [], tokenRefreshAvailable: false };
   const grantedScopes = cleanScopes(connection.granted_scopes || []);
   const reconnectRequired = connection.token_status === "reconnect-required";
   return {

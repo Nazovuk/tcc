@@ -16,6 +16,8 @@ alter table public.google_health_connections enable row level security;
 
 -- This project does not auto-expose new tables. The browser receives no grants or policies.
 revoke all privileges on table public.google_health_connections from anon, authenticated, public;
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.google_health_connections to service_role;
 
 create or replace function public.set_google_health_connections_updated_at()
 returns trigger language plpgsql security invoker set search_path = '' as $$
