@@ -1,9 +1,11 @@
 require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const { workoutTemplates } = require("../data/seed.ts");
 const { activeProgrammeExercises, buildStrengthDashboardData, strengthHistoryForExercise, strengthStatusForExercise } = require("../lib/strength-progress.ts");
 const { initialProgressionState } = require("../lib/training.ts");
+const { displayWeight, formatChartWeight, strengthChartScale } = require("../lib/strength-chart.ts");
 
 const bench = workoutTemplates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "bench-press");
 
@@ -27,6 +29,31 @@ const sessions = [
   { id: "duplicate", templateId: "upper-strength", date: "2026-06-08", readiness: {}, completed: true, results: [result({ date: "2026-06-08", status: "done", attempted: 70, completed: 70, next: 72.5 })] },
   { id: "three", templateId: "upper-strength", date: "2026-07-01", readiness: {}, completed: true, results: [result({ date: "2026-07-01", status: "done", attempted: 72.5, completed: 72.5, next: 72.5 })] }
 ];
+
+{
+  const small = strengthChartScale([5, 12.5]);
+  assert.deepEqual(small.ticks, [4, 6, 8, 10, 12, 14], "small load ranges use clean, readable tick intervals");
+  assert.equal(small.minimum, 4);
+  assert.equal(small.maximum, 14);
+
+  const large = strengthChartScale([220, 325]);
+  assert.ok(large.ticks.every((tick) => tick % 25 === 0), "large load ranges use a clean larger interval");
+  assert.ok(large.minimum < 220 && large.maximum > 325, "the chart scale pads both sides of a large range");
+
+  const decimal = strengthChartScale([70, 72.5, 75]);
+  assert.ok(decimal.minimum < 70 && decimal.maximum > 75 && decimal.ticks.every(Number.isFinite), "decimal loads receive a clean padded scale without awkward axis values");
+
+  const equal = strengthChartScale([70, 70]);
+  assert.ok(equal.maximum > equal.minimum && equal.ticks.length >= 4, "equal loads receive a stable padded scale");
+  assert.equal(formatChartWeight(displayWeight(70, "lb"), "lb"), "154.3 lb", "chart labels honour the selected weight unit");
+
+  const dashboard = fs.readFileSync("components/strength-progress-dashboard.tsx", "utf8");
+  assert.match(dashboard, /strengthChartScale/, "strength chart uses dynamic tick generation");
+  assert.match(dashboard, /strokeDasharray/, "strength chart renders subtle dashed grid lines");
+  assert.match(dashboard, /tabIndex=\{0\}/, "strength chart points are keyboard focusable");
+  assert.match(dashboard, /onKeyDown/, "strength chart supports keyboard tooltip interactions");
+  assert.match(dashboard, /weightUnit=\{preferences\.weightUnit\}/, "strength chart receives the current weight unit");
+}
 
 {
   const history = strengthHistoryForExercise(sessions, workoutTemplates, "bench-press");
