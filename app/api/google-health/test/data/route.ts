@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getGoogleGrantedScopes } from "@/lib/google-health/client";
 import { runGoogleHealthDataProof } from "@/lib/google-health/data-proof";
 import { consumeGoogleHealthProofSession, isGoogleHealthProofConfigured } from "@/lib/google-health/proof-session";
 import { getSupabaseCapability } from "@/lib/supabase/config";
@@ -16,7 +17,8 @@ export async function GET() {
   if (!accessToken) return NextResponse.json({ error: "No short-lived Google Health token is available. Start the authorization proof again." }, { status: 401 });
 
   try {
-    return NextResponse.json(await runGoogleHealthDataProof(accessToken), { headers: { "cache-control": "no-store" } });
+    const grantedScopes = await getGoogleGrantedScopes(accessToken);
+    return NextResponse.json(await runGoogleHealthDataProof(accessToken, grantedScopes), { headers: { "cache-control": "no-store" } });
   } catch {
     console.error("[google-health] data proof failed");
     return NextResponse.json({ error: "Google Health data proof could not complete." }, { status: 502 });

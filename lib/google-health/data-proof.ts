@@ -10,7 +10,7 @@ const MAX_PROOF_PAGES = 10;
 export type StepsDay = { date: string; steps: number | null };
 export type SleepSession = { startTime: string; endTime: string; durationMinutes: number | null; stagesAvailable: boolean };
 export type RestingHeartRateDay = { date: string; beatsPerMinute: number | null; calculationMethod?: string | null };
-type DatasetStatus = "success" | "no-data" | "error";
+type DatasetStatus = "success" | "no-data" | "error" | "missing-permissions";
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 type GoogleError = { code: number | null; message: string | null; status: string | null };
@@ -19,6 +19,7 @@ type DatasetResult<T> = {
   status: DatasetStatus;
   data: T[];
   error?: GoogleError;
+  missing?: string[];
   requests: RequestMeta[];
   pagination: { complete: boolean; pages: number };
 };
@@ -41,7 +42,11 @@ export type GoogleHealthProof = {
     timeZone: string;
     timeZoneSource: "google-settings" | "utc-fallback";
   };
-  permissions: { requested: readonly string[] };
+  permissions: {
+    requested: readonly string[];
+    granted: string[];
+    missing: string[];
+  };
   steps: DatasetResult<StepsDay>;
   sleep: DatasetResult<SleepSession>;
   restingHeartRate: DatasetResult<RestingHeartRateDay>;
@@ -147,12 +152,28 @@ async function resolveSettings(accessToken: string, fetcher: FetchLike) {
   return result.status >= 200 && result.status < 300 ? parseJson<GoogleSettings>(result.body) : null;
 }
 
+function hasScope(grantedScopes: ReadonlySet<string>, scope: string) {
+  return grantedScopes.has(scope);
+}
+
+function missingPermissions<T>(scope: string): DatasetResult<T> {
+  return {
+    data: [],
+    missing: [scope],
+    pagination: { complete: true, pages: 0 },
+    requests: [],
+    status: "missing-permissions"
+  };
+}
+
 function requestMeta(endpoint: string, result: GoogleHealthHttpResult, resultCount: number, page: number): RequestMeta {
   console.info("[google-health] data proof request", { durationMs: result.durationMs, endpoint, page, resultCount, status: result.status });
   return { durationMs: result.durationMs, endpoint, page, resultCount, status: result.status };
 }
 
-async function querySteps(accessToken: string, window: ReturnType<typeof createGoogleHealthQueryWindow>, fetcher: FetchLike): Promise<DatasetResult<StepsDay>> {
+async function querySteps(accessToken: string, window: ReturnType<typeof createGoogleHealthQueryWindow>, fetcher: FetchLike, grantedScopes: ReadonlySet<string>): Promise<DatasetResult<StepsDay>> {
+  const requiredScope = "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly";
+  if (!hasScope(grantedScopes, requiredScope)) return missingPermissions(requiredScope);
   const requests: RequestMeta[] = [];
   const days: StepsDay[] = [];
   let paginationComplete = true;
@@ -203,7 +224,9 @@ async function listDataPoints(accessToken: string, dataType: "sleep" | "daily-re
   return { dataPoints, pagination: { complete: false, pages: requests.length }, requests };
 }
 
-async function querySleep(accessToken: string, window: ReturnType<typeof createGoogleHealthQueryWindow>, fetcher: FetchLike): Promise<DatasetResult<SleepSession>> {
+async function querySleep(accessToken: string, window: ReturnType<typeof createGoogleHealthQueryWindow>, fetcher: FetchLike, grantedScopes: ReadonlySet<string>): Promise<DatasetResult<SleepSession>> {
+  const requiredScope = "https://www.googleapis.com/auth/googlehealth.sleep.readonly";
+  if (!hasScope(grantedScopes, requiredScope)) return missingPermissions(requiredScope);
   const listed = await listDataPoints(accessToken, "sleep", `sleep.interval.end_time >= "${window.startTime}" AND sleep.interval.end_time < "${window.endTime}"`, fetcher);
   if (listed.error) return { data: [], error: listed.error, pagination: listed.pagination, requests: listed.requests, status: "error" };
   const data = listed.dataPoints.flatMap((point) => {
@@ -224,7 +247,9 @@ function dailyDate(value: { day?: unknown; month?: unknown; year?: unknown } | u
   return day && month && year ? dateString({ day, month, year }) : null;
 }
 
-async function queryRestingHeartRate(accessToken: string, window: ReturnType<typeof createGoogleHealthQueryWindow>, fetcher: FetchLike): Promise<DatasetResult<RestingHeartRateDay>> {
+async function queryRestingHeartRate(accessToken: string, window: ReturnType<typeof createGoogleHealthQueryWindow>, fetcher: FetchLike, grantedScopes: ReadonlySet<string>): Promise<DatasetResult<RestingHeartRateDay>> {
+  const requiredScope = "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly";
+  if (!hasScope(grantedScopes, requiredScope)) return missingPermissions(requiredScope);
   const listed = await listDataPoints(accessToken, "daily-resting-heart-rate", `daily_resting_heart_rate.date >= "${window.startDate}" AND daily_resting_heart_rate.date < "${window.endDateExclusive}"`, fetcher);
   if (listed.error) return { data: [], error: listed.error, pagination: listed.pagination, requests: listed.requests, status: "error" };
   const data = listed.dataPoints.flatMap((point) => {
@@ -237,7 +262,11 @@ async function queryRestingHeartRate(accessToken: string, window: ReturnType<typ
   return { data, pagination: listed.pagination, requests: listed.requests, status: data.length ? "success" : "no-data" };
 }
 
-async function queryIdentity(accessToken: string, fetcher: FetchLike) {
+async function queryIdentity(accessToken: string, fetcher: FetchLike, grantedScopes: ReadonlySet<string>) {
+  const requiredScope = "https://www.googleapis.com/auth/googlehealth.settings.readonly";
+  if (!hasScope(grantedScopes, requiredScope)) {
+    return { error: { code: null, message: "Required Google Health settings scope was not granted.", status: "MISSING_PERMISSIONS" }, httpStatus: 0, status: "missing-permissions" as const };
+  }
   const result = await googleRequest(accessToken, GOOGLE_HEALTH_IDENTITY_ENDPOINT, { method: "GET" }, fetcher);
   console.info("[google-health] data proof request", { durationMs: result.durationMs, endpoint: GOOGLE_HEALTH_IDENTITY_ENDPOINT, page: 1, resultCount: 0, status: result.status });
   return result.status >= 200 && result.status < 300
@@ -245,18 +274,23 @@ async function queryIdentity(accessToken: string, fetcher: FetchLike) {
     : { error: parseGoogleError(result.body), httpStatus: result.status, status: "error" as const };
 }
 
-export async function runGoogleHealthDataProof(accessToken: string, fetcher: FetchLike = fetch, now = new Date()): Promise<GoogleHealthProof> {
-  const settings = await resolveSettings(accessToken, fetcher);
+export async function runGoogleHealthDataProof(accessToken: string, grantedScopes: readonly string[], fetcher: FetchLike = fetch, now = new Date()): Promise<GoogleHealthProof> {
+  const requestedScopes = [...GOOGLE_HEALTH_PROOF_SCOPES];
+  const grantedScopeSet = new Set(grantedScopes);
+  const granted = requestedScopes.filter((scope) => grantedScopeSet.has(scope));
+  const missing = requestedScopes.filter((scope) => !grantedScopeSet.has(scope));
+  const settingsScope = "https://www.googleapis.com/auth/googlehealth.settings.readonly";
+  const settings = hasScope(grantedScopeSet, settingsScope) ? await resolveSettings(accessToken, fetcher) : null;
   const window = createGoogleHealthQueryWindow(settings, now);
   const [identity, steps, sleep, restingHeartRate] = await Promise.all([
-    queryIdentity(accessToken, fetcher),
-    querySteps(accessToken, window, fetcher),
-    querySleep(accessToken, window, fetcher),
-    queryRestingHeartRate(accessToken, window, fetcher)
+    queryIdentity(accessToken, fetcher, grantedScopeSet),
+    querySteps(accessToken, window, fetcher, grantedScopeSet),
+    querySleep(accessToken, window, fetcher, grantedScopeSet),
+    queryRestingHeartRate(accessToken, window, fetcher, grantedScopeSet)
   ]);
   return {
     identity,
-    permissions: { requested: GOOGLE_HEALTH_PROOF_SCOPES },
+    permissions: { granted, missing, requested: GOOGLE_HEALTH_PROOF_SCOPES },
     query: { endTime: window.endTime, proofCookieInvalidated: true, startTime: window.startTime, timeZone: window.timeZone, timeZoneSource: window.timeZoneSource },
     restingHeartRate,
     sleep,

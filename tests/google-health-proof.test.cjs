@@ -4,7 +4,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const {
   GOOGLE_HEALTH_IDENTITY_ENDPOINT,
+  GOOGLE_HEALTH_PROOF_SCOPES,
   GOOGLE_HEALTH_PROOF_SCOPE,
+  parseGoogleGrantedScopes,
   requestGoogleHealthIdentity
 } = require("../lib/google-health/client.ts");
 const { createGoogleHealthQueryWindow, runGoogleHealthDataProof } = require("../lib/google-health/data-proof.ts");
@@ -16,6 +18,11 @@ assert.equal(GOOGLE_HEALTH_PROOF_SCOPE, [
   "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
   "https://www.googleapis.com/auth/googlehealth.sleep.readonly"
 ].join(" "), "proof requests exactly the four discovery-documented scopes");
+assert.deepEqual(
+  parseGoogleGrantedScopes({ scope: `${GOOGLE_HEALTH_PROOF_SCOPES[0]} ${GOOGLE_HEALTH_PROOF_SCOPES[2]} ${GOOGLE_HEALTH_PROOF_SCOPES[0]}` }),
+  [GOOGLE_HEALTH_PROOF_SCOPES[0], GOOGLE_HEALTH_PROOF_SCOPES[2]],
+  "server-side token inspection parses and deduplicates granted scopes"
+);
 
 async function verifyRequestForwarding() {
   const result = await requestGoogleHealthIdentity("server-only-token", async (url, init) => {
@@ -39,7 +46,7 @@ async function dataProofTests() {
   assert.equal(createGoogleHealthQueryWindow(null, now).timeZoneSource, "utc-fallback", "missing Google timezone uses the documented UTC fallback");
 
   const calls = [];
-  const proof = await runGoogleHealthDataProof("server-only-token", async (url, init) => {
+  const proof = await runGoogleHealthDataProof("server-only-token", GOOGLE_HEALTH_PROOF_SCOPES, async (url, init) => {
     calls.push({ url, init });
     if (url.endsWith("/settings")) return new Response('{"timeZone":"Europe/London"}', { status: 200 });
     if (url.endsWith("/identity")) return new Response('{"healthUserId":"must-not-be-returned"}', { status: 200 });
@@ -62,7 +69,7 @@ async function dataProofTests() {
   assert.equal(typeof stepsRequest.range.endTime, "string", "steps rollup includes its documented physical end time");
   assert.match(stepsRequest.windowSize, /^\d+s$/, "steps rollup uses the documented google-duration format");
 
-  const noData = await runGoogleHealthDataProof("server-only-token", async (url) => {
+  const noData = await runGoogleHealthDataProof("server-only-token", GOOGLE_HEALTH_PROOF_SCOPES, async (url) => {
     if (url.endsWith("/settings") || url.endsWith("/identity")) return new Response("{}", { status: 200 });
     if (url.includes("dataTypes/steps")) return new Response('{"rollupDataPoints":[]}', { status: 200 });
     return new Response('{"dataPoints":[]}', { status: 200 });
@@ -72,7 +79,7 @@ async function dataProofTests() {
   assert.equal(noData.restingHeartRate.status, "no-data", "empty resting heart rate is explicit");
 
   let sleepPage = 0;
-  const partial = await runGoogleHealthDataProof("server-only-token", async (url) => {
+  const partial = await runGoogleHealthDataProof("server-only-token", GOOGLE_HEALTH_PROOF_SCOPES, async (url) => {
     if (url.endsWith("/settings") || url.endsWith("/identity")) return new Response("{}", { status: 200 });
     if (url.includes("dataTypes/steps")) return new Response('{"error":{"code":403,"message":"token-abcdefghijklmnopqrstuvwxyz","status":"PERMISSION_DENIED"}}', { status: 403 });
     if (url.includes("dataTypes/sleep")) {
@@ -85,6 +92,19 @@ async function dataProofTests() {
   assert.equal(partial.steps.error.message, "[redacted]", "Google error messages are sanitized");
   assert.equal(partial.sleep.pagination.pages, 2, "list methods follow Google nextPageToken pagination");
   assert.equal(partial.restingHeartRate.status, "no-data", "other successful datasets still return independently");
+
+  const missingPermissionCalls = [];
+  const missingPermissionProof = await runGoogleHealthDataProof("server-only-token", [GOOGLE_HEALTH_PROOF_SCOPES[0]], async (url) => {
+    missingPermissionCalls.push(url);
+    if (url.endsWith("/settings") || url.endsWith("/identity")) return new Response("{}", { status: 200 });
+    throw new Error(`A data endpoint was called without its granted scope: ${url}`);
+  }, now);
+  assert.deepEqual(missingPermissionProof.permissions.granted, [GOOGLE_HEALTH_PROOF_SCOPES[0]], "only requested scopes granted to this proof are exposed");
+  assert.deepEqual(missingPermissionProof.permissions.missing, GOOGLE_HEALTH_PROOF_SCOPES.slice(1), "missing scopes are surfaced explicitly");
+  assert.equal(missingPermissionProof.steps.status, "missing-permissions", "steps does not call Google without activity scope");
+  assert.equal(missingPermissionProof.sleep.status, "missing-permissions", "sleep does not call Google without sleep scope");
+  assert.equal(missingPermissionProof.restingHeartRate.status, "missing-permissions", "heart rate does not call Google without health metrics scope");
+  assert.equal(missingPermissionCalls.length, 2, "only settings and identity are requested when their scope is granted");
 }
 
 verifyRequestForwarding().then(dataProofTests).then(() => {
@@ -92,8 +112,12 @@ verifyRequestForwarding().then(dataProofTests).then(() => {
   const proofRoute = fs.readFileSync("app/api/google-health/test/route.ts", "utf8");
   const callback = fs.readFileSync("app/auth/callback/route.ts", "utf8");
   const dataRoute = fs.readFileSync("app/api/google-health/test/data/route.ts", "utf8");
+  const accountSettings = fs.readFileSync("components/account-settings.tsx", "utf8");
   assert.match(authorizeRoute, /signInWithOAuth\(/, "proof reuses Supabase Google OAuth");
   assert.match(authorizeRoute, /GOOGLE_HEALTH_PROOF_SCOPE/, "proof uses the official Health scope");
+  assert.match(authorizeRoute, /access_type:\s*"offline"/, "proof requests an offline-capable OAuth grant");
+  assert.match(authorizeRoute, /include_granted_scopes:\s*"true"/, "proof asks Google to include all granted Health scopes");
+  assert.match(authorizeRoute, /prompt:\s*"consent"/, "proof forces Google to show renewed consent");
   assert.match(proofRoute, /supabase\.auth\.getUser\(\)/, "proof route requires an authenticated user");
   assert.match(proofRoute, /consumeGoogleHealthProofSession/, "provider token remains server-only and single-use");
   assert.match(callback, /storeGoogleHealthProofSession/, "callback receives the provider token server-side");
@@ -102,6 +126,8 @@ verifyRequestForwarding().then(dataProofTests).then(() => {
   assert.match(callback, /providerRefreshTokenAvailable/, "proof logging records refresh-token availability without logging its value");
   assert.match(callback, /api\/google-health\/test\/data/, "callback directs the one-time token to the data proof");
   assert.match(dataRoute, /consumeGoogleHealthProofSession/, "data proof consumes and invalidates the one-time cookie");
+  assert.match(dataRoute, /getGoogleGrantedScopes/, "data proof verifies granted OAuth scopes server-side");
+  assert.doesNotMatch(accountSettings, /include_granted_scopes|access_type:\s*["']offline["']|prompt:\s*["']consent["']/, "ordinary TCC Google sign-in keeps its existing OAuth options");
   console.log("google health proof tests passed");
 }).catch((error) => {
   console.error(error);

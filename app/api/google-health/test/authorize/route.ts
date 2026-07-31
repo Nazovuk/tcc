@@ -18,7 +18,11 @@ export async function GET(request: NextRequest) {
     options: {
       redirectTo: callback.toString(),
       scopes: GOOGLE_HEALTH_PROOF_SCOPE,
-      queryParams: { prompt: "consent" }
+      queryParams: {
+        access_type: "offline",
+        include_granted_scopes: "true",
+        prompt: "consent"
+      }
     }
   });
 
