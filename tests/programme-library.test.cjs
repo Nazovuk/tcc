@@ -2,7 +2,7 @@ require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, presetWeekdays, programmeDraft, programmeWizardHasChanges, saveProgrammeWizard, updateProgramme, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
+const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, legacyExerciseValidationWarnings, presetWeekdays, programmeDraft, programmeWizardHasChanges, saveProgrammeWizard, updateProgramme, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
 const { workoutTemplates } = require("../data/seed.ts");
 
 const primary = createDefaultProgramme(workoutTemplates);
@@ -72,6 +72,32 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.equal(nonProgressing.progressionRule.incrementKg, 0, "non-progressing exercises do not carry an ambiguous increment");
   const walking = Object.assign(exerciseDraft(undefined, "walk"), { name: "Walking", muscleGroup: "cardio", targetSets: "1", targetReps: "20 min", restSeconds: "", targetWeightKg: "0", maximumWeightKg: "", progressionMode: "none", loadIncrementKg: "", equipmentProfileId: "" });
   assert.deepEqual(validateExerciseDraft(walking, equipmentProfiles), {}, "cardio remains valid without load progression");
+  assert.deepEqual(validateExerciseDraft({ ...walking, restSeconds: "0" }, equipmentProfiles), {}, "continuous cardio accepts intentional zero rest");
+  assert.match(validateExerciseDraft({ ...draft, restSeconds: "0" }, equipmentProfiles).restSeconds, /positive whole number/, "standard loaded set-based exercises still require positive rest");
+}
+
+{
+  const legacyProgramme = createDefaultProgramme(workoutTemplates);
+  const legacyDays = workoutDayDrafts(legacyProgramme);
+  const state = { programmes: [legacyProgramme], activeProgrammeId: legacyProgramme.id, equipmentProfiles: [], sessions: [], metrics: [], settings: {}, exerciseNotes: {}, deloadDates: [], progression: {}, aiCoach: {} };
+  const validation = validateProgrammeWizard(state, programmeDraft(legacyProgramme), legacyDays, legacyProgramme);
+  assert.deepEqual(validation.errors, [], "unchanged legacy programme records do not block Review");
+  assert.ok(validation.warnings.length > 0, "unchanged legacy progression records surface non-blocking compatibility warnings");
+  const legacyExercise = legacyDays.find((day) => day.day === "saturday").exercises.find((exercise) => exercise.id === "db-rdl-pump");
+  const unchangedLegacyDraft = exerciseDraft(legacyExercise);
+  assert.equal(validateExerciseDraft(unchangedLegacyDraft, []).loadIncrementKg, undefined, "unchanged legacy zero-increment exercise remains saveable");
+  assert.match(legacyExerciseValidationWarnings(unchangedLegacyDraft)[0], /older progression setup/, "legacy progression warning explains the compatibility rule");
+  const modifiedLegacyDraft = { ...unchangedLegacyDraft, progressionMode: "load", loadIncrementKg: "" };
+  modifiedLegacyDraft.progressionKind = "double-progression";
+  assert.match(validateExerciseDraft(modifiedLegacyDraft, []).loadIncrementKg, /positive load increment/, "editing a legacy progression configuration applies current increment validation");
+  const establishedExercise = legacyDays[0].exercises.find((exercise) => exercise.targetWeightKg > 0 && exercise.progressionRule.incrementKg > 0);
+  const clearedEstablishedIncrement = { ...exerciseDraft(establishedExercise), loadIncrementKg: "" };
+  assert.match(validateExerciseDraft(clearedEstablishedIncrement, []).loadIncrementKg, /positive load increment/, "clearing a valid existing increment is rejected");
+  const beforeSave = JSON.stringify(state.programmes[0]);
+  const saved = saveProgrammeWizard(state, programmeDraft(legacyProgramme), legacyDays, "edit", legacyProgramme, true, legacyProgramme.id, "2026-08-01T12:00:00.000Z");
+  assert.equal(JSON.stringify(state.programmes[0]), beforeSave, "wizard validation and save preparation never mutate canonical programme records");
+  const savedLegacyExercise = saved.programmes[0].templates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "db-rdl-pump");
+  assert.equal(savedLegacyExercise.source, undefined, "temporary exercise source metadata is never persisted canonically");
 }
 
 {

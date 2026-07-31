@@ -121,14 +121,15 @@ export function updateProgramme(state: AppState, programmeId: string, draft: Pro
   };
 }
 
-export type WorkoutDayDraft = WorkoutTemplate & { isExisting: boolean };
+export type WorkoutDayExerciseDraft = Exercise & { source?: Exercise };
+export type WorkoutDayDraft = Omit<WorkoutTemplate, "exercises"> & { exercises: WorkoutDayExerciseDraft[]; isExisting: boolean };
 export type WorkoutDayValidationErrors = { days?: string; byId: Record<string, string> };
 export const orderedWeekdays: DayKey[] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 const weekdayLabels: Record<DayKey, string> = { monday: "Monday", tuesday: "Tuesday", wednesday: "Wednesday", thursday: "Thursday", friday: "Friday", saturday: "Saturday", sunday: "Sunday" };
 
 export function workoutDayDrafts(programme?: Programme): WorkoutDayDraft[] {
-  return (programme?.templates || []).map((template) => ({ ...template, isExisting: true })).sort((a, b) => orderedWeekdays.indexOf(a.day) - orderedWeekdays.indexOf(b.day));
+  return (programme?.templates || []).map((template) => ({ ...template, exercises: template.exercises.map((exercise) => ({ ...exercise, source: exercise })), isExisting: true })).sort((a, b) => orderedWeekdays.indexOf(a.day) - orderedWeekdays.indexOf(b.day));
 }
 
 export function presetWeekdays(days: 3 | 4 | 5 | 6): DayKey[] {
@@ -182,11 +183,30 @@ export type ExerciseDraft = {
 };
 export type ExerciseValidationErrors = Partial<Record<Exclude<keyof ExerciseDraft, "id" | "isExisting" | "source">, string>>;
 
-export function exerciseDraft(exercise?: Exercise, id = `exercise-${crypto.randomUUID()}`): ExerciseDraft {
-  const legacyLoadProgression = Boolean(
-    exercise && exercise.type !== "cardio" && exercise.muscleGroup !== "recovery" && exercise.targetWeightKg > 0 &&
-      (exercise.progressionRule.incrementKg > 0 || exercise.id.endsWith("-pump"))
-  );
+function exerciseUsesLoadProgression(exercise?: Exercise): boolean {
+  if (!exercise) return false;
+  return exercise.loadProgression ?? (exercise.type !== "cardio" && exercise.muscleGroup !== "recovery" && exercise.targetWeightKg > 0 && (exercise.progressionRule.incrementKg > 0 || exercise.id.endsWith("-pump")));
+}
+
+function draftHasUnchangedLegacyProgression(draft: ExerciseDraft): boolean {
+  const source = draft.source;
+  if (!source || !exerciseUsesLoadProgression(source)) return false;
+  const sourceIncrement = source.progressionRule.incrementKg || 0;
+  const draftIncrement = draft.loadIncrementKg === "" ? 0 : Number(draft.loadIncrementKg);
+  return draft.progressionMode === "load" && draft.progressionKind === source.progressionRule.kind && draftIncrement === sourceIncrement && sourceIncrement <= 0;
+}
+
+function zeroRestAllowed(draft: ExerciseDraft): boolean {
+  const source = draft.source;
+  const durationStylePrescription = /\b(min|mins|minute|minutes|sec|secs|second|seconds)\b/i.test(draft.targetReps);
+  return draft.progressionMode === "none" || draft.muscleGroup === "cardio" || draft.muscleGroup === "recovery" || source?.type === "cardio" || Boolean(source?.durationMinutes) || durationStylePrescription;
+}
+
+export function legacyExerciseValidationWarnings(draft: ExerciseDraft): string[] {
+  return draftHasUnchangedLegacyProgression(draft) ? ["This exercise uses an older progression setup. It will continue unchanged unless you edit its progression settings."] : [];
+}
+
+export function exerciseDraft(exercise?: WorkoutDayExerciseDraft, id = `exercise-${crypto.randomUUID()}`): ExerciseDraft {
   return {
     id: exercise?.id || id,
     isExisting: Boolean(exercise),
@@ -197,13 +217,13 @@ export function exerciseDraft(exercise?: Exercise, id = `exercise-${crypto.rando
     restSeconds: exercise ? String(exercise.restSeconds) : "",
     targetWeightKg: exercise ? String(exercise.targetWeightKg) : "",
     maximumWeightKg: exercise?.maximumWeightKg === undefined ? "" : String(exercise.maximumWeightKg),
-    progressionMode: exercise ? ((exercise.loadProgression ?? legacyLoadProgression) ? "load" : "none") : "",
+    progressionMode: exercise ? (exerciseUsesLoadProgression(exercise) ? "load" : "none") : "",
     loadIncrementKg: exercise?.progressionRule.incrementKg ? String(exercise.progressionRule.incrementKg) : "",
     progressionKind: exercise?.progressionRule.kind || "reps-first",
     equipmentProfileId: exercise?.equipmentProfileId || "",
     optional: Boolean(exercise?.note.includes("Optional")),
     note: exercise?.note || "",
-    source: exercise
+    source: exercise?.source || exercise
   };
 }
 
@@ -235,14 +255,14 @@ export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: E
   if (!draft.name.trim()) errors.name = "Exercise name is required.";
   if (!positiveWhole(draft.targetSets)) errors.targetSets = "Sets must be a positive whole number.";
   if (!draft.targetReps.trim()) errors.targetReps = "Reps are required.";
-  if (draft.restSeconds && !positiveWhole(draft.restSeconds)) errors.restSeconds = "Rest time must be a positive whole number.";
+  if (draft.restSeconds && !positiveWhole(draft.restSeconds) && !(draft.restSeconds === "0" && zeroRestAllowed(draft))) errors.restSeconds = "Rest time must be a positive whole number.";
   if (!nonNegative(draft.targetWeightKg)) errors.targetWeightKg = "Target weight must be zero or greater.";
   if (draft.maximumWeightKg && (!Number.isFinite(Number(draft.maximumWeightKg)) || Number(draft.maximumWeightKg) <= 0)) errors.maximumWeightKg = "Maximum weight must be greater than zero.";
   if (!errors.maximumWeightKg && draft.maximumWeightKg && draft.targetWeightKg && Number(draft.maximumWeightKg) < Number(draft.targetWeightKg)) errors.maximumWeightKg = "Maximum weight cannot be below target weight.";
   if (draft.equipmentProfileId && !equipmentProfiles.some((profile) => profile.id === draft.equipmentProfileId)) errors.equipmentProfileId = "Choose an existing equipment profile.";
   const automaticallyNonProgressing = draft.muscleGroup === "cardio" || draft.muscleGroup === "recovery";
   if (!draft.progressionMode && !automaticallyNonProgressing) errors.progressionMode = "Choose how this exercise handles automatic load changes.";
-  if (draft.progressionMode === "load" && !positiveNumber(draft.loadIncrementKg)) errors.loadIncrementKg = "Load progression needs a positive load increment.";
+  if (draft.progressionMode === "load" && !positiveNumber(draft.loadIncrementKg) && !draftHasUnchangedLegacyProgression(draft)) errors.loadIncrementKg = "Load progression needs a positive load increment.";
   if (draft.progressionMode === "none" && draft.loadIncrementKg && !nonNegative(draft.loadIncrementKg)) errors.loadIncrementKg = "Load increment must be zero or greater.";
   const profile = equipmentProfiles.find((item) => item.id === draft.equipmentProfileId);
   const profileLimit = applicableEquipmentLoadLimit(profile);
@@ -281,6 +301,7 @@ export function programmeWizardHasChanges(initial: { draft: ProgrammeDraft; days
 }
 export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], programme?: Programme): WizardValidation {
   const errors: string[] = [];
+  const warnings: string[] = [];
   const details = validateProgrammeDraft(draft, state.programmes, state.equipmentProfiles || [], programme?.id);
   Object.values(details).forEach((error) => { if (error) errors.push(`Programme: ${error}`); });
   const dayValidation = validateWorkoutDayDrafts(days);
@@ -292,8 +313,10 @@ export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, 
   days.forEach((day) => day.exercises.forEach((exercise) => {
     if (allExerciseIds.has(exercise.id)) errors.push(`Exercise ${exercise.name}: duplicate exercise ID.`);
     allExerciseIds.add(exercise.id);
-    const validation = validateExerciseDraft(exerciseDraft(exercise), state.equipmentProfiles || []);
+    const exerciseForm = exerciseDraft(exercise);
+    const validation = validateExerciseDraft(exerciseForm, state.equipmentProfiles || []);
     Object.values(validation).forEach((error) => { if (error) errors.push(`Exercise ${exercise.name}: ${error}`); });
+    legacyExerciseValidationWarnings(exerciseForm).forEach((warning) => warnings.push(`Exercise ${exercise.name}: ${warning}`));
   }));
   if (programme) {
     programme.templates.forEach((template) => {
@@ -308,11 +331,11 @@ export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, 
       if (reason) errors.push(`Exercise ${exercise.name}: ${reason}`);
     });
   }
-  return { errors, warnings: [] };
+  return { errors, warnings: Array.from(new Set(warnings)) };
 }
 
 export function saveProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], mode: "create" | "edit", programme: Programme | undefined, makeActive: boolean, programmeId: string, now: string): AppState {
-  const templates = orderedWorkoutDays(days).map(({ isExisting: _isExisting, ...template }) => template);
+  const templates = orderedWorkoutDays(days).map(({ isExisting: _isExisting, exercises, ...template }) => ({ ...template, exercises: exercises.map(({ source: _source, ...exercise }) => exercise) }));
   const saved = mode === "create" ? createProgramme(state, draft, programmeId, now, templates) : programme ? updateProgramme(state, programme.id, draft, now, templates) : state;
   const activeProgrammeId = mode === "edit" && state.activeProgrammeId === programme?.id ? programme?.id : makeActive ? (mode === "create" ? programmeId : programme?.id) : saved.activeProgrammeId;
   return { ...saved, activeProgrammeId };
