@@ -7,9 +7,15 @@ const {
   GOOGLE_HEALTH_PROOF_SCOPE,
   requestGoogleHealthIdentity
 } = require("../lib/google-health/client.ts");
+const { createGoogleHealthQueryWindow, runGoogleHealthDataProof } = require("../lib/google-health/data-proof.ts");
 
 assert.equal(GOOGLE_HEALTH_IDENTITY_ENDPOINT, "https://health.googleapis.com/v4/users/me/identity", "proof uses the Google Health v4 identity endpoint");
-assert.equal(GOOGLE_HEALTH_PROOF_SCOPE, "https://www.googleapis.com/auth/googlehealth.settings.readonly", "proof requests the discovery-documented settings scope");
+assert.equal(GOOGLE_HEALTH_PROOF_SCOPE, [
+  "https://www.googleapis.com/auth/googlehealth.settings.readonly",
+  "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+  "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
+  "https://www.googleapis.com/auth/googlehealth.sleep.readonly"
+].join(" "), "proof requests exactly the four discovery-documented scopes");
 
 async function verifyRequestForwarding() {
   const result = await requestGoogleHealthIdentity("server-only-token", async (url, init) => {
@@ -25,10 +31,67 @@ async function verifyRequestForwarding() {
   assert.equal(result.body, '{"error":{"code":403,"message":"Permission denied"}}', "Google JSON is left unchanged");
 }
 
-verifyRequestForwarding().then(() => {
+async function dataProofTests() {
+  const now = new Date("2026-07-31T12:00:00.000Z");
+  const window = createGoogleHealthQueryWindow({ timeZone: "UTC" }, now);
+  assert.equal(window.dayWindows.length, 8, "query includes today and seven completed calendar days");
+  assert.equal(window.timeZoneSource, "google-settings", "a Google-provided UTC timezone remains a Google settings source");
+  assert.equal(createGoogleHealthQueryWindow(null, now).timeZoneSource, "utc-fallback", "missing Google timezone uses the documented UTC fallback");
+
+  const calls = [];
+  const proof = await runGoogleHealthDataProof("server-only-token", async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith("/settings")) return new Response('{"timeZone":"Europe/London"}', { status: 200 });
+    if (url.endsWith("/identity")) return new Response('{"healthUserId":"must-not-be-returned"}', { status: 200 });
+    if (url.includes("dataTypes/steps/dataPoints:rollUp")) return new Response('{"rollupDataPoints":[{"steps":{"countSum":"1234"}}]}', { status: 200 });
+    if (url.includes("dataTypes/sleep/dataPoints")) return new Response('{"dataPoints":[{"sleep":{"interval":{"startTime":"2026-07-30T22:00:00Z","endTime":"2026-07-31T06:00:00Z"},"stages":[{}]}}]}', { status: 200 });
+    if (url.includes("daily-resting-heart-rate")) return new Response('{"dataPoints":[{"dailyRestingHeartRate":{"date":{"year":2026,"month":7,"day":31},"beatsPerMinute":"52","dailyRestingHeartRateMetadata":{"calculationMethod":"WITH_SLEEP"}}}]}', { status: 200 });
+    throw new Error(`Unexpected URL ${url}`);
+  }, now);
+  assert.equal(proof.query.timeZone, "Europe/London", "Google settings timezone is preferred");
+  assert.equal(proof.steps.data.length, 8, "steps has one day per query window");
+  assert.equal(proof.steps.data[0].steps, 1234, "steps rollup count is parsed");
+  assert.deepEqual(proof.sleep.data[0], { startTime: "2026-07-30T22:00:00Z", endTime: "2026-07-31T06:00:00Z", durationMinutes: 480, stagesAvailable: true }, "sleep session is parsed");
+  assert.deepEqual(proof.restingHeartRate.data[0], { date: "2026-07-31", beatsPerMinute: 52, calculationMethod: "WITH_SLEEP" }, "daily resting heart rate is parsed");
+  assert.equal(proof.identity.status, "success", "identity response is used only as a connectivity status");
+  assert.equal(JSON.stringify(proof).includes("healthUserId"), false, "identity value is never exposed");
+  assert.equal(calls.filter((call) => call.url.includes("dataTypes/steps")).length, 8, "steps uses eight individual official rollup requests");
+  assert.equal(calls.find((call) => call.url.includes("dataTypes/steps")).init.method, "POST", "steps uses rollUp POST");
+  const stepsRequest = JSON.parse(calls.find((call) => call.url.includes("dataTypes/steps")).init.body);
+  assert.equal(typeof stepsRequest.range.startTime, "string", "steps rollup includes its documented physical start time");
+  assert.equal(typeof stepsRequest.range.endTime, "string", "steps rollup includes its documented physical end time");
+  assert.match(stepsRequest.windowSize, /^\d+s$/, "steps rollup uses the documented google-duration format");
+
+  const noData = await runGoogleHealthDataProof("server-only-token", async (url) => {
+    if (url.endsWith("/settings") || url.endsWith("/identity")) return new Response("{}", { status: 200 });
+    if (url.includes("dataTypes/steps")) return new Response('{"rollupDataPoints":[]}', { status: 200 });
+    return new Response('{"dataPoints":[]}', { status: 200 });
+  }, now);
+  assert.equal(noData.steps.status, "no-data", "empty steps remain null rather than fabricated zero");
+  assert.equal(noData.sleep.status, "no-data", "empty sleep is explicit");
+  assert.equal(noData.restingHeartRate.status, "no-data", "empty resting heart rate is explicit");
+
+  let sleepPage = 0;
+  const partial = await runGoogleHealthDataProof("server-only-token", async (url) => {
+    if (url.endsWith("/settings") || url.endsWith("/identity")) return new Response("{}", { status: 200 });
+    if (url.includes("dataTypes/steps")) return new Response('{"error":{"code":403,"message":"token-abcdefghijklmnopqrstuvwxyz","status":"PERMISSION_DENIED"}}', { status: 403 });
+    if (url.includes("dataTypes/sleep")) {
+      sleepPage += 1;
+      return new Response(sleepPage === 1 ? '{"dataPoints":[],"nextPageToken":"next-page"}' : '{"dataPoints":[]}', { status: 200 });
+    }
+    return new Response('{"dataPoints":[]}', { status: 200 });
+  }, now);
+  assert.equal(partial.steps.status, "error", "one failing data set does not stop the proof");
+  assert.equal(partial.steps.error.message, "[redacted]", "Google error messages are sanitized");
+  assert.equal(partial.sleep.pagination.pages, 2, "list methods follow Google nextPageToken pagination");
+  assert.equal(partial.restingHeartRate.status, "no-data", "other successful datasets still return independently");
+}
+
+verifyRequestForwarding().then(dataProofTests).then(() => {
   const authorizeRoute = fs.readFileSync("app/api/google-health/test/authorize/route.ts", "utf8");
   const proofRoute = fs.readFileSync("app/api/google-health/test/route.ts", "utf8");
   const callback = fs.readFileSync("app/auth/callback/route.ts", "utf8");
+  const dataRoute = fs.readFileSync("app/api/google-health/test/data/route.ts", "utf8");
   assert.match(authorizeRoute, /signInWithOAuth\(/, "proof reuses Supabase Google OAuth");
   assert.match(authorizeRoute, /GOOGLE_HEALTH_PROOF_SCOPE/, "proof uses the official Health scope");
   assert.match(proofRoute, /supabase\.auth\.getUser\(\)/, "proof route requires an authenticated user");
@@ -37,6 +100,8 @@ verifyRequestForwarding().then(() => {
   assert.match(callback, /if \(!googleHealthProof\) return redirectWithStatus\(request, next, "profile-error"\)/, "ordinary sign-in retains mandatory profile creation");
   assert.match(callback, /profile upsert failed during proof/, "proof path records a safe profile diagnostic instead of blocking");
   assert.match(callback, /providerRefreshTokenAvailable/, "proof logging records refresh-token availability without logging its value");
+  assert.match(callback, /api\/google-health\/test\/data/, "callback directs the one-time token to the data proof");
+  assert.match(dataRoute, /consumeGoogleHealthProofSession/, "data proof consumes and invalidates the one-time cookie");
   console.log("google health proof tests passed");
 }).catch((error) => {
   console.error(error);

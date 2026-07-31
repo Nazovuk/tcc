@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
         providerRefreshTokenAvailable: Boolean(data.session.provider_refresh_token),
         providerTokenAvailable: true
       });
-      return NextResponse.redirect(new URL("/api/google-health/test", request.url));
+      return NextResponse.redirect(new URL("/api/google-health/test/data", request.url));
     }
     return NextResponse.redirect(new URL(next, request.url));
   } catch {
