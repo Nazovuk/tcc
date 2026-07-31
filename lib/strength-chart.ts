@@ -14,10 +14,10 @@ export type StrengthChartPlot = {
   top: number;
 };
 
-export type StrengthTooltipPlacement = { x: number; y: number; placement: "above" | "below" };
+export type StrengthTooltipPlacement = { horizontal: "center" | "left" | "right"; placement: "above" | "below"; x: number; y: number };
 
 /** The right axis is deliberately outside this plot boundary. */
-export const strengthChartPlot: StrengthChartPlot = { axisWidth: 19, bottom: 77, left: 3, right: 98, top: 4 };
+export const strengthChartPlot: StrengthChartPlot = { axisWidth: 23, bottom: 77, left: 2, right: 95, top: 4 };
 
 const POUNDS_PER_KILOGRAM = 2.2046226218;
 const NICE_MULTIPLIERS = [1, 2, 2.5, 5, 10];
@@ -76,14 +76,19 @@ export function strengthTooltipPlacement(
   tooltip = { height: 17, width: 35 }
 ): StrengthTooltipPlacement {
   const preferredX = point.x - tooltip.width / 2;
-  const horizontalX = preferredX < plot.left
-    ? point.x + 5
+  const horizontal = preferredX < plot.left
+    ? "right"
     : preferredX + tooltip.width > plot.right
+      ? "left"
+      : "center";
+  const horizontalX = horizontal === "right"
+    ? point.x + 5
+    : horizontal === "left"
       ? point.x - tooltip.width - 5
-      : preferredX;
+      : preferredX + 3;
   const x = Math.max(plot.left, Math.min(horizontalX, plot.right - tooltip.width));
   const preferredY = point.y - tooltip.height - 5;
   const placement = preferredY >= plot.top ? "above" : "below";
   const y = placement === "above" ? preferredY : Math.min(point.y + 5, plot.bottom - tooltip.height);
-  return { placement, x: rounded(x), y: rounded(y) };
+  return { horizontal, placement, x: rounded(x), y: rounded(y) };
 }

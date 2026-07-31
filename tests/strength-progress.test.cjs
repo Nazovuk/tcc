@@ -47,7 +47,7 @@ const sessions = [
   assert.ok(equal.maximum > equal.minimum && equal.ticks.length >= 4, "equal loads receive a stable padded scale");
   assert.equal(formatChartWeight(displayWeight(70, "lb"), "lb"), "154.3 lb", "chart labels honour the selected weight unit");
 
-  assert.equal(strengthChartPlot.right - strengthChartPlot.left, 95, "the plot uses most of the available chart width before its dedicated axis");
+  assert.equal(strengthChartPlot.right - strengthChartPlot.left, 93, "the plot remains wide while leaving more dedicated right-axis clearance");
   assert.ok(strengthChartPlot.right + strengthChartPlot.axisWidth <= 120, "the right axis has its own viewbox column outside plot coordinates");
   assert.deepEqual(strengthChartDateLabelIndexes(8, 3), [0, 4, 7], "narrow layouts keep first, middle and latest dates");
   assert.deepEqual(strengthChartDateLabelIndexes(8, 5), [0, 2, 4, 5, 7], "wide layouts add restrained intermediate dates without duplicates");
@@ -58,6 +58,8 @@ const sessions = [
   const nearRight = strengthTooltipPlacement({ x: 97, y: 40 });
   assert.equal(above.placement, "above", "tooltips prefer placement above a point");
   assert.equal(below.placement, "below", "tooltips move below points near the plot top");
+  assert.equal(below.horizontal, "right", "left-edge tooltips prefer placement to the right");
+  assert.equal(nearRight.horizontal, "left", "right-edge tooltips prefer placement to the left");
   assert.ok(below.x >= strengthChartPlot.left && nearRight.x + 35 <= strengthChartPlot.right, "tooltips remain inside the plot near either horizontal boundary");
 
   const dashboard = fs.readFileSync("components/strength-progress-dashboard.tsx", "utf8");
@@ -71,6 +73,9 @@ const sessions = [
   assert.match(dashboard, /const radius = latest \? 3 : first \? 2\.25 : 2\.5/, "latest point is visually larger than intermediate points");
   assert.match(dashboard, /r="6" fill="transparent"/, "touch hit areas do not visually enlarge the chart nodes");
   assert.match(dashboard, /strengthTooltipPlacement/, "tooltips use bounded geometry rather than fixed offsets");
+  assert.match(dashboard, /radius \+ \.75/, "the active ring is materially smaller than the earlier oversized halo");
+  assert.match(dashboard, /strokeWidth=\{selected \? "0\.55"/, "the active focus ring uses a thin stroke");
+  assert.match(dashboard, /y1=\{tooltip\.y \+ 8\.4\}/, "tooltip typography includes a subtle separation between weight and date");
 }
 
 {
