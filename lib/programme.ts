@@ -1,5 +1,5 @@
 import { workoutTemplates } from "@/data/seed";
-import type { AppState, EquipmentProfile, Programme, WorkoutTemplate } from "@/lib/types";
+import type { AppState, DayKey, EquipmentProfile, Programme, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 export const DEFAULT_PROGRAMME_ID = "programme-transformation-command-center-v1";
 export const DEFAULT_PROGRAMME_NAME = "Transformation Command Center";
@@ -109,14 +109,55 @@ function savedProgrammeMetadata(draft: ProgrammeDraft) {
   };
 }
 
-export function createProgramme(state: AppState, draft: ProgrammeDraft, id: string, now: string): AppState {
-  const programme: Programme = { id, ...savedProgrammeMetadata(draft), createdAt: now, updatedAt: now, version: 1, archived: false, templates: [] };
+export function createProgramme(state: AppState, draft: ProgrammeDraft, id: string, now: string, templates: WorkoutTemplate[] = []): AppState {
+  const programme: Programme = { id, ...savedProgrammeMetadata(draft), createdAt: now, updatedAt: now, version: 1, archived: false, templates };
   return { ...state, programmes: [...state.programmes, programme], activeProgrammeId: state.activeProgrammeId || programme.id };
 }
 
-export function updateProgramme(state: AppState, programmeId: string, draft: ProgrammeDraft, now: string): AppState {
+export function updateProgramme(state: AppState, programmeId: string, draft: ProgrammeDraft, now: string, templates?: WorkoutTemplate[]): AppState {
   return {
     ...state,
-    programmes: state.programmes.map((programme) => programme.id === programmeId ? { ...programme, ...savedProgrammeMetadata(draft), updatedAt: now } : programme)
+    programmes: state.programmes.map((programme) => programme.id === programmeId ? { ...programme, ...savedProgrammeMetadata(draft), ...(templates ? { templates } : {}), updatedAt: now } : programme)
   };
+}
+
+export type WorkoutDayDraft = WorkoutTemplate & { isExisting: boolean };
+export type WorkoutDayValidationErrors = { days?: string; byId: Record<string, string> };
+export const orderedWeekdays: DayKey[] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+
+const weekdayLabels: Record<DayKey, string> = { monday: "Monday", tuesday: "Tuesday", wednesday: "Wednesday", thursday: "Thursday", friday: "Friday", saturday: "Saturday", sunday: "Sunday" };
+
+export function workoutDayDrafts(programme?: Programme): WorkoutDayDraft[] {
+  return (programme?.templates || []).map((template) => ({ ...template, isExisting: true })).sort((a, b) => orderedWeekdays.indexOf(a.day) - orderedWeekdays.indexOf(b.day));
+}
+
+export function presetWeekdays(days: 3 | 4 | 5 | 6): DayKey[] {
+  return ({ 3: ["monday", "wednesday", "friday"], 4: ["monday", "tuesday", "thursday", "friday"], 5: ["monday", "tuesday", "thursday", "friday", "saturday"], 6: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] } as Record<number, DayKey[]>)[days];
+}
+
+export function createWorkoutDayDraft(day: DayKey, id: string): WorkoutDayDraft {
+  return { id, day, title: `${weekdayLabels[day]} Workout`, focus: "", optional: false, exercises: [], isExisting: false };
+}
+
+export function orderedWorkoutDays(days: WorkoutDayDraft[]): WorkoutDayDraft[] {
+  return [...days].sort((a, b) => orderedWeekdays.indexOf(a.day) - orderedWeekdays.indexOf(b.day));
+}
+
+export function validateWorkoutDayDrafts(days: WorkoutDayDraft[]): WorkoutDayValidationErrors {
+  const byId: Record<string, string> = {};
+  if (!days.length) return { days: "Add at least one training day.", byId };
+  const assigned = new Set<DayKey>();
+  days.forEach((day) => {
+    if (!day.title.trim()) byId[day.id] = "Workout title is required.";
+    else if (assigned.has(day.day)) byId[day.id] = "Only one workout is allowed on each weekday.";
+    assigned.add(day.day);
+  });
+  return { byId };
+}
+
+export function workoutDayRemovalReason(day: WorkoutDayDraft, sessions: WorkoutSession[]): string | undefined {
+  if (!day.isExisting) return undefined;
+  if (day.exercises.length) return "This workout day contains exercises and cannot be removed yet.";
+  if (sessions.some((session) => session.templateId === day.id)) return "This workout day has recorded history and cannot be removed yet.";
+  return undefined;
 }

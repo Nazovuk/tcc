@@ -2,7 +2,7 @@ require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, updateProgramme, validateProgrammeDraft } = require("../lib/programme.ts");
+const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, presetWeekdays, updateProgramme, validateProgrammeDraft, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
 const { workoutTemplates } = require("../data/seed.ts");
 
 const primary = createDefaultProgramme(workoutTemplates);
@@ -22,6 +22,45 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.equal(summary.workoutDays, workoutTemplates.length, "card workout-day count comes from programme templates");
   assert.equal(summary.totalExercises, workoutTemplates.reduce((total, template) => total + template.exercises.length, 0), "card exercise total comes from programme templates");
   assert.equal(summary.startDate, primary.startDate, "optional start date is preserved without fabrication");
+}
+
+{
+  assert.deepEqual(presetWeekdays(3), ["monday", "wednesday", "friday"], "three-day preset uses a sensible weekly pattern");
+  assert.deepEqual(presetWeekdays(4), ["monday", "tuesday", "thursday", "friday"], "four-day preset uses a sensible weekly pattern");
+  assert.deepEqual(presetWeekdays(5), ["monday", "tuesday", "thursday", "friday", "saturday"], "five-day preset uses the current weekly pattern");
+  assert.deepEqual(presetWeekdays(6), ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"], "six-day preset covers Monday through Saturday");
+  const newDay = createWorkoutDayDraft("monday", "template-new-monday");
+  assert.equal(newDay.id, "template-new-monday", "new workout days retain their generated stable template ID in the local draft");
+  assert.deepEqual(newDay.exercises, [], "new workout days do not fabricate exercises");
+}
+
+{
+  assert.match(validateWorkoutDayDrafts([]).days, /at least one training day/, "final save requires at least one training day");
+  const monday = createWorkoutDayDraft("monday", "template-monday");
+  const duplicate = { ...createWorkoutDayDraft("monday", "template-monday-duplicate"), title: "Second Monday" };
+  assert.match(validateWorkoutDayDrafts([monday, duplicate]).byId[duplicate.id], /one workout/, "duplicate weekdays are rejected");
+  assert.match(validateWorkoutDayDrafts([{ ...monday, title: "   " }]).byId[monday.id], /title is required/, "workout titles are required");
+}
+
+{
+  const existing = workoutDayDrafts(primary)[0];
+  assert.match(workoutDayRemovalReason(existing, []), /contains exercises/, "existing workout days with exercises cannot be silently removed");
+  const historicalEmpty = { ...createWorkoutDayDraft("sunday", "template-history"), isExisting: true };
+  assert.match(workoutDayRemovalReason(historicalEmpty, [{ templateId: "template-history" }]), /recorded history/, "historical workout days cannot be silently removed");
+  assert.equal(workoutDayRemovalReason(createWorkoutDayDraft("sunday", "template-empty"), []), undefined, "new empty workout days can be removed before save");
+}
+
+{
+  const details = { name: "New Programme", description: "", startDate: "", durationWeeks: "", equipmentProfileId: "" };
+  const templates = [createWorkoutDayDraft("monday", "template-created")].map(({ isExisting, ...template }) => template);
+  const noProgramme = { programmes: [], activeProgrammeId: undefined, equipmentProfiles, sessions: [], metrics: [], settings: {}, exerciseNotes: {}, deloadDates: [], progression: {}, aiCoach: {} };
+  const created = createProgramme(noProgramme, details, "programme-created", "2026-08-01T12:00:00.000Z", templates);
+  assert.equal(created.programmes[0].templates[0].id, "template-created", "final create persists local workout-day template IDs");
+  assert.equal(created.activeProgrammeId, "programme-created", "final create activates only the first programme");
+  const originalTemplates = primary.templates;
+  const edited = updateProgramme({ ...noProgramme, programmes: [primary], activeProgrammeId: primary.id }, primary.id, details, "2026-08-01T12:00:00.000Z", originalTemplates);
+  assert.equal(edited.programmes[0].templates[0].exercises[0].id, primary.templates[0].exercises[0].id, "final edit preserves exercise IDs");
+  assert.equal(edited.programmes[0].createdAt, primary.createdAt, "final edit preserves programme creation timestamp");
 }
 
 {
@@ -78,7 +117,12 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.match(component, /Set the foundations for your new training programme/, "create form uses product wording");
   assert.match(component, /Update the programme details without changing its workout structure\./, "edit form explains metadata-only changes");
   assert.doesNotMatch(component, /available in the next sprint|implementation phases|development progress/i, "no development-process wording is visible");
-  assert.match(component, /ProgrammeSetupForm/, "one form supports both create and edit modes");
+  assert.match(component, /Step \{index \+ 1\} of 4/, "wizard exposes the four-step progress indicator");
+  assert.match(component, /Continue to Workout Days/, "details step advances without saving canonical state");
+  assert.match(component, /How many training days per week\?/, "workout-day builder is rendered in step two");
+  assert.match(component, /Convert to Training Day/, "custom day selection is available from rest-day cards");
+  assert.match(component, /Save Programme Structure/, "edit mode has an explicit final structure save action");
+  assert.match(component, /ProgrammeSetupForm/, "one wizard supports both create and edit modes");
   assert.match(component, /onClick=\{onBack\}[^>]*>Cancel/, "cancel returns without calling the save path");
   assert.doesNotMatch(plan, /<details[\s\S]*?Manage Programme/, "Plan has no nested programme-management disclosure");
   assert.equal((plan.match(/Manage programmes/g) || []).length, 1, "Plan exposes one clear programme-management action");
