@@ -276,6 +276,9 @@ export function validateProgrammeExercises(days: WorkoutDayDraft[]): Record<stri
 }
 
 export type WizardValidation = { errors: string[]; warnings: string[] };
+export function programmeWizardHasChanges(initial: { draft: ProgrammeDraft; days: WorkoutDayDraft[]; makeActive: boolean }, current: { draft: ProgrammeDraft; days: WorkoutDayDraft[]; makeActive: boolean }): boolean {
+  return JSON.stringify(initial) !== JSON.stringify(current);
+}
 export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], programme?: Programme): WizardValidation {
   const errors: string[] = [];
   const details = validateProgrammeDraft(draft, state.programmes, state.equipmentProfiles || [], programme?.id);

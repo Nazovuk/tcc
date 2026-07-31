@@ -2,7 +2,7 @@ require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, presetWeekdays, saveProgrammeWizard, updateProgramme, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
+const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, presetWeekdays, programmeDraft, programmeWizardHasChanges, saveProgrammeWizard, updateProgramme, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
 const { workoutTemplates } = require("../data/seed.ts");
 
 const primary = createDefaultProgramme(workoutTemplates);
@@ -166,6 +166,16 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
 }
 
 {
+  const initial = { draft: programmeDraft(primary), days: workoutDayDrafts(primary), makeActive: true };
+  assert.equal(programmeWizardHasChanges(initial, initial), false, "an untouched edit draft does not enable Save Changes");
+  assert.equal(programmeWizardHasChanges(initial, { ...initial, makeActive: false }), true, "activation-only changes enable Save Changes");
+  const editedExerciseDays = workoutDayDrafts(primary).map((day, dayIndex) => ({ ...day, exercises: day.exercises.map((exercise, exerciseIndex) => dayIndex === 0 && exerciseIndex === 0 ? { ...exercise, name: "Edited exercise" } : exercise) }));
+  assert.equal(programmeWizardHasChanges(initial, { ...initial, days: editedExerciseDays }), true, "exercise edits mark the wizard draft as changed");
+  const reorderedDays = workoutDayDrafts(primary).reverse();
+  assert.equal(programmeWizardHasChanges(initial, { ...initial, days: reorderedDays }), true, "workout-day reordering marks the wizard draft as changed");
+}
+
+{
   const component = fs.readFileSync("components/programme-library.tsx", "utf8");
   const plan = fs.readFileSync("components/programme-hub.tsx", "utf8");
   const page = fs.readFileSync("app/page.tsx", "utf8");
@@ -188,6 +198,18 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.match(component, /Move Up/, "exercise builder supports keyboard-accessible reordering");
   assert.match(component, /Continue to Review/, "step three advances without persisting canonical state");
   assert.match(component, /Discard unsaved programme changes/, "cancel confirms unsaved wizard changes without calling the save path");
+  assert.match(component, /<ResponsiveDialog title="Edit Exercise"/, "exercise edits use the responsive overlay instead of rendering below the list");
+  assert.match(component, /requestedExercise/, "review validation can target a specific exercise");
+  assert.match(component, /Open exercise/, "blocking exercise errors expose direct navigation");
+  assert.match(component, /No changes to save\./, "unchanged review state explains why Save Changes is disabled");
+  assert.match(component, /Resolve the validation issues above before saving\./, "invalid review state explains why Save Changes is disabled");
+  assert.match(component, /Array\.from\(new Set\(validation\.errors\)\)/, "duplicate review validation errors are collapsed");
+  const dialog = fs.readFileSync("components/responsive-dialog.tsx", "utf8");
+  assert.match(dialog, /role="dialog"/, "shared dialog exposes dialog semantics");
+  assert.match(dialog, /event\.key === "Escape"/, "shared dialog supports Escape cancellation");
+  assert.match(dialog, /document\.body\.style\.overflow = "hidden"/, "shared dialog locks background scrolling");
+  assert.match(dialog, /safe-area-inset-bottom/, "shared dialog respects mobile safe areas");
+  assert.match(dialog, /sm:items-center/, "shared dialog becomes a centred modal on wider screens");
   assert.doesNotMatch(plan, /<details[\s\S]*?Manage Programme/, "Plan has no nested programme-management disclosure");
   assert.equal((plan.match(/Manage programmes/g) || []).length, 1, "Plan exposes one clear programme-management action");
   assert.match(plan, /onManageProgrammes/, "Plan management action enters the Programme Library");
