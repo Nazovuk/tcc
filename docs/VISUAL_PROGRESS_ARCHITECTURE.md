@@ -24,7 +24,7 @@ Routes are `POST`, `GET`, and `DELETE /api/body-checkins/{checkInId}/photos/{vie
 
 ## Body and comparison UI
 
-Body includes a compact Visual Progress panel. Zero photographed check-ins, one check-in, and two-or-more check-ins have explicit states. The comparison dialog supports Baseline to Latest, Front/Side/Back switching, signed-url loading, dates, and recorded weight/waist context. It does not generate findings or judgement. Measurement History remains the primary record list.
+Body uses one canonical check-in flow: `Add Check-in` opens the responsive editor for measurements, notes and optional camera-first Front/Side/Back capture before one final save. Existing check-ins use the same editor and preserve their stable IDs. Camera capture is preferred; a permission-aware `Choose photo instead` fallback is available only when camera capture cannot run. Zero photographed check-ins, one check-in, and two-or-more check-ins have explicit states. The comparison dialog supports Baseline to Latest, Front/Side/Back switching, signed-url loading, dates, and recorded weight/waist context. It does not generate findings or judgement. Measurement History remains the primary record list and does not expose a second photo/check-in form.
 
 ## Cloud and backup boundary
 

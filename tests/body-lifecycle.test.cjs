@@ -31,10 +31,8 @@ assert.equal(hydrateCloudState(state, deletedSnapshot).bodyMeasurements.length, 
 
 const page = fs.readFileSync("app/page.tsx", "utf8");
 assert.match(page, /kind: "saved" \| "updated" \| "merged" \| "unchanged"/, "check-in messaging records the actual save outcome");
-assert.match(page, /Check-in updated for/, "ordinary same-record edits report updated");
-assert.match(page, /same-date records were merged/, "duplicate messaging includes the actual merged count");
-assert.match(page, /Check-in for .* is unchanged/, "unchanged repeat submission is distinguished");
-assert.match(page, /Check-in deleted for/, "local deletion immediately reports a visible success message");
+assert.match(page, /Check-in updated for/, "unified historical edits report updated");
+assert.match(page, /setCheckInMessage/, "unified check-in saves provide visible feedback");
 assert.match(page, /<form ref=\{checkInFormRef\} onSubmit=\{submitMetric\} noValidate>/, "historical edit has one explicit form submission owner");
 assert.match(page, /<button type="submit" disabled=\{submitting\}/, "Update Check-In submits through the form exactly once while guarded");
 assert.match(page, /Enter a valid date, weight, and waist measurement/, "invalid historical edits show a visible validation error");

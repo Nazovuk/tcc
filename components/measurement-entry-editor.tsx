@@ -9,26 +9,38 @@ import { AppState, BodyMeasurement, ProgressPhotoView, VisualCheckInPhoto } from
 const kilogramsPerPound = 0.45359237;
 const centimetresPerInch = 2.54;
 
-type MeasurementDraft = Record<"date" | "bodyWeight" | "waist" | "chest" | "hip" | "leftUpperArm" | "rightUpperArm" | "leftThigh" | "rightThigh" | "bodyFat", string>;
+type MeasurementDraft = Record<"date" | "bodyWeight" | "waist" | "neck" | "chest" | "hip" | "leftUpperArm" | "rightUpperArm" | "leftThigh" | "rightThigh" | "bodyFat", string>;
 type AutomaticWeight = { measuredAt: string; weightKg: number };
+type MeasurementEditorProps = { state: AppState; measurement?: BodyMeasurement; onSave: (measurement: BodyMeasurement) => void | Promise<void>; onCancel: () => void };
 
 function todayDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: AppState; onSave: (measurement: BodyMeasurement) => void; onCancel: () => void }) {
+export function MeasurementEntryEditor({ state, measurement, onSave, onCancel }: MeasurementEditorProps) {
   const preferences = effectiveUnitPreferences(state);
   const weightMultiplier = preferences.weightUnit === "lb" ? 1 / kilogramsPerPound : 1;
   const measurementMultiplier = preferences.measurementUnit === "in" ? 1 / centimetresPerInch : 1;
   const weightLabel = preferences.weightUnit === "lb" ? "lb" : "kg";
   const measurementLabel = preferences.measurementUnit === "in" ? "in" : "cm";
-  const [draft, setDraft] = useState<MeasurementDraft>({ date: todayDate(), bodyWeight: "", waist: "", chest: "", hip: "", leftUpperArm: "", rightUpperArm: "", leftThigh: "", rightThigh: "", bodyFat: "" });
+  const [draft, setDraft] = useState<MeasurementDraft>(() => ({ date: measurement?.date || todayDate(), bodyWeight: measurement ? String(measurement.bodyWeightKg * weightMultiplier) : "", waist: measurement ? String(measurement.waistCm * measurementMultiplier) : "", neck: measurement?.neckCm === undefined ? "" : String(measurement.neckCm * measurementMultiplier), chest: measurement?.chestCm === undefined ? "" : String(measurement.chestCm * measurementMultiplier), hip: measurement?.hipCm === undefined ? "" : String(measurement.hipCm * measurementMultiplier), leftUpperArm: measurement?.leftUpperArmCm === undefined ? "" : String(measurement.leftUpperArmCm * measurementMultiplier), rightUpperArm: measurement?.rightUpperArmCm === undefined ? "" : String(measurement.rightUpperArmCm * measurementMultiplier), leftThigh: measurement?.leftThighCm === undefined ? "" : String(measurement.leftThighCm * measurementMultiplier), rightThigh: measurement?.rightThighCm === undefined ? "" : String(measurement.rightThighCm * measurementMultiplier), bodyFat: measurement?.bodyFatPct === undefined ? "" : String(measurement.bodyFatPct) }));
   const [error, setError] = useState("");
   const [automaticWeight, setAutomaticWeight] = useState<AutomaticWeight | null>(null);
   const [automaticWeightOpen, setAutomaticWeightOpen] = useState(false);
   const [automaticWeightLoading, setAutomaticWeightLoading] = useState(false);
   const [photoDraft, setPhotoDraft] = useState<Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>>({});
+  const [savedPhotos, setSavedPhotos] = useState<Partial<Record<ProgressPhotoView, VisualCheckInPhoto>>>(measurement?.visualPhotos || {});
+  const [removedPhotos, setRemovedPhotos] = useState<ProgressPhotoView[]>([]);
+  const [notes, setNotes] = useState(measurement?.notes || "");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!measurement) return;
+    setDraft({ date: measurement.date, bodyWeight: String(measurement.bodyWeightKg * weightMultiplier), waist: String(measurement.waistCm * measurementMultiplier), neck: measurement.neckCm === undefined ? "" : String(measurement.neckCm * measurementMultiplier), chest: measurement.chestCm === undefined ? "" : String(measurement.chestCm * measurementMultiplier), hip: measurement.hipCm === undefined ? "" : String(measurement.hipCm * measurementMultiplier), leftUpperArm: measurement.leftUpperArmCm === undefined ? "" : String(measurement.leftUpperArmCm * measurementMultiplier), rightUpperArm: measurement.rightUpperArmCm === undefined ? "" : String(measurement.rightUpperArmCm * measurementMultiplier), leftThigh: measurement.leftThighCm === undefined ? "" : String(measurement.leftThighCm * measurementMultiplier), rightThigh: measurement.rightThighCm === undefined ? "" : String(measurement.rightThighCm * measurementMultiplier), bodyFat: measurement.bodyFatPct === undefined ? "" : String(measurement.bodyFatPct) });
+    setSavedPhotos(measurement.visualPhotos || {});
+    setRemovedPhotos([]);
+    setNotes(measurement.notes || "");
+  }, [measurement?.id]);
 
   useEffect(() => {
     let active = true;
@@ -104,6 +116,7 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
       }
       const weight = parseRequired("bodyWeight", "Body weight");
       const waist = parseRequired("waist", "Waist circumference");
+      const neck = parseOptional("neck", "Neck circumference");
       const chest = parseOptional("chest", "Chest circumference");
       const hip = parseOptional("hip", "Hip circumference");
       const leftUpperArm = parseOptional("leftUpperArm", "Left upper arm");
@@ -115,15 +128,21 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
         throw new Error("Body fat percentage must be between 1 and 75%.");
       }
 
-      const id = crypto.randomUUID();
+      const id = measurement?.id || crypto.randomUUID();
       const canonicalWeightKg = weight / weightMultiplier;
       const canonicalWaistCm = waist / measurementMultiplier;
       const visualPhotos = await uploadPhotos(id, photoDraft, { date: draft.date, bodyWeightKg: canonicalWeightKg, waistCm: canonicalWaistCm });
+      for (const view of removedPhotos) {
+        await fetch(`/api/body-checkins/${encodeURIComponent(id)}/photos/${view}`, { method: "DELETE" });
+      }
+      const nextVisualPhotos = { ...savedPhotos, ...visualPhotos };
+      removedPhotos.forEach((view) => { delete nextVisualPhotos[view]; });
       await onSave({
         id,
         date: draft.date,
         bodyWeightKg: canonicalWeightKg,
         waistCm: canonicalWaistCm,
+        neckCm: neck === undefined ? undefined : neck / measurementMultiplier,
         chestCm: chest === undefined ? undefined : chest / measurementMultiplier,
         hipCm: hip === undefined ? undefined : hip / measurementMultiplier,
         leftUpperArmCm: leftUpperArm === undefined ? undefined : leftUpperArm / measurementMultiplier,
@@ -131,8 +150,11 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
         leftThighCm: leftThigh === undefined ? undefined : leftThigh / measurementMultiplier,
         rightThighCm: rightThigh === undefined ? undefined : rightThigh / measurementMultiplier,
         bodyFatPct: bodyFat,
-        visualPhotos: Object.keys(visualPhotos).length ? visualPhotos : undefined,
-        createdAt: new Date().toISOString(),
+        notes: notes.trim() || undefined,
+        visualPhotos: Object.keys(nextVisualPhotos).length ? nextVisualPhotos : undefined,
+        createdAt: measurement?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        visualComparison: measurement?.visualComparison
       });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Enter valid measurement values.");
@@ -144,13 +166,14 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
   const automaticWeightDisplay = automaticWeight ? (automaticWeight.weightKg * (preferences.weightUnit === "lb" ? 1 / kilogramsPerPound : 1)).toFixed(1) : "";
   return (
     <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
-      <h3 className="font-bold">Add Measurement</h3>
+      <h3 className="font-bold">{measurement ? "Edit Check-in" : "Add Check-in"}</h3>
       {automaticWeightLoading ? <p className="mt-3 text-xs text-white/55" role="status">Checking for an automatic weight...</p> : null}
       {automaticWeight && automaticWeightOpen ? <ResponsiveDialog title="Automatic weight found" description={`${automaticWeightDisplay} ${weightLabel} · ${new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(automaticWeight.measuredAt))}`} onClose={() => setAutomaticWeightOpen(false)} footer={<div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setAutomaticWeightOpen(false)} className="h-11 rounded-md bg-white/10 font-bold">Enter manually</button><button type="button" onClick={() => { setDraft((current) => ({ ...current, bodyWeight: automaticWeightDisplay })); setAutomaticWeightOpen(false); setError(""); }} className="h-11 rounded-md bg-aqua font-bold text-night">Use automatic weight</button></div>}><p className="text-sm text-white/70">This copies the weight into the check-in draft only. Your automatic reading stays separate, and no saved manual check-in is changed.</p></ResponsiveDialog> : null}
       <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
         <Field label="Date" value={draft.date} type="date" onChange={(value) => update("date", value)} required />
         <Field label={`Body Weight (${weightLabel})`} value={draft.bodyWeight} onChange={(value) => update("bodyWeight", value)} required />
         <Field label={`Waist Circumference (${measurementLabel})`} value={draft.waist} onChange={(value) => update("waist", value)} required />
+        <Field label={`Neck Circumference (${measurementLabel})`} value={draft.neck} onChange={(value) => update("neck", value)} />
         <Field label={`Chest Circumference (${measurementLabel})`} value={draft.chest} onChange={(value) => update("chest", value)} />
         <Field label={`Hip Circumference (${measurementLabel})`} value={draft.hip} onChange={(value) => update("hip", value)} />
         <Field label={`Left Upper Arm (${measurementLabel})`} value={draft.leftUpperArm} onChange={(value) => update("leftUpperArm", value)} />
@@ -159,7 +182,8 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
         <Field label={`Right Thigh (${measurementLabel})`} value={draft.rightThigh} onChange={(value) => update("rightThigh", value)} />
         <Field label="Body Fat Percentage (%)" value={draft.bodyFat} onChange={(value) => update("bodyFat", value)} />
       </div>
-      <div className="mt-4 rounded-lg border border-white/10 bg-white/[0.04] p-3"><VisualPhotoSlots value={photoDraft} onChange={setPhotoDraft} /></div>
+      <label className="mt-4 block text-sm"><span>Notes</span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Recovery, sleep, cravings, stress or injuries" className="mt-1 min-h-20 w-full rounded-md bg-night p-3" /></label>
+      <div className="mt-4 rounded-lg border border-white/10 bg-white/[0.04] p-3"><VisualPhotoSlots value={photoDraft} savedPhotos={savedPhotos} onChange={setPhotoDraft} onRemoveSaved={(view) => { setSavedPhotos((current) => { const next = { ...current }; delete next[view]; return next; }); setRemovedPhotos((current) => current.includes(view) ? current : [...current, view]); }} /></div>
       {error && <p className="mt-3 text-sm text-ember">{error}</p>}
       <div className="mt-4 flex gap-2">
         <button type="button" onClick={() => { void save(); }} disabled={saving} className="h-11 rounded-md bg-moss px-4 font-bold text-night disabled:opacity-55">{saving ? "Saving..." : "Save"}</button>

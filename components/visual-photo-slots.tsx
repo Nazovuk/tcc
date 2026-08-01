@@ -1,22 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Camera, RotateCcw, SwitchCamera, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
-import type { ProgressPhotoView } from "@/lib/types";
+import type { ProgressPhotoView, VisualCheckInPhoto } from "@/lib/types";
 
-export type PreparedVisualPhoto = {
-  view: ProgressPhotoView;
-  file: File;
-  previewUrl: string;
-  width: number;
-  height: number;
-};
-
+export type PreparedVisualPhoto = { view: ProgressPhotoView; file: File; previewUrl: string; width: number; height: number };
 const labels: Record<ProgressPhotoView, string> = { front: "Front", side: "Side", back: "Back" };
 const views: ProgressPhotoView[] = ["front", "side", "back"];
 const guidanceKey = "tcc-visual-photo-guidance-v1";
 
-async function preparePhoto(view: ProgressPhotoView, source: File): Promise<PreparedVisualPhoto> {
+async function preparePhoto(view: ProgressPhotoView, source: File | Blob): Promise<PreparedVisualPhoto> {
   const bitmap = await createImageBitmap(source, { imageOrientation: "from-image" });
   const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
@@ -27,87 +21,93 @@ async function preparePhoto(view: ProgressPhotoView, source: File): Promise<Prep
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("The photo could not be prepared.")), "image/jpeg", 0.88));
-  const file = new File([blob], `${view}.jpg`, { type: "image/jpeg" });
-  const previewUrl = URL.createObjectURL(blob);
-  return { view, file, previewUrl, width: canvas.width, height: canvas.height };
+  return { view, file: new File([blob], `${view}.jpg`, { type: "image/jpeg" }), previewUrl: URL.createObjectURL(blob), width: canvas.width, height: canvas.height };
 }
 
-export function VisualPhotoSlots({ value, onChange }: { value: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>; onChange: (next: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>) => void }) {
+export function VisualPhotoSlots({ value, savedPhotos = {}, onChange, onRemoveSaved }: { value: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>; savedPhotos?: Partial<Record<ProgressPhotoView, VisualCheckInPhoto>>; onChange: (next: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>) => void; onRemoveSaved?: (view: ProgressPhotoView) => void }) {
   const [guidanceOpen, setGuidanceOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [pending, setPending] = useState<ProgressPhotoView | null>(null);
-  const [preview, setPreview] = useState<ProgressPhotoView | null>(null);
-  const [error, setError] = useState("");
+  const [pendingView, setPendingView] = useState<ProgressPhotoView>();
+  const [cameraView, setCameraView] = useState<ProgressPhotoView>();
+  const [cameraError, setCameraError] = useState("");
+  const [fallbackView, setFallbackView] = useState<ProgressPhotoView>();
+  const [preview, setPreview] = useState<{ view: ProgressPhotoView; url: string; title: string }>();
 
   useEffect(() => {
     setAcknowledged(window.localStorage.getItem(guidanceKey) === "acknowledged");
     return () => Object.values(value).forEach((photo) => photo && URL.revokeObjectURL(photo.previewUrl));
-    // The parent owns the draft lifetime; object URLs are revoked when this editor unmounts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function selectFile(view: ProgressPhotoView, file?: File) {
-    if (!file) return;
-    setError("");
-    if (!acknowledged) {
-      setPending(view);
-      setGuidanceOpen(true);
-      return;
-    }
-    await processFile(view, file);
-  }
-
-  async function processFile(view: ProgressPhotoView, file: File) {
+  async function acceptFile(view: ProgressPhotoView, file: File) {
     try {
       const prepared = await preparePhoto(view, file);
       const previous = value[view];
       if (previous) URL.revokeObjectURL(previous.previewUrl);
       onChange({ ...value, [view]: prepared });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "The photo could not be prepared.");
+      setCameraError(reason instanceof Error ? reason.message : "The photo could not be prepared.");
     }
   }
 
-  function acknowledge() {
+  function requestPhoto(view: ProgressPhotoView) {
+    setCameraError("");
+    if (!acknowledged) { setPendingView(view); setFallbackView(undefined); setGuidanceOpen(true); }
+    else setCameraView(view);
+  }
+
+  function acknowledgeGuidance() {
     setAcknowledged(true);
     window.localStorage.setItem(guidanceKey, "acknowledged");
     setGuidanceOpen(false);
-    if (pending) {
-      const fileInput = document.querySelector<HTMLInputElement>(`input[data-photo-view="${pending}"]`);
-      fileInput?.click();
-    }
-    setPending(null);
+    if (pendingView) setCameraView(pendingView);
+    setPendingView(undefined);
   }
 
-  function remove(view: ProgressPhotoView) {
+  function removeDraft(view: ProgressPhotoView) {
     const previous = value[view];
     if (previous) URL.revokeObjectURL(previous.previewUrl);
     const next = { ...value };
     delete next[view];
     onChange(next);
-    setPreview(null);
   }
 
   return <div className="space-y-3">
-    <div className="flex items-center justify-between gap-3">
-      <div><h4 className="font-bold">Standardised photos</h4><p className="mt-1 text-xs text-white/55">Optional · front, side and back views for your own visual comparisons.</p></div>
-      <span className="text-xs text-white/45">Private</span>
-    </div>
+    <div className="flex items-center justify-between gap-3"><div><h4 className="font-bold">Standardised photos</h4><p className="mt-1 text-xs text-white/55">Optional · camera-first Front, Side and Back views.</p></div><span className="text-xs text-white/45">Private</span></div>
     <div className="grid grid-cols-3 gap-2">
       {views.map((view) => {
-        const photo = value[view];
+        const draft = value[view];
+        const saved = savedPhotos[view];
         return <div key={view} className="space-y-1">
-          <label className="relative flex aspect-[3/4] cursor-pointer items-center justify-center overflow-hidden rounded-md border border-dashed border-white/20 bg-night/70 text-center text-xs text-white/55">
-            {photo ? <img src={photo.previewUrl} alt={`${labels[view]} photo preview`} className="h-full w-full object-cover" /> : <span>Add {labels[view]}</span>}
-            <input data-photo-view={view} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="absolute inset-0 cursor-pointer opacity-0" onChange={(event) => { void selectFile(view, event.target.files?.[0]); event.currentTarget.value = ""; }} />
-          </label>
-          {photo ? <div className="flex gap-1"><button type="button" onClick={() => setPreview(view)} className="min-h-9 flex-1 rounded-md bg-white/[0.08] px-1 text-xs font-semibold">View</button><button type="button" onClick={() => remove(view)} className="min-h-9 flex-1 rounded-md bg-ember/10 px-1 text-xs font-semibold text-ember">Remove</button></div> : null}
+          {draft ? <div className="relative aspect-[3/4] overflow-hidden rounded-md bg-night"><img src={draft.previewUrl} alt={`${labels[view]} draft preview`} className="h-full w-full object-cover" /><span className="absolute bottom-1 left-1 rounded bg-night/80 px-1.5 py-0.5 text-[10px] text-aqua">Draft</span></div> : saved ? <SavedPhoto view={view} photo={saved} onView={(url) => setPreview({ view, url, title: `${labels[view]} saved photo` })} onReplace={() => setCameraView(view)} onRemove={() => onRemoveSaved?.(view)} /> : <button type="button" onClick={() => requestPhoto(view)} className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-white/20 bg-night/50 text-xs font-semibold text-white/65"><Camera size={20} className="text-aqua" />{labels[view]}<span className="text-aqua">Take photo</span></button>}
+          {draft ? <div className="flex gap-1"><button type="button" onClick={() => setCameraView(view)} className="min-h-9 flex-1 rounded-md bg-white/[0.08] px-1 text-xs font-semibold">Retake</button><button type="button" onClick={() => removeDraft(view)} className="min-h-9 flex-1 rounded-md bg-ember/10 px-1 text-xs font-semibold text-ember">Remove</button></div> : saved ? <p className="text-center text-[11px] text-white/45">Saved {labels[view].toLowerCase()} view</p> : null}
+          <input data-photo-view={view} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) void acceptFile(view, file); event.currentTarget.value = ""; }} />
         </div>;
       })}
     </div>
-    {error ? <p role="alert" className="rounded-md border border-ember/30 bg-ember/10 p-2 text-xs text-ember">{error}</p> : null}
-    <p className="text-xs text-white/50">Photos are optional. A saved measurement is not blocked when no photo is available.</p>
-    {guidanceOpen ? <ResponsiveDialog title="Photo check-in guidance" description="Use the same simple setup each time so your own comparisons stay useful." onClose={() => { setGuidanceOpen(false); setPending(null); }} footer={<button type="button" onClick={acknowledge} className="h-11 w-full rounded-md bg-aqua font-bold text-night">I understand</button>}><ul className="space-y-2 text-sm text-white/70"><li>Stand naturally and keep your full body visible.</li><li>Use similar lighting, clothing, camera height and distance.</li><li>Avoid a training pump and do not pull your stomach in.</li></ul><p className="mt-4 rounded-md border border-aqua/20 bg-aqua/10 p-3 text-xs text-aqua">Body photos are stored privately in your TCC account. They are not sent to an AI provider unless you later choose Analyse photos.</p></ResponsiveDialog> : null}
-    {preview && value[preview] ? <ResponsiveDialog title={`${labels[preview]} photo`} onClose={() => setPreview(null)} footer={<button type="button" onClick={() => setPreview(null)} className="h-11 w-full rounded-md bg-white/10 font-bold">Close</button>}><img src={value[preview]!.previewUrl} alt={`${labels[preview]} photo preview`} className="mx-auto max-h-[60dvh] w-auto max-w-full rounded-md object-contain" /></ResponsiveDialog> : null}
+    {cameraError ? <p role="alert" className="rounded-md border border-ember/30 bg-ember/10 p-2 text-xs text-ember">{cameraError}</p> : null}
+    <details className="rounded-md border border-white/10 bg-night/40 p-3 text-sm"><summary className="cursor-pointer font-semibold">How to take consistent photos</summary><ul className="mt-2 space-y-1 text-xs text-white/60"><li>Stand naturally and keep the full body visible.</li><li>Use the same camera height and distance.</li><li>Use similar lighting and clothing.</li><li>Avoid training pump and do not pull the stomach in.</li></ul></details>
+    <p className="text-xs text-white/50">Photos are optional. A check-in can be saved with any views absent.</p>
+    {guidanceOpen ? <ResponsiveDialog title="Photo check-in guidance" description="Use the same simple setup each time so your own comparisons stay useful." onClose={() => { setGuidanceOpen(false); setPendingView(undefined); setFallbackView(undefined); }} footer={<button type="button" onClick={acknowledgeGuidance} className="h-11 w-full rounded-md bg-aqua font-bold text-night">I understand</button>}><p className="text-sm text-white/70">Body photos are stored privately in your TCC account. They are not sent to an AI provider unless you later choose Analyse photos.</p></ResponsiveDialog> : null}
+    {cameraView ? <CameraDialog view={cameraView} onCaptured={(photo) => { setCameraView(undefined); const previous = value[cameraView]; if (previous) URL.revokeObjectURL(previous.previewUrl); onChange({ ...value, [cameraView]: photo }); }} onFallback={() => { setCameraView(undefined); setFallbackView(cameraView); }} onClose={() => setCameraView(undefined)} /> : null}
+    {fallbackView ? <ResponsiveDialog title={`Choose ${labels[fallbackView]} photo`} description="Camera access was unavailable. Choose an image only as a fallback." onClose={() => setFallbackView(undefined)} footer={<button type="button" onClick={() => setFallbackView(undefined)} className="h-11 w-full rounded-md bg-white/10 font-bold">Cancel</button>}><button type="button" onClick={() => document.querySelector<HTMLInputElement>(`input[data-photo-view="${fallbackView}"]`)?.click()} className="h-11 w-full rounded-md bg-aqua font-bold text-night">Choose photo instead</button></ResponsiveDialog> : null}
+    {preview ? <ResponsiveDialog title={preview.title} onClose={() => setPreview(undefined)} footer={<button type="button" onClick={() => setPreview(undefined)} className="h-11 w-full rounded-md bg-white/10 font-bold">Close</button>}><img src={preview.url} alt={preview.title} className="mx-auto max-h-[65dvh] max-w-full rounded-md object-contain" /></ResponsiveDialog> : null}
   </div>;
+}
+
+function SavedPhoto({ view, photo, onView, onReplace, onRemove }: { view: ProgressPhotoView; photo: VisualCheckInPhoto; onView: (url: string) => void; onReplace: () => void; onRemove: () => void }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => { let active = true; fetch(`/api/body-checkins/${encodeURIComponent(photo.storagePath.split("/").at(-3) || "")}/photos/${view}`, { cache: "no-store" }).then((response) => response.ok ? response.json() as Promise<{ signedUrl: string }> : Promise.reject(new Error("unavailable"))).then((payload) => { if (active) setUrl(payload.signedUrl); }).catch(() => undefined); return () => { active = false; }; }, [photo.storagePath, view]);
+  return <div className="space-y-1"><button type="button" onClick={() => url && onView(url)} className="relative flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-md bg-night text-xs text-white/55">{url ? <img src={url} alt={`${labels[view]} saved photo`} className="h-full w-full object-cover" /> : "Saved photo"}</button><div className="flex gap-1"><button type="button" onClick={onReplace} className="min-h-9 flex-1 rounded-md bg-white/[0.08] px-1 text-xs font-semibold">Replace</button><button type="button" onClick={onRemove} className="min-h-9 flex-1 rounded-md bg-ember/10 px-1 text-xs font-semibold text-ember">Remove</button></div></div>;
+}
+
+function CameraDialog({ view, onCaptured, onFallback, onClose }: { view: ProgressPhotoView; onCaptured: (photo: PreparedVisualPhoto) => void; onFallback: () => void; onClose: () => void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream>();
+  const [facingMode, setFacingMode] = useState<"environment" | "user">("environment");
+  const [error, setError] = useState("");
+  const [captured, setCaptured] = useState<PreparedVisualPhoto>();
+  useEffect(() => { let active = true; const start = async () => { if (!navigator.mediaDevices?.getUserMedia) { setError("Camera access is not available in this browser."); return; } try { streamRef.current?.getTracks().forEach((track) => track.stop()); const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: false }); if (!active) { stream.getTracks().forEach((track) => track.stop()); return; } streamRef.current = stream; if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); } } catch { setError("Camera permission was denied or the camera is unavailable. You can choose a photo instead."); } }; void start(); return () => { active = false; streamRef.current?.getTracks().forEach((track) => track.stop()); streamRef.current = undefined; }; }, [facingMode]);
+  async function capture() { const video = videoRef.current; if (!video || video.videoWidth < 1) return; const canvas = document.createElement("canvas"); canvas.width = video.videoWidth; canvas.height = video.videoHeight; canvas.getContext("2d")?.drawImage(video, 0, 0); const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88)); if (blob) setCaptured(await preparePhoto(view, blob)); }
+  return <ResponsiveDialog title={`${labels[view]} camera`} description="Keep the full body inside the guide. The photo stays in this draft until you choose Use photo." onClose={onClose} footer={captured ? <div className="grid grid-cols-3 gap-2"><button type="button" onClick={() => setCaptured(undefined)} className="h-11 rounded-md bg-white/10 font-bold">Retake</button><button type="button" onClick={onClose} className="h-11 rounded-md bg-white/10 font-bold">Cancel</button><button type="button" onClick={() => captured && onCaptured(captured)} className="h-11 rounded-md bg-aqua font-bold text-night">Use photo</button></div> : <div className="grid grid-cols-2 gap-2"><button type="button" onClick={onFallback} className="h-11 rounded-md bg-white/10 font-bold">Choose photo instead</button><button type="button" onClick={onClose} className="h-11 rounded-md bg-white/10 font-bold">Cancel</button></div>}><div className="relative mx-auto aspect-[3/4] max-h-[65dvh] overflow-hidden rounded-md bg-black">{captured ? <img src={captured.previewUrl} alt={`${labels[view]} captured preview`} className="h-full w-full object-contain" /> : <video ref={videoRef} muted playsInline className={`h-full w-full object-cover ${facingMode === "user" ? "scale-x-[-1]" : ""}`} />}{!captured ? <div className="pointer-events-none absolute inset-6 rounded-[42%] border-2 border-aqua/70"><span className="absolute left-1/2 top-1/4 h-px w-3/4 -translate-x-1/2 bg-aqua/60" /><span className="absolute bottom-1/4 left-1/2 h-px w-3/4 -translate-x-1/2 bg-aqua/60" /><span className="absolute left-1/2 top-1/2 h-3/4 w-px -translate-y-1/2 bg-aqua/40" /></div> : null}</div>{error ? <p role="status" className="mt-3 text-sm text-ember">{error}</p> : null}{!captured && !error ? <div className="mt-3 flex justify-center gap-2"><button type="button" onClick={() => void capture()} className="flex h-12 items-center gap-2 rounded-full bg-aqua px-5 font-bold text-night"><Camera size={18} />Capture</button><button type="button" onClick={() => setFacingMode((current) => current === "environment" ? "user" : "environment")} className="flex h-12 items-center gap-2 rounded-full bg-white/10 font-bold"><SwitchCamera size={18} />Switch camera</button></div> : null}</ResponsiveDialog>;
 }

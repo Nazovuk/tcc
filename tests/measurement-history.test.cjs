@@ -27,8 +27,9 @@ assert.match(history, /validDate\(measurement\.date\)/, "malformed dates are ign
 assert.match(history, /preferences\.weightUnit === "lb"/, "weight values respect effective units");
 assert.match(history, /preferences\.measurementUnit === "in"/, "circumference values respect effective units");
 assert.match(history, /No body measurements recorded\./, "empty state is explicit");
-assert.match(history, />Add Measurement</, "empty state reuses the measurement entry action");
+assert.match(history, />Add Check-in</, "empty state reuses the unified check-in action");
 assert.doesNotMatch(history, /onSave|onDelete|onEdit/, "history remains read-only");
-assert.match(page, /<MeasurementHistory state=\{state\} onAddMeasurement=\{\(\) => setMeasurementEditorOpen\(true\)\}/, "Body connects history to the existing measurement editor opener");
+assert.match(page, /<MeasurementHistory state=\{state\} onAddMeasurement=/, "Body connects history to the existing measurement editor opener");
+assert.match(history, /onOpenMeasurement\?: \(measurement: BodyMeasurement\)/, "history can open the unified editor for an existing record");
 
 console.log("measurement history tests passed");

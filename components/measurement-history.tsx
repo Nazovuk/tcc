@@ -80,7 +80,7 @@ function CompactMeasurementSummary({ measurement, units }: { measurement: BodyMe
   return <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 pr-2 text-left"><span className="font-bold text-white">{displayDate(measurement.date)}</span><span className="text-xs text-white/60">{display(measurement.bodyWeightKg, units.weightMultiplier, units.weightUnit)}</span><span className="text-xs text-white/60">Waist {display(measurement.waistCm, units.measurementMultiplier, units.measurementUnit)}</span>{validPositiveNumber(measurement.bodyFatPct) ? <span className="text-xs text-white/60">{measurement.bodyFatPct}% body fat</span> : null}{photoViews.length ? <span className="text-xs text-aqua">{photoViews.length} photo{photoViews.length === 1 ? "" : "s"}</span> : null}</span>;
 }
 
-export function MeasurementHistory({ state, onAddMeasurement, showAddAction = true }: { state: AppState; onAddMeasurement: () => void; showAddAction?: boolean }) {
+export function MeasurementHistory({ state, onAddMeasurement, onOpenMeasurement, showAddAction = true }: { state: AppState; onAddMeasurement: () => void; onOpenMeasurement?: (measurement: BodyMeasurement) => void; showAddAction?: boolean }) {
   const preferences = effectiveUnitPreferences(state);
   const units: DisplayUnits = {
     weightMultiplier: preferences.weightUnit === "lb" ? poundsPerKilogram : 1,
@@ -122,7 +122,7 @@ export function MeasurementHistory({ state, onAddMeasurement, showAddAction = tr
       {!latest ? (
         <div className="mt-3">
           <p className="text-sm text-white/60">No body measurements recorded.</p>
-          {showAddAction && <button type="button" onClick={onAddMeasurement} className="tcc-btn tcc-btn-primary tcc-focus mt-4">Add Measurement</button>}
+          {showAddAction && <button type="button" onClick={onAddMeasurement} className="tcc-btn tcc-btn-primary tcc-focus mt-4">Add Check-in</button>}
         </div>
       ) : (
         <div className="mt-4 space-y-5">
@@ -131,10 +131,11 @@ export function MeasurementHistory({ state, onAddMeasurement, showAddAction = tr
             <article className="tcc-inset border border-aqua/25">
               <p className="font-bold">{displayDate(latest.date)}</p>
               <MeasurementDetails measurement={latest} units={units} />
+              {onOpenMeasurement ? <button type="button" onClick={() => onOpenMeasurement(latest)} className="tcc-btn tcc-btn-outline tcc-focus mt-4">Edit Check-in</button> : null}
             </article>
           </section>
 
-          {previousMeasurements.length ? <section aria-labelledby="previous-measurements-heading"><h4 id="previous-measurements-heading" className="mb-2 text-sm font-bold text-white/75">Previous Measurements</h4><div className="space-y-2">{visiblePrevious.map((measurement) => <details key={measurement.id} open={openPreviousId === measurement.id} onToggle={(event) => setOpenPreviousId(event.currentTarget.open ? measurement.id : undefined)} className="tcc-row group border border-white/10"><summary aria-expanded={openPreviousId === measurement.id} className="tcc-focus flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden"><CompactMeasurementSummary measurement={measurement} units={units} /><ChevronDown size={17} aria-hidden="true" className="shrink-0 text-aqua transition-transform motion-reduce:transition-none group-open:rotate-180" /></summary><div className="border-t border-white/10 px-3 pb-3"><MeasurementDetails measurement={measurement} units={units} /></div></details>)}</div>{hasLongHistory ? <button type="button" onClick={() => setVisiblePreviousCount((count) => count >= previousMeasurements.length ? initialPreviousCount : Math.min(previousMeasurements.length, count + initialPreviousCount))} className="tcc-btn tcc-btn-outline tcc-focus mt-3">{visiblePreviousCount >= previousMeasurements.length ? "Show fewer" : "Show older measurements"}</button> : null}</section> : null}
+          {previousMeasurements.length ? <section aria-labelledby="previous-measurements-heading"><h4 id="previous-measurements-heading" className="mb-2 text-sm font-bold text-white/75">Previous Measurements</h4><div className="space-y-2">{visiblePrevious.map((measurement) => <details key={measurement.id} open={openPreviousId === measurement.id} onToggle={(event) => setOpenPreviousId(event.currentTarget.open ? measurement.id : undefined)} className="tcc-row group border border-white/10"><summary aria-expanded={openPreviousId === measurement.id} className="tcc-focus flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden"><CompactMeasurementSummary measurement={measurement} units={units} /><ChevronDown size={17} aria-hidden="true" className="shrink-0 text-aqua transition-transform motion-reduce:transition-none group-open:rotate-180" /></summary><div className="border-t border-white/10 px-3 pb-3"><MeasurementDetails measurement={measurement} units={units} />{onOpenMeasurement ? <button type="button" onClick={() => onOpenMeasurement(measurement)} className="tcc-btn tcc-btn-outline tcc-focus mt-4">Edit Check-in</button> : null}</div></details>)}</div>{hasLongHistory ? <button type="button" onClick={() => setVisiblePreviousCount((count) => count >= previousMeasurements.length ? initialPreviousCount : Math.min(previousMeasurements.length, count + initialPreviousCount))} className="tcc-btn tcc-btn-outline tcc-focus mt-3">{visiblePreviousCount >= previousMeasurements.length ? "Show fewer" : "Show older measurements"}</button> : null}</section> : null}
         </div>
       )}
       {hasLongHistory && !latestVisible ? <button type="button" onClick={backToLatest} className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-30 inline-flex h-10 items-center gap-2 rounded-full border border-aqua/35 bg-night/95 px-3 text-sm font-bold text-aqua shadow-lg backdrop-blur focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aqua" aria-label="Back to latest measurement"><ArrowUp size={16} aria-hidden="true" />Back to latest</button> : null}

@@ -713,7 +713,7 @@ export default function Home() {
           checkInNotice={checkInNotice}
           deleteMetric={deleteMetric}
           onOpenInitialAssessment={() => setActiveTab("settings")}
-          onSaveBodyMeasurement={(measurement) => setState((current) => ({ ...current, bodyMeasurements: [...(Array.isArray(current.bodyMeasurements) ? current.bodyMeasurements : []), measurement] }))}
+          onSaveBodyMeasurement={(measurement) => setState((current) => ({ ...current, bodyMeasurements: [...(Array.isArray(current.bodyMeasurements) ? current.bodyMeasurements : []).filter((item) => item.id !== measurement.id), measurement], metrics: [] }))}
           onSetVisualBaseline={(checkInId) => setState((current) => ({ ...current, visualProgress: { baselineCheckInId: checkInId }, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
           onSaveGoal={(bodyGoal) => setState((current) => ({ ...current, bodyGoal, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
         />
@@ -1671,6 +1671,8 @@ function MetricsScreen({
   const [submitting, setSubmitting] = useState(false);
   const [editingMetricId, setEditingMetricId] = useState<string>();
   const [measurementEditorOpen, setMeasurementEditorOpen] = useState(false);
+  const [editingMeasurement, setEditingMeasurement] = useState<BodyMeasurement>();
+  const [checkInMessage, setCheckInMessage] = useState<string>();
   const checkInFormRef = useRef<HTMLFormElement>(null);
   const canonicalMetrics = checkInsAsLegacyMetrics(bodyCheckIns(state));
   const sorted = [...canonicalMetrics].sort((a, b) => b.date.localeCompare(a.date));
@@ -1751,10 +1753,6 @@ function MetricsScreen({
     window.setTimeout(() => setSubmitting(false), 0);
   }
 
-  if (measurementEditorOpen) {
-    return <MeasurementEntryEditor state={state} onSave={(measurement) => { onSaveBodyMeasurement(measurement); setMeasurementEditorOpen(false); }} onCancel={() => setMeasurementEditorOpen(false)} />;
-  }
-
   return (
     <section className="space-y-4 pt-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1762,15 +1760,17 @@ function MetricsScreen({
           <h2 className="text-2xl font-bold">Body</h2>
           <p className="mt-1 text-sm text-white/60">Keep your baseline and dated measurements together in one place.</p>
         </div>
-        <button type="button" onClick={() => setMeasurementEditorOpen(true)} className="h-11 shrink-0 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Measurement</button>
+        <button type="button" onClick={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} className="h-11 shrink-0 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Check-in</button>
       </div>
       <div className="space-y-4">
         <BodyWeightProgress state={state} today={localDateKey()} onSaveGoal={onSaveGoal} />
         <VisualProgressPanel state={state} onSetBaseline={onSetVisualBaseline} />
         <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
-        <MeasurementHistory state={state} onAddMeasurement={() => setMeasurementEditorOpen(true)} showAddAction={false} />
+        <MeasurementHistory state={state} onAddMeasurement={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onOpenMeasurement={(measurement) => { setCheckInMessage(undefined); setEditingMeasurement(measurement); setMeasurementEditorOpen(true); }} showAddAction={false} />
       </div>
-      <details className="rounded-lg border border-white/10 bg-white/[0.05] p-4">
+      {checkInMessage ? <p role="status" className="rounded-md border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">{checkInMessage}</p> : null}
+      {measurementEditorOpen ? <ResponsiveDialog title={editingMeasurement ? "Edit Check-in" : "Add Check-in"} description="Record measurements, notes and optional private progress photos together." onClose={() => setMeasurementEditorOpen(false)}><MeasurementEntryEditor state={state} measurement={editingMeasurement} onSave={async (measurement) => { await onSaveBodyMeasurement(measurement); setCheckInMessage(editingMeasurement ? `Check-in updated for ${measurement.date}.` : `Check-in saved for ${measurement.date}.`); setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} onCancel={() => { setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} /></ResponsiveDialog> : null}
+      {false && <details className="rounded-lg border border-white/10 bg-white/[0.05] p-4">
         <summary className="advanced-checkin-summary flex min-h-14 cursor-pointer items-start gap-3 rounded-md px-1 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aqua">
           <ChevronRight size={19} className="advanced-checkin-chevron mt-0.5 shrink-0 text-aqua" aria-hidden="true" />
           <span className="min-w-0">
@@ -1854,15 +1854,6 @@ function MetricsScreen({
         {submitting ? "Saving..." : existingForDate ? "Update Check-In" : "Save Check-In"}
       </button>
       {validationMessage && <p role="alert" className="mt-3 rounded-lg border border-ember/30 bg-ember/10 p-3 text-sm font-semibold text-ember">{validationMessage}</p>}
-      {checkInNotice && (
-        <p className="rounded-lg border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">
-          {checkInNotice.kind === "saved" && `Check-in saved for ${checkInNotice.date}.`}
-          {checkInNotice.kind === "updated" && `Check-in updated for ${checkInNotice.date}.`}
-          {checkInNotice.kind === "merged" && `Check-in saved for ${checkInNotice.date}. ${checkInNotice.mergedCount} same-date records were merged.`}
-          {checkInNotice.kind === "unchanged" && `Check-in for ${checkInNotice.date} is unchanged.`}
-          {checkInNotice.kind === "deleted" && `Check-in deleted for ${checkInNotice.date}.`}
-        </p>
-      )}
         </form>
         <div className="space-y-2">
         {sorted.map((metric) => (
@@ -1895,7 +1886,7 @@ function MetricsScreen({
         ))}
         </div>
         </div>
-      </details>
+      </details>}
     </section>
   );
 }
