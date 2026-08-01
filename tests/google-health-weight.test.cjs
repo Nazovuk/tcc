@@ -54,4 +54,15 @@ assert.match(bodyUi, /grid-cols-2 gap-2 sm:grid-cols-4/, "Body Progress uses a m
 assert.match(bodyUi, /tcc-google-health-sync/, "Body Progress refetches after Google Health sync");
 const todayUi = require("node:fs").readFileSync("components/today-health-summary.tsx", "utf8");
 assert.match(todayUi, /measuredAt/, "Today weight displays the observed timestamp");
+assert.match(todayUi, /Updated \$\{clockTime/, "Today uses compact locale-aware Updated metadata");
+assert.match(todayUi, /Measured weight/, "Today exposes measured weight in expanded details");
+assert.match(todayUi, /detail=\{snapshot\.weight \? observedTime\(snapshot\.weight\.measuredAt, date\) : "No record"\}/, "Today keeps only the measurement time in the collapsed weight tile");
+assert.match(bodyUi, /Weight details/, "Body exposes a compact weight metadata disclosure");
+assert.match(bodyUi, /sourceLabel\(item\.source\)/, "Body detailed weight history preserves user-friendly source labels");
+const measurementEditor = require("node:fs").readFileSync("components/measurement-entry-editor.tsx", "utf8");
+assert.match(measurementEditor, /Automatic weight found/, "check-in editor detects an automatic same-date weight");
+assert.match(measurementEditor, /Use automatic weight/, "automatic weight requires an explicit user choice");
+assert.match(measurementEditor, /draft only/, "automatic weight copy does not overwrite saved manual data");
+const settingsUi = require("node:fs").readFileSync("components/google-health-settings.tsx", "utf8");
+assert.match(settingsUi, /Test connection/, "Settings keeps the explicit Test connection action label");
 console.log("google health weight tests passed");

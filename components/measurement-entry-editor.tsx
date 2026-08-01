@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
 import { AppState, BodyMeasurement } from "@/lib/types";
 
@@ -8,6 +9,7 @@ const kilogramsPerPound = 0.45359237;
 const centimetresPerInch = 2.54;
 
 type MeasurementDraft = Record<"date" | "bodyWeight" | "waist" | "chest" | "hip" | "leftUpperArm" | "rightUpperArm" | "leftThigh" | "rightThigh" | "bodyFat", string>;
+type AutomaticWeight = { measuredAt: string; weightKg: number };
 
 function todayDate() {
   return new Date().toISOString().slice(0, 10);
@@ -21,6 +23,30 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
   const measurementLabel = preferences.measurementUnit === "in" ? "in" : "cm";
   const [draft, setDraft] = useState<MeasurementDraft>({ date: todayDate(), bodyWeight: "", waist: "", chest: "", hip: "", leftUpperArm: "", rightUpperArm: "", leftThigh: "", rightThigh: "", bodyFat: "" });
   const [error, setError] = useState("");
+  const [automaticWeight, setAutomaticWeight] = useState<AutomaticWeight | null>(null);
+  const [automaticWeightOpen, setAutomaticWeightOpen] = useState(false);
+  const [automaticWeightLoading, setAutomaticWeightLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setAutomaticWeight(null);
+    setAutomaticWeightOpen(false);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return () => { active = false; };
+    setAutomaticWeightLoading(true);
+    fetch(`/api/google-health/weights?from=${encodeURIComponent(draft.date)}&to=${encodeURIComponent(draft.date)}`, { cache: "no-store" })
+      .then(async (response) => response.ok ? await response.json() as { observations?: AutomaticWeight[] } : null)
+      .then((payload) => {
+        if (!active) return;
+        const latest = payload?.observations?.at(-1);
+        if (latest && Number.isFinite(latest.weightKg) && latest.weightKg > 0) {
+          setAutomaticWeight({ measuredAt: latest.measuredAt, weightKg: latest.weightKg });
+          setAutomaticWeightOpen(true);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => { if (active) setAutomaticWeightLoading(false); });
+    return () => { active = false; };
+  }, [draft.date]);
 
   function update(field: keyof MeasurementDraft, value: string) {
     setDraft({ ...draft, [field]: value });
@@ -77,9 +103,12 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
     }
   }
 
+  const automaticWeightDisplay = automaticWeight ? (automaticWeight.weightKg * (preferences.weightUnit === "lb" ? 1 / kilogramsPerPound : 1)).toFixed(1) : "";
   return (
     <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
       <h3 className="font-bold">Add Measurement</h3>
+      {automaticWeightLoading ? <p className="mt-3 text-xs text-white/55" role="status">Checking for an automatic weight...</p> : null}
+      {automaticWeight && automaticWeightOpen ? <ResponsiveDialog title="Automatic weight found" description={`${automaticWeightDisplay} ${weightLabel} · ${new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(automaticWeight.measuredAt))}`} onClose={() => setAutomaticWeightOpen(false)} footer={<div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setAutomaticWeightOpen(false)} className="h-11 rounded-md bg-white/10 font-bold">Enter manually</button><button type="button" onClick={() => { setDraft((current) => ({ ...current, bodyWeight: automaticWeightDisplay })); setAutomaticWeightOpen(false); setError(""); }} className="h-11 rounded-md bg-aqua font-bold text-night">Use automatic weight</button></div>}><p className="text-sm text-white/70">This copies the weight into the check-in draft only. Your automatic reading stays separate, and no saved manual check-in is changed.</p></ResponsiveDialog> : null}
       <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
         <Field label="Date" value={draft.date} type="date" onChange={(value) => update("date", value)} required />
         <Field label={`Body Weight (${weightLabel})`} value={draft.bodyWeight} onChange={(value) => update("bodyWeight", value)} required />
