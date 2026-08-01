@@ -55,6 +55,9 @@ const preserved = migratePackage2State({ ...legacyState, programmes: [createDefa
 assert.equal(preserved.programmes[0].templates[0].title, "Preserved template", "existing canonical programmes are never rebuilt from the seed");
 assert.equal(activeProgrammeTemplates(preserved)[0].title, "Preserved template", "compatibility accessor resolves the active programme only");
 
+const dayScoped = migratePackage2State({ ...legacyState, programmes: [createDefaultProgramme([{ ...workoutTemplates[0], equipmentProfileId: "home" }])], activeProgrammeId: DEFAULT_PROGRAMME_ID });
+assert.equal(dayScoped.programmes[0].templates[0].equipmentProfileId, "home", "day-level equipment environments survive migration");
+
 const fresh = migratePackage2State({ programmes: [], activeProgrammeId: undefined });
 assert.deepEqual(fresh.programmes, [], "new installations preserve a genuine zero-programme state");
 assert.equal(fresh.activeProgrammeId, undefined, "new installations do not select a fabricated programme");

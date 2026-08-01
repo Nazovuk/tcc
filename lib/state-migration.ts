@@ -58,6 +58,7 @@ function normalizeProgrammeProgression(programme: Programme): Programme {
     ...programme,
     templates: programme.templates.map((template) => ({
       ...template,
+      equipmentProfileId: typeof template.equipmentProfileId === "string" && template.equipmentProfileId ? template.equipmentProfileId : undefined,
       exercises: template.exercises.map(normalizeExerciseProgression)
     }))
   };

@@ -33,6 +33,13 @@ export function activeProgrammeTemplates(state: ProgrammeState): WorkoutTemplate
   return activeProgramme(state)?.templates || (Array.isArray(state.templates) ? state.templates : []);
 }
 
+export function effectiveWorkoutDayEquipmentProfileId(
+  template: Pick<WorkoutTemplate, "equipmentProfileId">,
+  programme?: Pick<Programme, "equipmentProfileId">
+): string | undefined {
+  return template.equipmentProfileId || programme?.equipmentProfileId;
+}
+
 export function withActiveProgrammeTemplates(state: ProgrammeState, templates: WorkoutTemplate[]): Pick<AppState, "programmes" | "activeProgrammeId"> {
   const programme = activeProgramme(state);
   const programmes = Array.isArray(state.programmes) ? state.programmes : [];
@@ -136,8 +143,8 @@ export function presetWeekdays(days: 3 | 4 | 5 | 6): DayKey[] {
   return ({ 3: ["monday", "wednesday", "friday"], 4: ["monday", "tuesday", "thursday", "friday"], 5: ["monday", "tuesday", "thursday", "friday", "saturday"], 6: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] } as Record<number, DayKey[]>)[days];
 }
 
-export function createWorkoutDayDraft(day: DayKey, id: string): WorkoutDayDraft {
-  return { id, day, title: `${weekdayLabels[day]} Workout`, focus: "", optional: false, exercises: [], isExisting: false };
+export function createWorkoutDayDraft(day: DayKey, id: string, defaultEquipmentProfileId?: string): WorkoutDayDraft {
+  return { id, day, title: `${weekdayLabels[day]} Workout`, focus: "", optional: false, equipmentProfileId: defaultEquipmentProfileId || undefined, exercises: [], isExisting: false };
 }
 
 export function orderedWorkoutDays(days: WorkoutDayDraft[]): WorkoutDayDraft[] {

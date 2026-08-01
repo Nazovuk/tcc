@@ -41,6 +41,8 @@ if (legacyPrepared.ok) {
 const currentPrepared = prepareBackupRestore(JSON.stringify(current), normalize);
 assert.equal(currentPrepared.ok, true, "current canonical backup is accepted");
 if (currentPrepared.ok) assert.equal(currentPrepared.normalized.programmes[0].templates[0].exercises[0].id, workoutTemplates[0].exercises[0].id, "stable exercise IDs survive preview normalization");
+const dayEnvironment = canonicalBackupExport({ ...current, programmes: [{ ...current.programmes[0], templates: [{ ...current.programmes[0].templates[0], equipmentProfileId: "home" }] }] }, "2026-07-31T12:00:00.000Z");
+assert.equal(dayEnvironment.programmes[0].templates[0].equipmentProfileId, "home", "backup export preserves day-level equipment environments");
 const optionalMalformed = prepareBackupRestore(JSON.stringify({ ...current, userProfile: "bad", equipmentProfiles: [{ id: "valid", name: "Home" }, "bad"], aiCoach: "bad" }), normalize);
 assert.equal(optionalMalformed.ok, true, "malformed optional data does not block an otherwise valid backup");
 if (optionalMalformed.ok) {

@@ -12,7 +12,7 @@ export function EquipmentProfilesList({
   onDelete,
 }: {
   profiles: EquipmentProfile[];
-  programmeReferenceCount?: (profileId: string) => number;
+  programmeReferenceCount?: (profileId: string) => number | { programmes: number; workoutDays: number };
   onSave: (profile: EquipmentProfile) => void;
   onDelete: (profileId: string) => void;
 }) {
@@ -27,9 +27,13 @@ export function EquipmentProfilesList({
       setPendingDeletion(null);
       return;
     }
-    const references = programmeReferenceCount?.(profileId) || 0;
-    if (references > 0) {
-      setDeletionError(`This profile is used by ${references} programme${references === 1 ? "" : "s"}. Reassign the programme before deleting it.`);
+    const referenceValue = programmeReferenceCount?.(profileId) || 0;
+    const references = typeof referenceValue === "number" ? { programmes: referenceValue, workoutDays: 0 } : referenceValue;
+    if (references.programmes > 0 || references.workoutDays > 0) {
+      const parts = [];
+      if (references.programmes > 0) parts.push(`${references.programmes} programme${references.programmes === 1 ? "" : "s"}`);
+      if (references.workoutDays > 0) parts.push(`${references.workoutDays} workout day${references.workoutDays === 1 ? "" : "s"}`);
+      setDeletionError(`This profile is used by ${parts.join(" and ")}. Reassign those references before deleting it.`);
       return;
     }
 
@@ -80,7 +84,7 @@ export function EquipmentProfilesList({
                 {profile.active ? "Available" : "Unavailable"}
               </span>
               {profile.description && <p className="mt-1 text-sm text-white/60">{profile.description}</p>}
-              {(programmeReferenceCount?.(profile.id) || 0) > 0 ? <p className="mt-2 text-xs text-white/50">Used by {programmeReferenceCount?.(profile.id)} programme{programmeReferenceCount?.(profile.id) === 1 ? "" : "s"}</p> : null}
+              {(() => { const value = programmeReferenceCount?.(profile.id) || 0; const references = typeof value === "number" ? { programmes: value, workoutDays: 0 } : value; return references.programmes || references.workoutDays ? <p className="mt-2 text-xs text-white/50">Used by {references.programmes ? `${references.programmes} programme${references.programmes === 1 ? "" : "s"}` : ""}{references.programmes && references.workoutDays ? " and " : ""}{references.workoutDays ? `${references.workoutDays} workout day${references.workoutDays === 1 ? "" : "s"}` : ""}</p> : null; })()}
             </div>
           ))}
         </div>

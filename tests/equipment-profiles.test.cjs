@@ -11,8 +11,8 @@ assert.match(list, /onClick=\{\(\) => setPendingDeletion\(null\)\}/, "cancel clo
 assert.match(list, /const profileId = pendingDeletion\?\.id\?\.trim\(\)/, "missing or malformed IDs are handled safely");
 assert.match(list, /if \(!profileId \|\| isDeleting\)/, "repeat deletion submissions are prevented");
 assert.match(page, /equipmentProfiles: \(current\.equipmentProfiles \|\| \[\]\)\.filter\(\(profile\) => profile\.id !== profileId\)/, "deletion removes only the canonical profile matching its ID");
-assert.match(page, /programmeReferenceCount=\{\(profileId\) => state\.programmes\.filter\(\(programme\) => programme\.equipmentProfileId === profileId\)\.length\}/, "programme references are checked before profile deletion");
-assert.match(list, /Reassign the programme before deleting it/, "referenced profiles cannot be deleted silently");
+assert.match(page, /programmeReferenceCount=\{\(profileId\) => \(\{ programmes: state\.programmes\.filter\(\(programme\) => programme\.equipmentProfileId === profileId\)\.length, workoutDays: state\.programmes\.reduce/, "programme and workout-day references are checked before profile deletion");
+assert.match(list, /Reassign those references before deleting it/, "referenced profiles cannot be deleted silently");
 assert.match(page, /title="Equipment environments"/, "Settings explains profiles as reusable environments");
 assert.match(editor, /typeof name === "string" \? name\.trim\(\)\.toLocaleLowerCase\(\) : ""/, "profile names are safely normalized by trimming and case-insensitive comparison");
 assert.match(editor, /profiles\.some\(\(candidate\) => candidate\?\.id !== profile\?\.id && normalizedProfileName\(candidate\?\.name\) === normalizedName\)/, "duplicate validation uses canonical profiles and excludes the record being edited");

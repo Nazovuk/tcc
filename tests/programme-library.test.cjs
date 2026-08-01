@@ -2,7 +2,7 @@ require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { createDefaultProgramme, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, legacyExerciseValidationWarnings, presetWeekdays, programmeDraft, programmeWizardHasChanges, saveProgrammeWizard, updateProgramme, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
+const { createDefaultProgramme, effectiveWorkoutDayEquipmentProfileId, programmeSummary, activeProgramme, createProgramme, createWorkoutDayDraft, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, legacyExerciseValidationWarnings, presetWeekdays, programmeDraft, programmeWizardHasChanges, saveProgrammeWizard, updateProgramme, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason } = require("../lib/programme.ts");
 const { workoutTemplates } = require("../data/seed.ts");
 
 const primary = createDefaultProgramme(workoutTemplates);
@@ -118,6 +118,10 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   const newDay = createWorkoutDayDraft("monday", "template-new-monday");
   assert.equal(newDay.id, "template-new-monday", "new workout days retain their generated stable template ID in the local draft");
   assert.deepEqual(newDay.exercises, [], "new workout days do not fabricate exercises");
+  const defaultDay = createWorkoutDayDraft("saturday", "template-home", "home");
+  assert.equal(defaultDay.equipmentProfileId, "home", "new workout days inherit the programme default environment");
+  assert.equal(effectiveWorkoutDayEquipmentProfileId({ equipmentProfileId: undefined }, { equipmentProfileId: "gym" }), "gym", "legacy days fall back to the programme environment");
+  assert.equal(effectiveWorkoutDayEquipmentProfileId({ equipmentProfileId: "home" }, { equipmentProfileId: "gym" }), "home", "day environments override the programme default");
 }
 
 {
@@ -216,6 +220,10 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.match(component, /\["Programme", "Workout Days", "Exercises", "Review"\]/, "wizard uses simplified progress labels");
   assert.match(component, /continueToDays/, "details step advances without saving canonical state");
   assert.match(component, /How many training days per week\?/, "workout-day builder is rendered in step two");
+  assert.match(component, /Default equipment environment/, "programme setup labels the programme-level environment as a default");
+  assert.match(component, /Equipment environment/, "workout days expose an environment override");
+  assert.match(component, /Some exercises may not match the equipment available/, "exercise selection warns about environment mismatches without blocking");
+  assert.match(component, /Environment:/, "workout-day review shows each day's effective environment");
   assert.match(component, /Convert to Training Day/, "custom day selection is available from rest-day cards");
   assert.match(component, /Continue to Review/, "exercise step advances without committing canonical state");
   assert.match(component, /ProgrammeSetupForm/, "one wizard supports both create and edit modes");

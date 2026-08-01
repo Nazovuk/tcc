@@ -126,6 +126,8 @@ export interface WorkoutTemplate {
   title: string;
   focus: string;
   optional?: boolean;
+  /** Optional day-specific environment; unset days inherit the programme default. */
+  equipmentProfileId?: string;
   exercises: Exercise[];
 }
 
