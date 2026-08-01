@@ -37,6 +37,16 @@ const fixture = {
   deloadDates: [],
   progression,
   aiCoach: defaultAICoachState,
+  userProfile: {
+    id: "profile-1",
+    displayName: "Test User",
+    avatarDataUrl: "data:image/jpeg;base64,avatar-fixture",
+    preferredWeightUnit: "kg",
+    preferredMeasurementUnit: "cm",
+    setupComplete: true,
+    createdAt: "2026-07-01T00:00:00.000Z",
+    updatedAt: "2026-07-31T00:00:00.000Z"
+  },
   backup: {}
 };
 
@@ -46,6 +56,7 @@ assert.equal(stableCloudId("session", "same-local-id"), stableCloudId("session",
 assert.notEqual(stableCloudId("session", "same-local-id"), stableCloudId("result", "same-local-id"), "stable IDs are namespace scoped");
 
 const prepared = prepareCloudImport(fixture, "00000000-0000-4000-a000-000000000001", "Europe/London");
+assert.equal(prepared.cloudState.state_payload.userProfile.avatarDataUrl, fixture.userProfile.avatarDataUrl, "avatar is included in the canonical cloud payload");
 assert.equal(prepared.results[0].exercise_id, "leg-press", "legacy exercise IDs are canonicalised before upload");
 assert.equal(prepared.results[0].next_weight_kg, 300, "300 kg-class Leg Press next-weight evidence survives migration preparation");
 assert.equal(prepared.measurements[0].waist_cm, 0, "zero measurements remain zero rather than being treated as missing");
@@ -65,6 +76,7 @@ assert.equal(hydrated.bodyMeasurements[0].waistCm, 0, "cloud hydration preserves
 assert.equal(hydrated.bodyMeasurements[0].neckCm, 40, "cloud hydration preserves neck");
 assert.equal(hydrated.bodyMeasurements[0].chestCm, 101, "cloud hydration preserves chest");
 assert.equal(hydrated.bodyMeasurements[0].leftThighCm, 58, "legacy thigh data remains available in the canonical shape");
+assert.equal(hydrated.userProfile.avatarDataUrl, fixture.userProfile.avatarDataUrl, "avatar survives cloud hydration");
 assert.equal(hydrateCloudState(hydrated, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements }).sessions.length, 1, "repeat hydration does not duplicate sessions");
 
 const migration = fs.readFileSync("supabase/migrations/20260729210000_phase_b_cloud_sync.sql", "utf8");

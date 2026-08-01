@@ -52,7 +52,11 @@ export function AvatarEditor({ value, onChange }: AvatarEditorProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, scale, offsetX, offsetY]);
 
-  function allowedOffset(nextScale = scale) { return Math.min(35, Math.max(0, (nextScale - 1) * 50)); }
+  function allowedOffset(nextScale = scale) {
+    // Keep a bounded pan range even at the default crop so wide/tall images can
+    // be repositioned without exposing an empty crop.
+    return Math.min(35, Math.max(0, 35 + (nextScale - 1) * 15));
+  }
   function clamp(value: number, limit: number) { return Math.max(-limit, Math.min(limit, value)); }
   function updateZoom(nextScale: number) {
     const safeScale = Math.max(1, Math.min(2.5, nextScale));
@@ -62,8 +66,9 @@ export function AvatarEditor({ value, onChange }: AvatarEditorProps) {
     setOffsetY((current) => clamp(current, limit));
   }
   function pointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "mouse" && !event.isPrimary) return;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* pointer may have ended before capture */ }
     if (pointers.current.size === 1) dragStart.current = { x: event.clientX, y: event.clientY, offsetX, offsetY };
     if (pointers.current.size === 2) {
       const [first, second] = Array.from(pointers.current.values());
@@ -87,6 +92,7 @@ export function AvatarEditor({ value, onChange }: AvatarEditorProps) {
     setOffsetY(clamp(dragStart.current.offsetY + ((event.clientY - dragStart.current.y) / rect.height) * 100, limit));
   }
   function pointerUp(event: PointerEvent<HTMLDivElement>) {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     pointers.current.delete(event.pointerId);
     if (pointers.current.size < 2) pinchStart.current = undefined;
     if (!pointers.current.size) dragStart.current = undefined;
@@ -107,9 +113,9 @@ export function AvatarEditor({ value, onChange }: AvatarEditorProps) {
   return <div className="space-y-3 rounded-lg border border-white/10 bg-night/45 p-3">
     <div className="flex items-center gap-3">
       <div ref={previewRef} role="img" tabIndex={0} aria-label="Avatar crop. Drag to reposition, use pinch or mouse wheel to zoom, or use arrow keys." onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onWheel={(event) => { event.preventDefault(); updateZoom(scale - event.deltaY * 0.002); }} onKeyDown={keyboardMove} className="h-24 w-24 shrink-0 touch-none overflow-hidden rounded-full border border-aqua/35 bg-aqua/10 outline-none focus-visible:ring-2 focus-visible:ring-aqua">
-        {preview ? <img src={preview} alt="Profile avatar preview" draggable={false} className="h-full w-full select-none object-cover" style={{ transform: `translate(${offsetX}%, ${offsetY}%) scale(${scale})` }} /> : <span className="flex h-full items-center justify-center text-xs font-bold text-aqua">You</span>}
+        {preview ? <img src={preview} alt="Profile avatar preview" draggable={false} className="h-full w-full select-none object-cover" style={{ objectPosition: `${50 + offsetX}% ${50 + offsetY}%`, transform: `scale(${scale})` }} /> : <span className="flex h-full items-center justify-center text-xs font-bold text-aqua">You</span>}
       </div>
-      <div className="min-w-0 flex-1"><p className="font-bold">Profile photo</p><p className="mt-1 text-xs text-white/55">Drag the image inside the circle. Use pinch or wheel to zoom. Arrow keys and +/− are available as keyboard controls.</p></div>
+      <div className="min-w-0 flex-1"><p className="font-bold">Profile photo</p><p className="mt-1 text-xs text-white/55">Drag to reposition. Use pinch or wheel to zoom. Arrow keys and +/− are available as keyboard controls.</p></div>
     </div>
     <label className="flex h-11 cursor-pointer items-center justify-center rounded-md bg-white/[0.08] px-3 text-sm font-bold">{preview ? "Choose a different photo" : "Choose photo"}<input type="file" accept="image/*" className="sr-only" onChange={(event) => { choose(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
     {source ? <button type="button" onClick={() => { setScale(1); setOffsetX(0); setOffsetY(0); }} className="text-xs font-semibold text-aqua underline">Reset crop</button> : null}

@@ -183,6 +183,7 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
       deloadDates: canonicalState.deloadDates,
       progression: reconcileProgressionFromHistory(canonicalState.progression, canonicalSessions, templates),
       bodyGoal: canonicalState.bodyGoal || null,
+      userProfile: canonicalState.userProfile || null,
       bodyMeasurements: checkIns.map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...checkIn }) => checkIn),
       visualProgress: canonicalState.visualProgress || { baselineCheckInId: null },
       aiCoachPreferences: canonicalState.aiCoach.preferences
@@ -312,6 +313,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     bodyGoal: payload.bodyGoal || current.bodyGoal,
     tombstones: cloudTombstones.map((tombstone): TccTombstone => ({ id: tombstone.id, entityType: tombstone.entity_type, clientEntityId: tombstone.client_entity_id, deletedAt: tombstone.deleted_at })),
     settings: payload.settings || current.settings,
+    userProfile: payload.userProfile ?? current.userProfile,
     exerciseNotes: payload.exerciseNotes || {},
     deloadDates: payload.deloadDates || [],
     progression: reconcileProgressionFromHistory(payload.progression, canonicalSessions, templates),
