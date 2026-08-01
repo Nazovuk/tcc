@@ -21,6 +21,9 @@ export function migratePackage2State(state: Partial<AppState>): Partial<AppState
       state.metrics?.map(normalizeMetricPhotoMetadata)
     ),
     bodyGoal: validBodyGoal(state.bodyGoal),
+    visualProgress: state.visualProgress && typeof state.visualProgress === "object"
+      ? { baselineCheckInId: typeof state.visualProgress.baselineCheckInId === "string" ? state.visualProgress.baselineCheckInId : null }
+      : { baselineCheckInId: null },
     aiCoach: normalizeAICoachState(state.aiCoach),
     userProfile: validProfile(state.userProfile),
     equipmentProfiles: Array.isArray(state.equipmentProfiles) ? state.equipmentProfiles : []

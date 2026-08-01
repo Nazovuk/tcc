@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
+import { VisualPhotoSlots, type PreparedVisualPhoto } from "@/components/visual-photo-slots";
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
-import { AppState, BodyMeasurement } from "@/lib/types";
+import { AppState, BodyMeasurement, ProgressPhotoView, VisualCheckInPhoto } from "@/lib/types";
 
 const kilogramsPerPound = 0.45359237;
 const centimetresPerInch = 2.54;
@@ -26,6 +27,8 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
   const [automaticWeight, setAutomaticWeight] = useState<AutomaticWeight | null>(null);
   const [automaticWeightOpen, setAutomaticWeightOpen] = useState(false);
   const [automaticWeightLoading, setAutomaticWeightLoading] = useState(false);
+  const [photoDraft, setPhotoDraft] = useState<Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>>({});
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -66,7 +69,35 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
     return value;
   }
 
-  function save() {
+  async function uploadPhotos(checkInId: string, photos: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>, measurement: { date: string; bodyWeightKg: number; waistCm: number }) {
+    const uploaded: Partial<Record<ProgressPhotoView, VisualCheckInPhoto>> = {};
+    let serverCreatedCheckIn = false;
+    try {
+      for (const view of ["front", "side", "back"] as const) {
+        const draftPhoto = photos[view];
+        if (!draftPhoto) continue;
+        const form = new FormData();
+        form.set("file", draftPhoto.file);
+        form.set("date", measurement.date);
+        form.set("bodyWeightKg", String(measurement.bodyWeightKg));
+        form.set("waistCm", String(measurement.waistCm));
+        const response = await fetch(`/api/body-checkins/${encodeURIComponent(checkInId)}/photos/${view}`, { method: "POST", body: form });
+        const payload = await response.json().catch(() => ({})) as { photo?: VisualCheckInPhoto; createdCheckIn?: boolean; error?: { message?: string } };
+        if (!response.ok || !payload.photo) throw new Error(payload.error?.message || "A private photo could not be saved.");
+        uploaded[view] = payload.photo;
+        serverCreatedCheckIn = serverCreatedCheckIn || Boolean(payload.createdCheckIn);
+      }
+      return uploaded;
+    } catch (reason) {
+      const uploadedViews = Object.keys(uploaded);
+      await Promise.all(uploadedViews.map((view, index) => fetch(`/api/body-checkins/${encodeURIComponent(checkInId)}/photos/${view}${serverCreatedCheckIn && index === uploadedViews.length - 1 ? "?cleanupCheckIn=1" : ""}`, { method: "DELETE" }).catch(() => undefined)));
+      throw reason;
+    }
+  }
+
+  async function save() {
+    if (saving) return;
+    setSaving(true);
     try {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date) || !Number.isFinite(new Date(`${draft.date}T12:00:00`).getTime())) {
         throw new Error("Enter a valid measurement date.");
@@ -84,11 +115,15 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
         throw new Error("Body fat percentage must be between 1 and 75%.");
       }
 
-      onSave({
-        id: crypto.randomUUID(),
+      const id = crypto.randomUUID();
+      const canonicalWeightKg = weight / weightMultiplier;
+      const canonicalWaistCm = waist / measurementMultiplier;
+      const visualPhotos = await uploadPhotos(id, photoDraft, { date: draft.date, bodyWeightKg: canonicalWeightKg, waistCm: canonicalWaistCm });
+      await onSave({
+        id,
         date: draft.date,
-        bodyWeightKg: weight / weightMultiplier,
-        waistCm: waist / measurementMultiplier,
+        bodyWeightKg: canonicalWeightKg,
+        waistCm: canonicalWaistCm,
         chestCm: chest === undefined ? undefined : chest / measurementMultiplier,
         hipCm: hip === undefined ? undefined : hip / measurementMultiplier,
         leftUpperArmCm: leftUpperArm === undefined ? undefined : leftUpperArm / measurementMultiplier,
@@ -96,10 +131,13 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
         leftThighCm: leftThigh === undefined ? undefined : leftThigh / measurementMultiplier,
         rightThighCm: rightThigh === undefined ? undefined : rightThigh / measurementMultiplier,
         bodyFatPct: bodyFat,
+        visualPhotos: Object.keys(visualPhotos).length ? visualPhotos : undefined,
         createdAt: new Date().toISOString(),
       });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Enter valid measurement values.");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -121,9 +159,10 @@ export function MeasurementEntryEditor({ state, onSave, onCancel }: { state: App
         <Field label={`Right Thigh (${measurementLabel})`} value={draft.rightThigh} onChange={(value) => update("rightThigh", value)} />
         <Field label="Body Fat Percentage (%)" value={draft.bodyFat} onChange={(value) => update("bodyFat", value)} />
       </div>
+      <div className="mt-4 rounded-lg border border-white/10 bg-white/[0.04] p-3"><VisualPhotoSlots value={photoDraft} onChange={setPhotoDraft} /></div>
       {error && <p className="mt-3 text-sm text-ember">{error}</p>}
       <div className="mt-4 flex gap-2">
-        <button type="button" onClick={save} className="h-11 rounded-md bg-moss px-4 font-bold text-night">Save</button>
+        <button type="button" onClick={() => { void save(); }} disabled={saving} className="h-11 rounded-md bg-moss px-4 font-bold text-night disabled:opacity-55">{saving ? "Saving..." : "Save"}</button>
         <button type="button" onClick={onCancel} className="h-11 rounded-md bg-white/10 px-4 font-bold">Cancel</button>
       </div>
     </section>

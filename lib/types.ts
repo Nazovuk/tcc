@@ -112,6 +112,9 @@ export interface BodyMeasurement {
   photoSide?: string;
   photoBack?: string;
   photoMetadata?: Partial<Record<ProgressPhotoView, ProgressPhotoMetadata>>;
+  /** Private-storage metadata only. Image bytes and signed URLs never belong in AppState. */
+  visualPhotos?: Partial<Record<ProgressPhotoView, VisualCheckInPhoto>>;
+  visualComparison?: VisualComparisonMetadata;
   createdAt: string;
   updatedAt?: string;
   cloudUpdatedAt?: string;
@@ -216,6 +219,36 @@ export interface TccTombstone {
 export type ProgressPhotoView = "front" | "side" | "back";
 export type PhotoConsistency = "unknown" | "consistent" | "different";
 export type PhotoComparabilityMark = "unknown" | "comparable" | "not-comparable";
+
+export type VisualPhotoMimeType = "image/jpeg" | "image/png" | "image/webp";
+export type VisualPhotoPose = "relaxed" | "flexed" | "unknown";
+export type VisualPhotoLighting = "front-lit" | "side-lit" | "mixed" | "unknown";
+export type VisualPhotoCameraHeight = "low" | "mid" | "high" | "unknown";
+export type VisualPhotoDistance = "close" | "standard" | "far" | "unknown";
+export type VisualPhotoFraming = "full-body" | "upper-body" | "partial" | "unknown";
+
+export interface VisualCheckInPhoto {
+  view: ProgressPhotoView;
+  storagePath: string;
+  capturedAt: string;
+  width: number | null;
+  height: number | null;
+  fileSizeBytes: number | null;
+  mimeType: VisualPhotoMimeType;
+  pose: VisualPhotoPose;
+  lighting: VisualPhotoLighting;
+  cameraHeight: VisualPhotoCameraHeight;
+  distance: VisualPhotoDistance;
+  framing: VisualPhotoFraming;
+}
+
+export interface VisualComparisonMetadata {
+  poseComparable: boolean | null;
+  lightingComparable: boolean | null;
+  framingComparable: boolean | null;
+  clothingComparable: boolean | null;
+  notes: string | null;
+}
 
 export interface ProgressPhotoMetadata {
   viewType: ProgressPhotoView;
@@ -402,6 +435,7 @@ export interface AppState {
   initialAssessment?: InitialAssessment;
   bodyGoal?: BodyGoal;
   bodyMeasurements?: BodyMeasurement[];
+  visualProgress?: { baselineCheckInId: string | null };
   exerciseNotes: Record<string, string>;
   deloadDates: string[];
   progression: Record<string, ExerciseProgressionState>;

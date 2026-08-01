@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseAdminClient, isSupabaseAdminConfigured } from "@/lib/supabase/admin";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { deleteUserVisualPhotoObjects } from "@/lib/visual-photo-cleanup";
 
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
@@ -40,6 +41,7 @@ export async function POST(request: NextRequest) {
     if (!canAttemptDeletion(`${user.id}:${forwardedFor}`)) return NextResponse.json({ error: "Too many deletion attempts. Try again later." }, { status: 429 });
 
     const admin = createSupabaseAdminClient();
+    await deleteUserVisualPhotoObjects(admin, user.id);
     const { error: profileError } = await admin.from("profiles").delete().eq("user_id", user.id);
     if (profileError) throw profileError;
     const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);

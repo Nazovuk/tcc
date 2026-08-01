@@ -35,6 +35,7 @@ import { BaselineAssessmentSummary } from "@/components/baseline-assessment-summ
 import { MeasurementEntryEditor } from "@/components/measurement-entry-editor";
 import { MeasurementHistory } from "@/components/measurement-history";
 import { BodyWeightProgress } from "@/components/body-weight-progress";
+import { VisualProgressPanel } from "@/components/visual-progress-panel";
 import { BackupRestorePanel } from "@/components/backup-restore-panel";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { TccBadge } from "@/components/tcc-ui";
@@ -713,6 +714,7 @@ export default function Home() {
           deleteMetric={deleteMetric}
           onOpenInitialAssessment={() => setActiveTab("settings")}
           onSaveBodyMeasurement={(measurement) => setState((current) => ({ ...current, bodyMeasurements: [...(Array.isArray(current.bodyMeasurements) ? current.bodyMeasurements : []), measurement] }))}
+          onSetVisualBaseline={(checkInId) => setState((current) => ({ ...current, visualProgress: { baselineCheckInId: checkInId }, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
           onSaveGoal={(bodyGoal) => setState((current) => ({ ...current, bodyGoal, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
         />
       )}
@@ -1651,6 +1653,7 @@ function MetricsScreen({
   deleteMetric,
   onOpenInitialAssessment,
   onSaveBodyMeasurement
+  ,onSetVisualBaseline
   ,onSaveGoal
 }: {
   state: AppState;
@@ -1661,6 +1664,7 @@ function MetricsScreen({
   deleteMetric: (metric: BodyMetric) => void;
   onOpenInitialAssessment: () => void;
   onSaveBodyMeasurement: (measurement: BodyMeasurement) => void;
+  onSetVisualBaseline: (checkInId: string | null) => void;
   onSaveGoal: (goal: BodyGoal) => void;
 }) {
   const [validationMessage, setValidationMessage] = useState("");
@@ -1762,6 +1766,7 @@ function MetricsScreen({
       </div>
       <div className="space-y-4">
         <BodyWeightProgress state={state} today={localDateKey()} onSaveGoal={onSaveGoal} />
+        <VisualProgressPanel state={state} onSetBaseline={onSetVisualBaseline} />
         <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
         <MeasurementHistory state={state} onAddMeasurement={() => setMeasurementEditorOpen(true)} showAddAction={false} />
       </div>
@@ -2019,7 +2024,7 @@ function SettingsScreen({
     {dialog === "ai" ? <ResponsiveDialog title="AI Coach" description="Control AI analysis and shared information." onClose={() => setDialog(null)}><AICoachSettingsPanel state={state} setState={setState} /></ResponsiveDialog> : null}
     {dialog === "backup" ? <ResponsiveDialog title="Backup & Restore" description="Create or restore a protected copy of your TCC data." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><button type="button" onClick={exportBackup} className="flex h-11 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><Download size={16} />Export JSON</button><button type="button" onClick={() => download("body-metrics.csv", exportCsv(checkInsAsLegacyMetrics(bodyCheckIns(state))), "text/csv")} className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><Download size={16} />Export CSV</button></div><BackupRestorePanel state={state} normalize={normalizeBackup} onReplace={replaceBackup} /></div></ResponsiveDialog> : null}
     {dialog === "export" ? <ResponsiveDialog title="Data Export" description="Select data for external review. TCC does not analyse this export." onClose={() => setDialog(null)}><ExternalCoachExportPanel state={state} /></ResponsiveDialog> : null}
-    {dialog === "privacy" ? <ResponsiveDialog title="Privacy & Deletion" description="Review privacy information and manage local or cloud data." onClose={() => setDialog(null)}><div className="space-y-3"><div className="flex flex-wrap gap-3 text-sm text-aqua"><a href="/privacy" className="underline">Privacy</a><a href="/terms" className="underline">Terms</a><a href="/deletion" className="underline">Deletion instructions</a></div><p className="rounded-md bg-night/55 p-3 text-sm text-white/65">Local TCC data and cloud account data are managed separately. Google Health connection controls remain in Accounts &amp; Connections.</p><button type="button" onClick={() => void clearLocalDeviceData()} className="h-11 w-full rounded-md border border-ember/35 bg-ember/10 font-bold text-ember">Clear local device data</button></div></ResponsiveDialog> : null}
+    {dialog === "privacy" ? <ResponsiveDialog title="Privacy & Deletion" description="Review privacy information and manage local or cloud data." onClose={() => setDialog(null)}><div className="space-y-3"><div className="flex flex-wrap gap-3 text-sm text-aqua"><a href="/privacy" className="underline">Privacy</a><a href="/terms" className="underline">Terms</a><a href="/deletion" className="underline">Deletion instructions</a></div><p className="rounded-md bg-night/55 p-3 text-sm text-white/65">Local TCC data and cloud account data are managed separately. Google Health connection controls remain in Accounts &amp; Connections.</p><p className="rounded-md border border-white/10 bg-night/55 p-3 text-sm text-white/65"><span className="font-semibold text-white">Progress photos</span><br />Stored privately in your TCC account and excluded from backups. No AI provider receives them in this sprint.</p><button type="button" onClick={() => void clearLocalDeviceData()} className="h-11 w-full rounded-md border border-ember/35 bg-ember/10 font-bold text-ember">Clear local device data</button></div></ResponsiveDialog> : null}
   </section>;
 }
 
@@ -2117,6 +2122,7 @@ function normalizeState(state: Partial<AppState>): AppState {
     equipmentProfiles: migrated.equipmentProfiles || [],
     initialAssessment: migrated.initialAssessment,
     bodyMeasurements: normalizeBodyCheckIns(migrated.bodyMeasurements, migrated.metrics),
+    visualProgress: migrated.visualProgress || { baselineCheckInId: null },
     bodyGoal: migrated.bodyGoal,
     exerciseNotes: migrated.exerciseNotes || {},
     deloadDates: migrated.deloadDates || [],

@@ -85,3 +85,7 @@ Settings integrations use a three-level model: **Summary row -> ResponsiveDialog
 Use status rows instead of toggles for accounts and authorisations. A toggle is appropriate only when a service can genuinely be enabled or disabled immediately without an external consent or connection flow. Connection rows should use a stable touch target, separated rows, right-aligned semantic status, and a chevron hidden from assistive technology when the row label already describes the action. Destructive actions belong in a separated dialog section and retain confirmation.
 
 Health integrations should verify automatically when a connection dialog opens and the last verification is stale, and before a sync when the server requires it. Do not expose manual infrastructure-test controls in ordinary Settings. Future integrations such as Apple Health, Garmin, notifications, or external storage should follow the same summary-row and detail-dialog pattern without exposing technical diagnostics.
+
+## Visual Progress standard
+
+Visual Progress is a private, manual comparison surface. Use compact view slots, `ResponsiveDialog` for preview/comparison, explicit baseline selection, and text states for empty/single/ready data. Never place image bytes, data URLs, public URLs, or signed URLs in durable state. Do not use imagery to imply body-fat, posture, or training judgements, and do not send photos to a provider without a separate future consent flow.

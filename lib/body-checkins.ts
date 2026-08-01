@@ -1,4 +1,5 @@
 import type { AppState, BodyMeasurement, BodyMetric } from "@/lib/types";
+import { normalizeVisualComparison, normalizeVisualPhotos } from "@/lib/visual-progress";
 
 function validDate(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(new Date(`${value}T12:00:00`).getTime());
@@ -34,6 +35,7 @@ export function legacyMetricToCheckIn(metric: Partial<BodyMetric>, index = 0): B
     photoSide: metric.photoSide,
     photoBack: metric.photoBack,
     photoMetadata: metric.photoMetadata,
+    visualPhotos: normalizeVisualPhotos((metric as Partial<BodyMeasurement>).visualPhotos, stableLegacyId(metric, index), metric.date),
     createdAt,
     updatedAt: metric.updatedAt,
     cloudUpdatedAt: metric.cloudUpdatedAt
@@ -67,7 +69,9 @@ function mergeCheckIns(existing: BodyMeasurement, incoming: BodyMeasurement): Bo
     photoFront: preferred.photoFront ?? other.photoFront,
     photoSide: preferred.photoSide ?? other.photoSide,
     photoBack: preferred.photoBack ?? other.photoBack,
-    photoMetadata: { ...other.photoMetadata, ...preferred.photoMetadata }
+    photoMetadata: { ...other.photoMetadata, ...preferred.photoMetadata },
+    visualPhotos: preferred.visualPhotos || other.visualPhotos,
+    visualComparison: preferred.visualComparison || other.visualComparison
   };
   return merged;
 }
@@ -82,7 +86,12 @@ export function normalizeBodyCheckIns(measurements: unknown, legacyMetrics: unkn
     if (!validBodyCheckIn(candidate)) return;
     const checkIn = candidate as BodyMeasurement;
     const existing = byId.get(checkIn.id);
-    byId.set(checkIn.id, existing ? mergeCheckIns(existing, checkIn) : { ...checkIn, photoMetadata: checkIn.photoMetadata ? { ...checkIn.photoMetadata } : undefined });
+    byId.set(checkIn.id, existing ? mergeCheckIns(existing, checkIn) : {
+      ...checkIn,
+      photoMetadata: checkIn.photoMetadata ? { ...checkIn.photoMetadata } : undefined,
+      visualPhotos: normalizeVisualPhotos(checkIn.visualPhotos, checkIn.id, checkIn.date),
+      visualComparison: normalizeVisualComparison(checkIn.visualComparison)
+    });
   };
   if (Array.isArray(measurements)) measurements.forEach(add);
   if (Array.isArray(legacyMetrics)) legacyMetrics.forEach((metric, index) => add(legacyMetricToCheckIn(metric as Partial<BodyMetric>, index)));

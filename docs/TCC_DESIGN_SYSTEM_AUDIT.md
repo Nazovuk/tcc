@@ -53,3 +53,7 @@ Settings should present one compact, separated connection card rather than full 
 ResponsiveDialog is the Level 2 surface for account details, cloud actions, health categories, retries, sync controls, disconnect, and destructive account management. Destructive actions remain separated and confirmed. Technical diagnostics such as tokens, scopes, provider IDs, endpoint names, database metadata, and raw error codes remain Level 3 and are available only through logs or a future explicit diagnostic mode.
 
 Google Health verification is automatic when its detail dialog opens and verification is stale, and as part of normal server-side refresh before sync when required. The ordinary UI must not expose a `Test connection` action. Future integrations must use the same three-level model and preserve independent loading, error, retry, and stale-status behaviour.
+
+## Visual Progress audit note
+
+The Visual Progress implementation follows the established card and dialog language while keeping the photo surface quiet. Capture is optional, comparisons are explicit, and no AI or inferred body-composition status is shown. Storage paths and signed URLs remain server-side concerns; the UI receives only an expiring URL when a user opens a comparison.

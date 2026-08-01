@@ -4,6 +4,7 @@ import { ArrowUp, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
 import { bodyCheckIns } from "@/lib/body-checkins";
+import { visualPhotoViews } from "@/lib/visual-progress";
 import { AppState, BodyMeasurement, ProgressPhotoView } from "@/lib/types";
 
 const poundsPerKilogram = 2.2046226218;
@@ -50,12 +51,14 @@ function measurementDetails(measurement: BodyMeasurement, units: DisplayUnits): 
 }
 
 function photoMetadataDetails(measurement: BodyMeasurement): [ProgressPhotoView, string][] {
-  return (["front", "side", "back"] as ProgressPhotoView[]).flatMap((view) => {
+  const legacy: [ProgressPhotoView, string][] = (["front", "side", "back"] as ProgressPhotoView[]).flatMap((view) => {
     const metadata = measurement.photoMetadata?.[view];
     if (!metadata) return [];
     const consistency = [metadata.userMarkedComparability, metadata.lightingConsistency, metadata.postureConsistency].filter(Boolean).join(" · ");
-    return [[view, consistency || "Recorded"]];
+    return [[view, consistency || "Recorded"] as [ProgressPhotoView, string]];
   });
+  const visual = visualPhotoViews(measurement).map((view) => [view, "Private photo"] as [ProgressPhotoView, string]);
+  return [...legacy, ...visual.filter(([view]) => !legacy.some(([legacyView]) => legacyView === view))];
 }
 
 function MeasurementDetails({ measurement, units }: { measurement: BodyMeasurement; units: DisplayUnits }) {
@@ -73,7 +76,8 @@ function MeasurementDetails({ measurement, units }: { measurement: BodyMeasureme
 }
 
 function CompactMeasurementSummary({ measurement, units }: { measurement: BodyMeasurement; units: DisplayUnits }) {
-  return <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 pr-2 text-left"><span className="font-bold text-white">{displayDate(measurement.date)}</span><span className="text-xs text-white/60">{display(measurement.bodyWeightKg, units.weightMultiplier, units.weightUnit)}</span><span className="text-xs text-white/60">Waist {display(measurement.waistCm, units.measurementMultiplier, units.measurementUnit)}</span>{validPositiveNumber(measurement.bodyFatPct) ? <span className="text-xs text-white/60">{measurement.bodyFatPct}% body fat</span> : null}</span>;
+  const photoViews = visualPhotoViews(measurement);
+  return <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 pr-2 text-left"><span className="font-bold text-white">{displayDate(measurement.date)}</span><span className="text-xs text-white/60">{display(measurement.bodyWeightKg, units.weightMultiplier, units.weightUnit)}</span><span className="text-xs text-white/60">Waist {display(measurement.waistCm, units.measurementMultiplier, units.measurementUnit)}</span>{validPositiveNumber(measurement.bodyFatPct) ? <span className="text-xs text-white/60">{measurement.bodyFatPct}% body fat</span> : null}{photoViews.length ? <span className="text-xs text-aqua">{photoViews.length} photo{photoViews.length === 1 ? "" : "s"}</span> : null}</span>;
 }
 
 export function MeasurementHistory({ state, onAddMeasurement, showAddAction = true }: { state: AppState; onAddMeasurement: () => void; showAddAction?: boolean }) {

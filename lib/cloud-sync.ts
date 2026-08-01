@@ -4,6 +4,7 @@ import { bodyCheckIns, normalizeBodyCheckIns } from "@/lib/body-checkins";
 import { activeProgrammeTemplates } from "@/lib/programme";
 import { migratePackage2State } from "@/lib/state-migration";
 import type { AppState, BodyMeasurement, ExerciseSessionResult, TccTombstone, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import { visualPhotoCount } from "@/lib/visual-progress";
 
 export type CloudDataStatus = "local-only" | "signed-in-unsynced" | "migration-in-progress" | "synced" | "offline-cached" | "sync-error" | "conflict";
 export const CLOUD_SCHEMA_VERSION = 1;
@@ -75,6 +76,7 @@ type CloudMetricRow = {
   thigh_cm: number | null;
   notes?: string | null;
   photo_metadata: BodyMeasurement["photoMetadata"] | null;
+  visual_photos: BodyMeasurement["visualPhotos"] | null;
   updated_at?: string;
 };
 
@@ -107,7 +109,7 @@ function validDate(value: unknown): value is string {
 }
 
 function metricPhotoCount(metric: BodyMeasurement) {
-  return Number(Boolean(metric.photoFront)) + Number(Boolean(metric.photoSide)) + Number(Boolean(metric.photoBack));
+  return visualPhotoCount(metric) || Number(Boolean(metric.photoFront)) + Number(Boolean(metric.photoSide)) + Number(Boolean(metric.photoBack));
 }
 
 export function summarizeLocalData(state: AppState): CloudDataSummary {
@@ -165,7 +167,8 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
     chest_cm: Number.isFinite(metric.chestCm) ? metric.chestCm! : null,
     thigh_cm: Number.isFinite(metric.leftThighCm) ? metric.leftThighCm! : null,
     notes: metric.notes || null,
-    photo_metadata: metric.photoMetadata || null
+    photo_metadata: metric.photoMetadata || null,
+    visual_photos: metric.visualPhotos || null
   }));
   const cloudState: CloudUserStateRow = {
     user_id: userId,
@@ -181,6 +184,7 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
       progression: reconcileProgressionFromHistory(canonicalState.progression, canonicalSessions, templates),
       bodyGoal: canonicalState.bodyGoal || null,
       bodyMeasurements: checkIns.map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...checkIn }) => checkIn),
+      visualProgress: canonicalState.visualProgress || { baselineCheckInId: null },
       aiCoachPreferences: canonicalState.aiCoach.preferences
     }
   };
@@ -283,7 +287,8 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     leftThighCm: row.thigh_cm ?? undefined,
     createdAt: row.updated_at || `${row.local_date}T12:00:00.000Z`,
     notes: row.notes || undefined,
-    photoMetadata: row.photo_metadata || undefined
+    photoMetadata: row.photo_metadata || undefined,
+    visualPhotos: row.visual_photos || undefined
   }));
   const payloadCheckIns = normalizeBodyCheckIns(payload.bodyMeasurements, rawPayload.metrics);
   const bodyMeasurements = normalizeBodyCheckIns(
@@ -303,6 +308,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     sessions: canonicalSessions,
     metrics: [],
     bodyMeasurements,
+    visualProgress: payload.visualProgress || current.visualProgress || { baselineCheckInId: null },
     bodyGoal: payload.bodyGoal || current.bodyGoal,
     tombstones: cloudTombstones.map((tombstone): TccTombstone => ({ id: tombstone.id, entityType: tombstone.entity_type, clientEntityId: tombstone.client_entity_id, deletedAt: tombstone.deleted_at })),
     settings: payload.settings || current.settings,
