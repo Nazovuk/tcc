@@ -7,21 +7,29 @@ import { EquipmentProfile } from "@/lib/types";
 
 export function EquipmentProfilesList({
   profiles,
+  programmeReferenceCount,
   onSave,
   onDelete,
 }: {
   profiles: EquipmentProfile[];
+  programmeReferenceCount?: (profileId: string) => number;
   onSave: (profile: EquipmentProfile) => void;
   onDelete: (profileId: string) => void;
 }) {
   const [editing, setEditing] = useState<EquipmentProfile | null | undefined>();
   const [pendingDeletion, setPendingDeletion] = useState<EquipmentProfile | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deletionError, setDeletionError] = useState("");
 
   function confirmDeletion() {
     const profileId = pendingDeletion?.id?.trim();
     if (!profileId || isDeleting) {
       setPendingDeletion(null);
+      return;
+    }
+    const references = programmeReferenceCount?.(profileId) || 0;
+    if (references > 0) {
+      setDeletionError(`This profile is used by ${references} programme${references === 1 ? "" : "s"}. Reassign the programme before deleting it.`);
       return;
     }
 
@@ -48,7 +56,7 @@ export function EquipmentProfilesList({
   return (
     <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="font-bold">Equipment</h3>
+        <div><h3 className="font-bold">Equipment environments</h3><p className="mt-1 text-xs text-white/55">Reusable profiles for gym, home or travel equipment.</p></div>
         <button type="button" onClick={() => setEditing(null)} className="flex h-9 items-center gap-1 rounded-md bg-aqua px-3 text-xs font-bold text-night">
           <Plus size={15} />Create Profile
         </button>
@@ -63,15 +71,16 @@ export function EquipmentProfilesList({
                   <button type="button" onClick={() => setEditing(profile)} aria-label={`Edit ${profile.name}`}>
                     <Pencil size={15} />
                   </button>
-                  <button type="button" onClick={() => setPendingDeletion(profile)} aria-label={`Delete ${profile.name}`} className="text-ember">
+                  <button type="button" onClick={() => { setDeletionError(""); setPendingDeletion(profile); }} aria-label={`Delete ${profile.name}`} className="text-ember">
                     <Trash2 size={15} />
                   </button>
                 </div>
               </div>
               <span className={`mt-1 inline-block rounded-full px-2 py-1 text-xs font-bold ${profile.active ? "bg-moss/15 text-moss" : "bg-white/10 text-white/55"}`}>
-                {profile.active ? "Active" : "Inactive"}
+                {profile.active ? "Available" : "Unavailable"}
               </span>
               {profile.description && <p className="mt-1 text-sm text-white/60">{profile.description}</p>}
+              {(programmeReferenceCount?.(profile.id) || 0) > 0 ? <p className="mt-2 text-xs text-white/50">Used by {programmeReferenceCount?.(profile.id)} programme{programmeReferenceCount?.(profile.id) === 1 ? "" : "s"}</p> : null}
             </div>
           ))}
         </div>
@@ -83,6 +92,7 @@ export function EquipmentProfilesList({
           <div className="w-full max-w-sm rounded-lg border border-white/10 bg-graphite p-5 shadow-glow">
             <h4 id="delete-equipment-profile-title" className="text-xl font-bold">Delete profile?</h4>
             <p className="mt-2 text-sm text-white/65">Delete &lsquo;{pendingDeletion.name}&rsquo;? This action cannot be undone.</p>
+            {deletionError ? <p role="alert" className="mt-2 rounded-md border border-ember/30 bg-ember/10 p-2 text-sm text-ember">{deletionError}</p> : null}
             <div className="mt-5 grid grid-cols-2 gap-2">
               <button type="button" onClick={() => setPendingDeletion(null)} disabled={isDeleting} className="h-12 rounded-lg bg-white/[0.08] font-bold disabled:opacity-50">
                 Cancel

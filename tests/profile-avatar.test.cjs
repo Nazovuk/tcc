@@ -11,13 +11,17 @@ assert.match(types, /avatarDataUrl\?: string/, "avatar is part of the canonical 
 assert.match(profile, /AvatarEditor/, "Profile owns the avatar editor");
 assert.match(avatar, /createObjectURL/, "avatar accepts a local image before saving");
 assert.match(avatar, /toDataURL\("image\/jpeg", 0\.86\)/, "avatar is cropped and compressed locally");
-assert.match(avatar, /Avatar zoom/, "avatar scale can be adjusted");
-assert.match(avatar, /Avatar horizontal position/, "avatar horizontal crop can be adjusted");
-assert.match(avatar, /Avatar vertical position/, "avatar vertical crop can be adjusted");
+assert.match(avatar, /onPointerMove/, "avatar crop responds to direct drag");
+assert.match(avatar, /onWheel/, "avatar crop responds to wheel zoom");
+assert.match(avatar, /pointers = useRef/, "touch pinch state is isolated from canonical profile state");
+assert.match(avatar, /Reset crop/, "avatar crop can be reset");
+assert.doesNotMatch(avatar, /Avatar horizontal position/, "permanent position sliders are removed");
 assert.match(page, /state\.userProfile\?\.avatarDataUrl/, "header reads the saved avatar");
 assert.match(page, /Profile avatar placeholder/, "header has an accessible fallback");
 assert.match(slots, /Don't show again/, "photo guidance has a persistent-dismissal control");
 assert.match(slots, /onGuidanceDismissedChange/, "guidance dismissal is written through canonical state");
 assert.match(page, /photoGuidanceDismissed/, "Settings exposes the guidance preference");
+assert.match(page, /<h1 className="text-base font-bold text-moss">TCC<\/h1>/, "header brand uses the existing moss token");
+assert.match(page, /by Nazov Ventures/, "brand attribution remains unchanged");
 
 console.log("profile avatar and photo guidance tests passed");

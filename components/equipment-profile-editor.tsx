@@ -82,7 +82,7 @@ export function EquipmentProfileEditor({
         <textarea value={description} onChange={(event) => setDescription(event.target.value)} className="mt-1 min-h-20 w-full rounded-md bg-night p-3" />
       </label>
       <label className="mt-3 flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} /> Active
+        <input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} /> Available for programme setup
       </label>
       <fieldset className="mt-4">
         <legend className="font-bold">Equipment</legend>
