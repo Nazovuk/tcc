@@ -1,9 +1,11 @@
 "use client";
 
-import { Cloud, Download, ExternalLink, Loader2, LogIn, LogOut, RefreshCcw, ShieldAlert, Trash2 } from "lucide-react";
+import { ChevronRight, Cloud, Download, ExternalLink, HeartPulse, Loader2, LogIn, LogOut, RefreshCcw, ShieldAlert, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
+import { TccBadge, TccNotice } from "@/components/tcc-ui";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cloudSyncEvents } from "@/components/cloud-sync-controller";
 import { GoogleHealthSettingsPanel } from "@/components/google-health-settings";
@@ -17,7 +19,7 @@ function userLabel(user: User) {
   return metadataName || user.email || "TCC member";
 }
 
-export function AccountSettingsPanel({ state, onHydrate, onExportBackup }: { state: AppState; onHydrate: (state: AppState) => void; onExportBackup: () => void }) {
+export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact = false }: { state: AppState; onHydrate: (state: AppState) => void; onExportBackup: () => void; compact?: boolean }) {
   const capability = getSupabaseCapability();
   const [viewState, setViewState] = useState<AuthViewState>(capability.configured ? "loading" : "unavailable");
   const [user, setUser] = useState<User | null>(null);
@@ -27,6 +29,9 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup }: { sta
   const [deleting, setDeleting] = useState(false);
   const [clearLocalOpen, setClearLocalOpen] = useState(false);
   const [clearLocalConfirmation, setClearLocalConfirmation] = useState("");
+  const [activeDialog, setActiveDialog] = useState<"account" | "cloud" | "health" | null>(null);
+  const [cloudReady, setCloudReady] = useState<boolean | null>(null);
+  const [healthStatus, setHealthStatus] = useState<{ state: "not-connected" | "connected" | "reconnect-required" | "configuration-error"; lastHealthSyncAt?: string | null } | null>(null);
 
   useEffect(() => {
     const supabase = createSupabaseBrowserClient();
@@ -54,6 +59,25 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup }: { sta
       subscription.subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!compact || !user) { setCloudReady(null); return; }
+    const client = createSupabaseBrowserClient();
+    if (!client) { setCloudReady(false); return; }
+    let active = true;
+    void cloudSchemaIsReady(client).then((ready) => { if (active) setCloudReady(ready); });
+    return () => { active = false; };
+  }, [compact, user]);
+
+  useEffect(() => {
+    if (!compact || !user) { setHealthStatus(null); return; }
+    let active = true;
+    void fetch("/api/google-health/status", { cache: "no-store" }).then(async (response) => {
+      const payload = await response.json() as { state?: "not-connected" | "connected" | "reconnect-required" | "configuration-error"; lastHealthSyncAt?: string | null };
+      if (active && payload.state) setHealthStatus({ state: payload.state, lastHealthSyncAt: payload.lastHealthSyncAt });
+    }).catch(() => { if (active) setHealthStatus({ state: "configuration-error" }); });
+    return () => { active = false; };
+  }, [compact, user]);
 
   async function signIn() {
     const supabase = createSupabaseBrowserClient();
@@ -115,6 +139,27 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup }: { sta
     window.localStorage.removeItem("tcc-state-v1");
     window.localStorage.removeItem("tcc-workout-cursor-v1");
     window.location.reload();
+  }
+
+  if (compact) {
+    const accountLabel = !capability.configured ? "Cloud sign-in unavailable" : viewState === "signed-in" && user ? `Signed in as ${userLabel(user)}` : viewState === "loading" ? "Checking account" : "Sign in to TCC";
+    const accountStatus = !capability.configured || viewState === "signed-out" ? "Off" : viewState === "error" ? "Needs attention" : viewState === "signed-in" ? "On" : "Loading";
+    const cloudStatus = !user ? "Off" : cloudReady === false ? "Off" : cloudReady === null ? "Loading" : "On";
+    const healthStatusLabel = !user || !healthStatus || healthStatus.state === "not-connected" ? "Off" : healthStatus.state === "connected" ? "On" : "Needs attention";
+    const badge = (value: string) => value === "On" ? <TccBadge tone="success">On</TccBadge> : value === "Needs attention" ? <TccBadge tone="attention">Needs attention</TccBadge> : value === "Loading" ? <span className="text-xs text-white/55">Loading</span> : <TccBadge tone="neutral">Off</TccBadge>;
+    return <>
+      <section className="tcc-card" aria-labelledby="accounts-connections-title">
+        <div className="flex items-start justify-between gap-3"><div><h3 id="accounts-connections-title" className="font-bold text-white">Accounts &amp; Connections</h3><p className="mt-1 text-xs text-white/60">Manage sign-in, cloud data and health connections.</p></div><Cloud size={19} className="shrink-0 text-aqua" aria-hidden="true" /></div>
+        <div className="mt-3 divide-y divide-white/10">
+          <button type="button" onClick={() => setActiveDialog("account")} className="tcc-focus flex min-h-16 w-full items-center gap-3 py-3 text-left" aria-label="Open TCC Account details"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua"><Cloud size={17} aria-hidden="true" /></div><span className="min-w-0 flex-1"><span className="block font-semibold text-white">TCC Account</span><span className="block truncate text-xs text-white/55">{accountLabel}</span></span>{badge(accountStatus)}<ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>
+          <button type="button" onClick={() => setActiveDialog("cloud")} className="tcc-focus flex min-h-16 w-full items-center gap-3 py-3 text-left" aria-label="Open Cloud Sync details"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua"><RefreshCcw size={17} aria-hidden="true" /></div><span className="min-w-0 flex-1"><span className="block font-semibold text-white">Cloud Sync</span><span className="block truncate text-xs text-white/55">{cloudReady ? "Your TCC data is synchronised" : "Available after sign-in"}</span></span>{badge(cloudStatus)}<ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>
+          <button type="button" onClick={() => setActiveDialog("health")} className="tcc-focus flex min-h-16 w-full items-center gap-3 py-3 text-left" aria-label="Open Google Health details"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua"><HeartPulse size={17} aria-hidden="true" /></div><span className="min-w-0 flex-1"><span className="block font-semibold text-white">Google Health</span><span className="block truncate text-xs text-white/55">{healthStatus?.lastHealthSyncAt ? `Updated ${new Date(healthStatus.lastHealthSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Health data updates automatically when synced"}</span></span>{badge(healthStatusLabel)}<ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>
+        </div>
+      </section>
+      {activeDialog === "account" ? <ResponsiveDialog title="TCC Account" description="Your account details and sign-in controls." onClose={() => setActiveDialog(null)}><div className="space-y-4">{!capability.configured ? <TccNotice>Cloud sign-in is unavailable. Your local TCC data remains on this device.</TccNotice> : viewState === "signed-in" && user ? <><div className="flex items-center gap-3 rounded-md bg-night/55 p-3">{typeof user.user_metadata?.avatar_url === "string" ? <img src={user.user_metadata.avatar_url} alt="" className="h-10 w-10 rounded-full object-cover" /> : <div className="flex h-10 w-10 items-center justify-center rounded-full bg-aqua/15 font-bold text-aqua">{userLabel(user).slice(0, 1).toUpperCase()}</div>}<div className="min-w-0"><p className="truncate font-semibold text-white">{userLabel(user)}</p><p className="truncate text-xs text-white/55">{user.email}</p></div></div><p className="text-sm text-white/70">Signed in to TCC.</p><div className="grid gap-2 sm:grid-cols-2"><button type="button" onClick={signOut} className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><LogOut size={16} />Sign out</button><a href="https://myaccount.google.com/" target="_blank" rel="noreferrer" className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><ExternalLink size={16} />Google account</a></div><div className="border-t border-ember/25 pt-4"><p className="font-semibold text-ember">Delete TCC cloud account</p><p className="mt-1 text-xs text-white/60">This removes the cloud account but does not clear this browser&apos;s local TCC data.</p>{!deleteOpen ? <button type="button" onClick={() => setDeleteOpen(true)} className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-md border border-ember/40 bg-ember/10 font-bold text-ember"><Trash2 size={16} />Delete account</button> : <div className="mt-3 space-y-3"><label className="block text-xs text-white/65">Type DELETE to confirm<input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} className="tcc-input mt-1 w-full" /></label><button type="button" disabled={deleteConfirmation !== "DELETE" || deleting} onClick={deleteAccount} className="flex h-10 w-full items-center justify-center rounded-md bg-ember font-bold text-night disabled:opacity-40">{deleting ? "Deleting..." : "Confirm deletion"}</button></div>}</div></> : <><p className="text-sm text-white/70">Sign in to manage your TCC account and cloud connections.</p><button type="button" onClick={signIn} className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><LogIn size={17} />Sign in with Google</button></>}</div>{message ? <p role="status" className="mt-4 text-xs text-white/70">{message}</p> : null}</ResponsiveDialog> : null}
+      {activeDialog === "cloud" ? <ResponsiveDialog title="Cloud Sync" description="Your TCC data synchronises when cloud access is available." onClose={() => setActiveDialog(null)}>{user ? <CloudMigrationPanel user={user} state={state} onHydrate={onHydrate} onExportBackup={onExportBackup} /> : <TccNotice>Sign in to manage Cloud Sync.</TccNotice>}</ResponsiveDialog> : null}
+      {activeDialog === "health" ? <ResponsiveDialog title="Google Health" description="Health data updates automatically when synced." onClose={() => setActiveDialog(null)}><GoogleHealthSettingsPanel /></ResponsiveDialog> : null}
+    </>;
   }
 
   return (

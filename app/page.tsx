@@ -1970,7 +1970,7 @@ function SettingsScreen({
   return (
     <section className="space-y-4 pt-4">
       <h2 className="text-2xl font-bold">Settings</h2>
-      <AccountSettingsPanel state={state} onHydrate={setState} onExportBackup={exportBackup} />
+      <AccountSettingsPanel compact state={state} onHydrate={setState} onExportBackup={exportBackup} />
       <ProfileEditor profile={state.userProfile} onSave={(userProfile) => setState((current) => ({ ...current, userProfile }))} />
       <UnitsEditor state={state} onSave={(preferences) => setState((current) => writeUnitPreferences(current, preferences))} />
       <InitialAssessmentEditor state={state} onSave={(initialAssessment) => setState((current) => ({ ...current, initialAssessment }))} />

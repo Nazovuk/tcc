@@ -73,3 +73,15 @@ Charts use thin subdued horizontal guides, aqua lines, compact nodes, a distinct
 ## Migration guidance
 
 Use the primitives for new work immediately. Migrate legacy screens only during a focused feature or UX pass, preserving behaviour, data paths, and native semantics. See `TCC_DESIGN_SYSTEM_AUDIT.md` for deferred areas.
+
+## Settings integration standard
+
+Settings integrations use a three-level model: **Summary row -> ResponsiveDialog -> hidden technical diagnostics**.
+
+- Level 1 shows the service name, a concise `On`, `Off`, or `Needs attention` status, optional last-updated context, and a full-row affordance.
+- Level 2 places details, configuration, retryable errors, connection actions, and destructive management inside a `ResponsiveDialog`.
+- Level 3 keeps tokens, identifiers, API details, raw errors, and other diagnostics out of normal UI; those belong in logs or an explicit future diagnostic mode.
+
+Use status rows instead of toggles for accounts and authorisations. A toggle is appropriate only when a service can genuinely be enabled or disabled immediately without an external consent or connection flow. Connection rows should use a stable touch target, separated rows, right-aligned semantic status, and a chevron hidden from assistive technology when the row label already describes the action. Destructive actions belong in a separated dialog section and retain confirmation.
+
+Health integrations should verify automatically when a connection dialog opens and the last verification is stale, and before a sync when the server requires it. Do not expose manual infrastructure-test controls in ordinary Settings. Future integrations such as Apple Health, Garmin, notifications, or external storage should follow the same summary-row and detail-dialog pattern without exposing technical diagnostics.

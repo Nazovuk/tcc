@@ -43,3 +43,13 @@ TCC uses a dark, compact, mobile-first interface with a consistent visual direct
 - Native `<details>` remains preferred for measurement and advanced-check-in disclosure.
 - Empty/error states should keep a clear next action and must never expose raw service errors.
 - Measurements, dates, and chart values use tabular numerals where visual scanning benefits.
+
+## Settings architecture standard
+
+The permanent Settings rule is: **Summary row -> ResponsiveDialog -> hidden technical diagnostics**.
+
+Settings should present one compact, separated connection card rather than full administration panels. Each row contains the integration name, concise supporting copy, a right-aligned text status (`On`, `Off`, or `Needs attention`), and a keyboard/touch-accessible affordance. Use status badges rather than toggles for sign-in and authorisation because those states depend on external sessions or consent. A toggle is reserved for an immediate local preference.
+
+ResponsiveDialog is the Level 2 surface for account details, cloud actions, health categories, retries, sync controls, disconnect, and destructive account management. Destructive actions remain separated and confirmed. Technical diagnostics such as tokens, scopes, provider IDs, endpoint names, database metadata, and raw error codes remain Level 3 and are available only through logs or a future explicit diagnostic mode.
+
+Google Health verification is automatic when its detail dialog opens and verification is stale, and as part of normal server-side refresh before sync when required. The ordinary UI must not expose a `Test connection` action. Future integrations must use the same three-level model and preserve independent loading, error, retry, and stale-status behaviour.

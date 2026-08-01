@@ -64,5 +64,5 @@ assert.match(measurementEditor, /Automatic weight found/, "check-in editor detec
 assert.match(measurementEditor, /Use automatic weight/, "automatic weight requires an explicit user choice");
 assert.match(measurementEditor, /draft only/, "automatic weight copy does not overwrite saved manual data");
 const settingsUi = require("node:fs").readFileSync("components/google-health-settings.tsx", "utf8");
-assert.match(settingsUi, /Test connection/, "Settings keeps the explicit Test connection action label");
+assert.doesNotMatch(settingsUi, /Test connection/, "Settings removes the manual Test connection action");
 console.log("google health weight tests passed");
