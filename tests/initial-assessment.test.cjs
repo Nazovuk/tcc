@@ -16,7 +16,7 @@ assert.match(editor, /bodyWeightKg: weight \/ weightMultiplier/, "weight persist
 assert.match(editor, /waistCm: waist \/ measurementMultiplier/, "measurements persist canonically in centimetres");
 assert.doesNotMatch(editor, /toFixed\(/, "opening an existing assessment does not round and rewrite its values");
 assert.match(editor, /function cancel\(\)[\s\S]*setDraft\(draftFromAssessment/, "cancel restores the saved assessment without persisting a draft");
-assert.match(page, /<InitialAssessmentEditor state=\{state\} onSave=\{\(initialAssessment\) => setState\(\(current\) => \(\{ \.\.\.current, initialAssessment \}\)\)\}/, "save changes only the canonical initial assessment field");
+assert.match(page, /const saveAssessment = .*setState\(\(current\) => \(\{ \.\.\.current, initialAssessment \}\)\)/, "save changes only the canonical initial assessment field");
 
 const assessment = { id: "baseline", bodyWeightKg: 88, waistCm: 94, bodyFatPct: 24, createdAt: "2026-07-30T00:00:00.000Z", updatedAt: "2026-07-30T00:00:00.000Z" };
 assert.deepEqual(migratePackage2State({ initialAssessment: assessment }).initialAssessment, assessment, "migration preserves an existing initial assessment for reload");

@@ -36,7 +36,11 @@ import { MeasurementEntryEditor } from "@/components/measurement-entry-editor";
 import { MeasurementHistory } from "@/components/measurement-history";
 import { BodyWeightProgress } from "@/components/body-weight-progress";
 import { BackupRestorePanel } from "@/components/backup-restore-panel";
-import { writeUnitPreferences } from "@/lib/unit-preferences";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
+import { TccBadge } from "@/components/tcc-ui";
+import { effectiveUnitPreferences, writeUnitPreferences } from "@/lib/unit-preferences";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { clearCloudMutations } from "@/lib/cloud-sync";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
@@ -1967,59 +1971,60 @@ function SettingsScreen({
   replaceBackup: (value: AppState) => boolean;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
 }) {
-  return (
-    <section className="space-y-4 pt-4">
-      <h2 className="text-2xl font-bold">Settings</h2>
-      <AccountSettingsPanel compact state={state} onHydrate={setState} onExportBackup={exportBackup} />
-      <ProfileEditor profile={state.userProfile} onSave={(userProfile) => setState((current) => ({ ...current, userProfile }))} />
-      <UnitsEditor state={state} onSave={(preferences) => setState((current) => writeUnitPreferences(current, preferences))} />
-      <InitialAssessmentEditor state={state} onSave={(initialAssessment) => setState((current) => ({ ...current, initialAssessment }))} />
-      <EquipmentProfilesList profiles={state.equipmentProfiles || []} onSave={(profile) => setState((current) => ({ ...current, equipmentProfiles: [...(current.equipmentProfiles || []).filter((item) => item.id !== profile.id), profile] }))} onDelete={(profileId) => setState((current) => ({ ...current, equipmentProfiles: (current.equipmentProfiles || []).filter((profile) => profile.id !== profileId) }))} />
-      <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-aqua">AI Coach</h3>
-      <AICoachSettingsPanel state={state} setState={setState} />
-      <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Personal and training values</h3>
-      <div className="grid grid-cols-2 gap-2">
-        <SettingNumber label="Bodyweight kg" value={state.settings.bodyweightKg} onChange={(value) => updateSetting("bodyweightKg", value)} />
-        <SettingNumber label="Height cm" value={state.settings.heightCm} onChange={(value) => updateSetting("heightCm", value)} />
-        <SettingNumber label="Treadmill incline" value={state.settings.treadmillIncline} onChange={(value) => updateSetting("treadmillIncline", value)} />
-        <SettingNumber label="Leg press jump kg" value={state.settings.legPressIncrementKg} onChange={(value) => updateSetting("legPressIncrementKg", value)} />
-      </div>
-      <button
-        onClick={() => updateSetting("showCalories", !state.settings.showCalories)}
-        className={`flex h-14 w-full items-center justify-between rounded-lg px-4 font-bold ${
-          state.settings.showCalories ? "bg-moss text-night" : "bg-white/[0.08] text-white"
-        }`}
-      >
-        Show estimated calories
-        <ChevronRight size={20} />
-      </button>
-      <div className="rounded-lg border border-white/10 bg-white/[0.06] p-3 text-sm text-white/65">
-        <p className="font-semibold text-white">{state.backup?.lastExportAt || state.lastBackupAt ? "Backup recorded" : "No JSON export recorded"}</p>
-        <p className="mt-1 text-xs">Last export: {state.backup?.lastExportAt || state.lastBackupAt ? new Date(state.backup?.lastExportAt || state.lastBackupAt!).toLocaleString() : "Never"}</p>
-        <p className="mt-1 text-xs">{state.backup?.lastMeaningfulChangeAt && (!state.backup.lastExportAt || new Date(state.backup.lastMeaningfulChangeAt) > new Date(state.backup.lastExportAt)) ? "Changes are waiting for backup." : "No pending backup reminder."}</p>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          onClick={exportBackup}
-          className="flex h-14 items-center justify-center gap-2 rounded-lg bg-aqua font-bold text-night"
-        >
-          <Download size={18} />
-          JSON
-        </button>
-        <button
-          onClick={() => download("body-metrics.csv", exportCsv(checkInsAsLegacyMetrics(bodyCheckIns(state))), "text/csv")}
-          className="flex h-14 items-center justify-center gap-2 rounded-lg bg-white/[0.08] font-bold text-white"
-        >
-          <Download size={18} />
-          CSV
-        </button>
-      </div>
-      <BackupRestorePanel state={state} normalize={normalizeBackup} onReplace={replaceBackup} />
-      <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Data export</h3>
-      <ExternalCoachExportPanel state={state} />
-    </section>
-  );
+  const [dialog, setDialog] = useState<"profile" | "units" | "assessment" | "equipment" | "training" | "ai" | "backup" | "export" | "privacy" | null>(null);
+  const preferences = effectiveUnitPreferences(state);
+  const profileComplete = Boolean(state.userProfile?.heightCm && state.userProfile.primaryGoal && state.userProfile.experienceLevel);
+  const assessment = state.initialAssessment;
+  const backupAt = state.backup?.lastExportAt || state.lastBackupAt;
+  const profileSummary = state.userProfile?.displayName || "Personal details and training preferences";
+  const assessmentSummary = assessment ? `${assessment.bodyWeightKg} kg · ${assessment.waistCm} cm waist` : "No baseline recorded";
+  const equipmentSummary = state.equipmentProfiles?.length ? `${state.equipmentProfiles.length} equipment profile${state.equipmentProfiles.length === 1 ? "" : "s"}` : "No equipment profiles";
+  const aiEnabled = state.aiCoach.preferences.enabled;
+  const aiStatus = aiEnabled && !state.aiCoach.provider.configured ? "Needs attention" : aiEnabled ? "On" : "Off";
+  const saveProfile = (userProfile: NonNullable<AppState["userProfile"]>) => { setState((current) => ({ ...current, userProfile })); setDialog(null); };
+  const saveUnits = (preferencesValue: Parameters<typeof writeUnitPreferences>[1]) => { setState((current) => writeUnitPreferences(current, preferencesValue)); setDialog(null); };
+  const saveAssessment = (initialAssessment: NonNullable<AppState["initialAssessment"]>) => { setState((current) => ({ ...current, initialAssessment })); setDialog(null); };
+  async function clearLocalDeviceData() {
+    if (!window.confirm("Clear this browser's local TCC data? Export a backup first if you may need it.")) return;
+    const client = createSupabaseBrowserClient();
+    if (client) { const { data } = await client.auth.getUser(); if (data.user) await clearCloudMutations(data.user.id); }
+    window.localStorage.removeItem(storageKey);
+    window.localStorage.removeItem(workoutCursorKey);
+    window.location.reload();
+  }
+  const badge = (value: string) => value === "On" ? <TccBadge tone="success">On</TccBadge> : value === "Needs attention" ? <TccBadge tone="attention">Needs attention</TccBadge> : value === "Complete" || value === "Configured" || value === "Available" ? <TccBadge tone="active">{value}</TccBadge> : <TccBadge tone="neutral">{value}</TccBadge>;
+  return <section className="space-y-4 pt-4">
+    <h2 className="text-2xl font-bold">Settings</h2>
+    <AccountSettingsPanel compact state={state} onHydrate={setState} onExportBackup={exportBackup} />
+    <SettingsGroup title="Personal Settings">
+      <SettingsRow icon={<ShieldCheck size={17} />} title="Profile" summary={profileSummary} status={profileComplete ? "Complete" : "Incomplete"} onClick={() => setDialog("profile")} badge={badge} />
+      <SettingsRow icon={<Settings size={17} />} title="Units" summary={`${preferences.weightUnit === "kg" ? "Kilograms" : "Pounds"} · ${preferences.measurementUnit === "cm" ? "Metric" : "Imperial"}`} status="Configured" onClick={() => setDialog("units")} badge={badge} />
+      <SettingsRow icon={<LineChart size={17} />} title="Initial Assessment" summary={assessmentSummary} status={assessment ? "Complete" : "Not set"} onClick={() => setDialog("assessment")} badge={badge} />
+      <SettingsRow icon={<Dumbbell size={17} />} title="Equipment" summary={equipmentSummary} status={state.equipmentProfiles?.length ? "Configured" : "Not set"} onClick={() => setDialog("equipment")} badge={badge} />
+      <SettingsRow icon={<Settings size={17} />} title="Training preferences" summary="Calories, bodyweight and workout defaults" status="Configured" onClick={() => setDialog("training")} badge={badge} />
+    </SettingsGroup>
+    <SettingsGroup title="Intelligence & Privacy">
+      <SettingsRow icon={<HeartPulse size={17} />} title="AI Coach" summary="Optional coaching analysis" status={aiStatus} onClick={() => setDialog("ai")} badge={badge} />
+    </SettingsGroup>
+    <SettingsGroup title="Data Management">
+      <SettingsRow icon={<DatabaseBackup size={17} />} title="Backup & Restore" summary={backupAt ? `Last backup ${new Date(backupAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "Create or restore a backup"} status={backupAt ? "Available" : "Not set"} onClick={() => setDialog("backup")} badge={badge} />
+      <SettingsRow icon={<Download size={17} />} title="Data Export" summary="Export selected data for external review" status="Available" onClick={() => setDialog("export")} badge={badge} />
+      <SettingsRow icon={<ShieldCheck size={17} />} title="Privacy & Deletion" summary="Privacy, account deletion and data controls" status="Manage" onClick={() => setDialog("privacy")} badge={badge} />
+    </SettingsGroup>
+    {dialog === "profile" ? <ResponsiveDialog title="Profile" description="Personal details and training preferences." onClose={() => setDialog(null)}><ProfileEditor profile={state.userProfile} onSave={saveProfile} /></ResponsiveDialog> : null}
+    {dialog === "units" ? <ResponsiveDialog title="Units" description="Choose how measurements are displayed. Stored source values are unchanged." onClose={() => setDialog(null)}><UnitsEditor state={state} onSave={saveUnits} /></ResponsiveDialog> : null}
+    {dialog === "assessment" ? <ResponsiveDialog title="Initial Assessment" description="Record your starting measurements. This is separate from dated check-ins." onClose={() => setDialog(null)}><InitialAssessmentEditor state={state} onSave={saveAssessment} /></ResponsiveDialog> : null}
+    {dialog === "equipment" ? <ResponsiveDialog title="Equipment" description="Manage your equipment profiles." onClose={() => setDialog(null)}><EquipmentProfilesList profiles={state.equipmentProfiles || []} onSave={(profile) => setState((current) => ({ ...current, equipmentProfiles: [...(current.equipmentProfiles || []).filter((item) => item.id !== profile.id), profile] }))} onDelete={(profileId) => setState((current) => ({ ...current, equipmentProfiles: (current.equipmentProfiles || []).filter((profile) => profile.id !== profileId) }))} /></ResponsiveDialog> : null}
+    {dialog === "training" ? <ResponsiveDialog title="Training preferences" description="Adjust the defaults used by workout summaries." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><SettingNumber label="Bodyweight kg" value={state.settings.bodyweightKg} onChange={(value) => updateSetting("bodyweightKg", value)} /><SettingNumber label="Height cm" value={state.settings.heightCm} onChange={(value) => updateSetting("heightCm", value)} /><SettingNumber label="Treadmill incline" value={state.settings.treadmillIncline} onChange={(value) => updateSetting("treadmillIncline", value)} /><SettingNumber label="Leg press jump kg" value={state.settings.legPressIncrementKg} onChange={(value) => updateSetting("legPressIncrementKg", value)} /></div><button type="button" onClick={() => updateSetting("showCalories", !state.settings.showCalories)} className={`flex h-11 w-full items-center justify-between rounded-md px-3 font-bold ${state.settings.showCalories ? "bg-moss text-night" : "bg-white/[0.08] text-white"}`}>Show estimated calories<ChevronRight size={18} /></button></div></ResponsiveDialog> : null}
+    {dialog === "ai" ? <ResponsiveDialog title="AI Coach" description="Control AI analysis and shared information." onClose={() => setDialog(null)}><AICoachSettingsPanel state={state} setState={setState} /></ResponsiveDialog> : null}
+    {dialog === "backup" ? <ResponsiveDialog title="Backup & Restore" description="Create or restore a protected copy of your TCC data." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><button type="button" onClick={exportBackup} className="flex h-11 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><Download size={16} />Export JSON</button><button type="button" onClick={() => download("body-metrics.csv", exportCsv(checkInsAsLegacyMetrics(bodyCheckIns(state))), "text/csv")} className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><Download size={16} />Export CSV</button></div><BackupRestorePanel state={state} normalize={normalizeBackup} onReplace={replaceBackup} /></div></ResponsiveDialog> : null}
+    {dialog === "export" ? <ResponsiveDialog title="Data Export" description="Select data for external review. TCC does not analyse this export." onClose={() => setDialog(null)}><ExternalCoachExportPanel state={state} /></ResponsiveDialog> : null}
+    {dialog === "privacy" ? <ResponsiveDialog title="Privacy & Deletion" description="Review privacy information and manage local or cloud data." onClose={() => setDialog(null)}><div className="space-y-3"><div className="flex flex-wrap gap-3 text-sm text-aqua"><a href="/privacy" className="underline">Privacy</a><a href="/terms" className="underline">Terms</a><a href="/deletion" className="underline">Deletion instructions</a></div><p className="rounded-md bg-night/55 p-3 text-sm text-white/65">Local TCC data and cloud account data are managed separately. Google Health connection controls remain in Accounts &amp; Connections.</p><button type="button" onClick={() => void clearLocalDeviceData()} className="h-11 w-full rounded-md border border-ember/35 bg-ember/10 font-bold text-ember">Clear local device data</button></div></ResponsiveDialog> : null}
+  </section>;
 }
+
+function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) { return <section className="space-y-2" aria-labelledby={`${title.replace(/[^a-z]+/gi, "-").toLowerCase()}-heading`}><h3 id={`${title.replace(/[^a-z]+/gi, "-").toLowerCase()}-heading`} className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">{title}</h3><div className="tcc-card divide-y divide-white/10 p-2">{children}</div></section>; }
+function SettingsRow({ icon, title, summary, status, onClick, badge }: { icon: React.ReactNode; title: string; summary: string; status: string; onClick: () => void; badge: (value: string) => React.ReactNode }) { return <button type="button" onClick={onClick} className="tcc-focus flex min-h-16 w-full items-center gap-3 rounded-md px-2 py-3 text-left hover:bg-white/[0.04]"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua" aria-hidden="true">{icon}</span><span className="min-w-0 flex-1"><span className="block font-semibold text-white">{title}</span><span className="block truncate text-xs text-white/55">{summary}</span></span><span className="shrink-0">{badge(status)}</span><ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>; }
 
 function SettingNumber({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
   return (

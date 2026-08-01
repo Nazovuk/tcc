@@ -9,6 +9,7 @@ const chart = fs.readFileSync("components/strength-progress-dashboard.tsx", "utf
 const measurements = fs.readFileSync("components/measurement-history.tsx", "utf8");
 const account = fs.readFileSync("components/account-settings.tsx", "utf8");
 const googleHealthSettings = fs.readFileSync("components/google-health-settings.tsx", "utf8");
+const page = fs.readFileSync("app/page.tsx", "utf8");
 
 for (const token of ["--tcc-bg-app", "--tcc-bg-surface", "--tcc-accent-primary", "--tcc-accent-active", "--tcc-focus", "--tcc-space-4", "--tcc-radius-card"]) assert.match(css, new RegExp(token), `semantic token ${token} is defined`);
 for (const role of ["tcc-btn-primary", "tcc-btn-secondary", "tcc-btn-danger", "tcc-input", "tcc-metric", "tcc-badge", "tcc-tabs", "tcc-notice", "tcc-skeleton"]) assert.match(css, new RegExp(`\\.${role}`), `${role} has a shared style role`);
@@ -33,4 +34,11 @@ assert.match(account, /Needs attention/, "Settings exposes user-facing attention
 assert.doesNotMatch(account, /Test connection/, "Test connection is absent from normal Settings UI");
 assert.match(googleHealthSettings, /test-connection/, "Google Health verification remains automatic through the existing server endpoint");
 assert.doesNotMatch(googleHealthSettings, /Test connection/, "Google Health does not expose a manual diagnostic button");
+for (const label of ["Personal Settings", "Intelligence & Privacy", "Data Management", "Profile", "Units", "Initial Assessment", "Equipment", "AI Coach", "Backup & Restore", "Data Export", "Privacy & Deletion"]) assert.match(page, new RegExp(label.replace(/[&]/g, "\\&")), `${label} remains represented in Settings`);
+assert.match(page, /function SettingsRow/, "Settings uses reusable summary rows");
+assert.match(page, /ResponsiveDialog title="Profile"/, "Profile uses a dialog");
+assert.match(page, /ResponsiveDialog title="Backup & Restore"/, "Backup uses a dialog");
+assert.equal((page.match(/<ProfileEditor profile=/g) || []).length, 1, "Profile form has one dialog-owned mount");
+assert.equal((page.match(/<UnitsEditor state=/g) || []).length, 1, "Units form has one dialog-owned mount");
+assert.equal((page.match(/<EquipmentProfilesList profiles=/g) || []).length, 1, "Equipment manager has one dialog-owned mount");
 console.log("design system tests passed");

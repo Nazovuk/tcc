@@ -12,6 +12,6 @@ assert.match(editor, /Date of birth cannot be in the future/, "future dates are 
 assert.match(editor, /height between 100 and 250 cm/, "height validation is explicit");
 assert.match(editor, /Choose a primary goal/, "goal is required");
 assert.match(editor, /Choose an experience level/, "experience is required");
-assert.match(page, /<ProfileEditor profile=\{state\.userProfile\} onSave=\{\(userProfile\) => setState\(\(current\) => \(\{ \.\.\.current, userProfile \}\)\)\}/, "Profile editor writes through canonical AppState");
+assert.match(page, /const saveProfile = .*setState\(\(current\) => \(\{ \.\.\.current, userProfile \}\)\)/, "Profile editor writes through canonical AppState");
 
 console.log("profile editor tests passed");
