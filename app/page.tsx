@@ -17,7 +17,6 @@ import {
   ShieldCheck,
   Trash2,
   Undo2,
-  Wand2,
   X
 } from "lucide-react";
 import { ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -35,6 +34,7 @@ import { InitialAssessmentEditor } from "@/components/initial-assessment-editor"
 import { BaselineAssessmentSummary } from "@/components/baseline-assessment-summary";
 import { MeasurementEntryEditor } from "@/components/measurement-entry-editor";
 import { MeasurementHistory } from "@/components/measurement-history";
+import { BodyWeightProgress } from "@/components/body-weight-progress";
 import { BackupRestorePanel } from "@/components/backup-restore-panel";
 import { writeUnitPreferences } from "@/lib/unit-preferences";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
@@ -63,6 +63,7 @@ import {
   AppState,
   BodyMetric,
   BodyMeasurement,
+  BodyGoal,
   Exercise,
   ExerciseProgressionState,
   PhotoComparabilityMark,
@@ -147,6 +148,7 @@ const emptyState: AppState = {
   sessions: [],
   metrics: [],
   bodyMeasurements: normalizeBodyCheckIns([], defaultMetrics),
+  bodyGoal: undefined,
   settings: defaultSettings,
   exerciseNotes: {},
   deloadDates: [],
@@ -707,6 +709,7 @@ export default function Home() {
           deleteMetric={deleteMetric}
           onOpenInitialAssessment={() => setActiveTab("settings")}
           onSaveBodyMeasurement={(measurement) => setState((current) => ({ ...current, bodyMeasurements: [...(Array.isArray(current.bodyMeasurements) ? current.bodyMeasurements : []), measurement] }))}
+          onSaveGoal={(bodyGoal) => setState((current) => ({ ...current, bodyGoal, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
         />
       )}
       {activeTab === "settings" && (
@@ -1644,6 +1647,7 @@ function MetricsScreen({
   deleteMetric,
   onOpenInitialAssessment,
   onSaveBodyMeasurement
+  ,onSaveGoal
 }: {
   state: AppState;
   metricDraft: MetricDraft;
@@ -1653,6 +1657,7 @@ function MetricsScreen({
   deleteMetric: (metric: BodyMetric) => void;
   onOpenInitialAssessment: () => void;
   onSaveBodyMeasurement: (measurement: BodyMeasurement) => void;
+  onSaveGoal: (goal: BodyGoal) => void;
 }) {
   const [validationMessage, setValidationMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -1752,6 +1757,7 @@ function MetricsScreen({
         <button type="button" onClick={() => setMeasurementEditorOpen(true)} className="h-11 shrink-0 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Measurement</button>
       </div>
       <div className="space-y-4">
+        <BodyWeightProgress state={state} today={localDateKey()} onSaveGoal={onSaveGoal} />
         <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
         <MeasurementHistory state={state} onAddMeasurement={() => setMeasurementEditorOpen(true)} showAddAction={false} />
       </div>
@@ -2011,13 +2017,6 @@ function SettingsScreen({
       <BackupRestorePanel state={state} normalize={normalizeBackup} onReplace={replaceBackup} />
       <h3 className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">Data export</h3>
       <ExternalCoachExportPanel state={state} />
-      <div className="rounded-lg border border-white/10 bg-white/[0.06] p-4 text-sm text-white/65">
-        <div className="mb-2 flex items-center gap-2 font-bold text-white">
-          <Wand2 size={18} className="text-moss" />
-          Future integrations
-        </div>
-        Health data integration is not connected yet. Google Health support will be added in the next package after the current app workflow is approved.
-      </div>
     </section>
   );
 }
@@ -2113,6 +2112,7 @@ function normalizeState(state: Partial<AppState>): AppState {
     equipmentProfiles: migrated.equipmentProfiles || [],
     initialAssessment: migrated.initialAssessment,
     bodyMeasurements: normalizeBodyCheckIns(migrated.bodyMeasurements, migrated.metrics),
+    bodyGoal: migrated.bodyGoal,
     exerciseNotes: migrated.exerciseNotes || {},
     deloadDates: migrated.deloadDates || [],
     progression,

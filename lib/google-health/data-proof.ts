@@ -10,6 +10,7 @@ const MAX_PROOF_PAGES = 10;
 export type StepsDay = { date: string; steps: number | null };
 export type SleepSession = { startTime: string; endTime: string; durationMinutes: number | null; stagesAvailable: boolean };
 export type RestingHeartRateDay = { date: string; beatsPerMinute: number | null; calculationMethod?: string | null };
+export type GoogleHealthWeightSample = { measuredAt: string; localDate: string; weightKg: number; sourceLabel: string | null; sourceRecordKey: string | null };
 type DatasetStatus = "success" | "no-data" | "error" | "missing-permissions";
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -28,6 +29,9 @@ type GoogleSettings = { timeZone?: unknown };
 type GoogleDataPoint = {
   dailyRestingHeartRate?: { beatsPerMinute?: unknown; date?: { day?: unknown; month?: unknown; year?: unknown }; dailyRestingHeartRateMetadata?: { calculationMethod?: unknown } };
   sleep?: { interval?: { startTime?: unknown; endTime?: unknown }; stages?: unknown[] };
+  weight?: { sampleTime?: { physicalTime?: unknown; civilTime?: unknown }; weightGrams?: unknown };
+  name?: unknown;
+  dataSource?: { application?: { name?: unknown }; platform?: unknown };
 };
 type RollupPoint = { startTime?: unknown; steps?: { countSum?: unknown } };
 type ListResponse = { dataPoints?: GoogleDataPoint[]; nextPageToken?: unknown };
@@ -50,11 +54,18 @@ export type GoogleHealthProof = {
   steps: DatasetResult<StepsDay>;
   sleep: DatasetResult<SleepSession>;
   restingHeartRate: DatasetResult<RestingHeartRateDay>;
+  weight: DatasetResult<GoogleHealthWeightSample>;
 };
 
 function sanitizeText(value: unknown) {
   if (typeof value !== "string") return null;
   return value.replace(/[A-Za-z0-9_-]{24,}/g, "[redacted]").replace(/\s+/g, " ").trim().slice(0, 500) || null;
+}
+
+function opaqueSourceRecordKey(value: string) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+  return `ghw-${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
 
 function finiteNumber(value: unknown) {
@@ -203,7 +214,7 @@ async function querySteps(accessToken: string, window: ReturnType<typeof createG
   return { data: days, pagination: { complete: paginationComplete, pages: requests.length }, requests, status: days.some((day) => day.steps !== null) ? "success" : "no-data" };
 }
 
-async function listDataPoints(accessToken: string, dataType: "sleep" | "daily-resting-heart-rate", filter: string, fetcher: FetchLike): Promise<{ dataPoints: GoogleDataPoint[]; error?: GoogleError; pagination: { complete: boolean; pages: number }; requests: RequestMeta[] }> {
+async function listDataPoints(accessToken: string, dataType: "sleep" | "daily-resting-heart-rate" | "weight", filter: string, fetcher: FetchLike): Promise<{ dataPoints: GoogleDataPoint[]; error?: GoogleError; pagination: { complete: boolean; pages: number }; requests: RequestMeta[] }> {
   const endpoint = `${GOOGLE_HEALTH_BASE_URL}/dataTypes/${dataType}/dataPoints`;
   const dataPoints: GoogleDataPoint[] = [];
   const requests: RequestMeta[] = [];
@@ -211,7 +222,7 @@ async function listDataPoints(accessToken: string, dataType: "sleep" | "daily-re
   for (let page = 1; page <= MAX_PROOF_PAGES; page += 1) {
     const url = new URL(endpoint);
     url.searchParams.set("filter", filter);
-    url.searchParams.set("pageSize", dataType === "sleep" ? "25" : "100");
+    url.searchParams.set("pageSize", dataType === "sleep" ? "25" : "1000");
     if (pageToken) url.searchParams.set("pageToken", pageToken);
     const result = await googleRequest(accessToken, url.toString(), { method: "GET" }, fetcher);
     const parsed = parseJson<ListResponse>(result.body);
@@ -223,6 +234,26 @@ async function listDataPoints(accessToken: string, dataType: "sleep" | "daily-re
     if (!pageToken) return { dataPoints, pagination: { complete: true, pages: requests.length }, requests };
   }
   return { dataPoints, pagination: { complete: false, pages: requests.length }, requests };
+}
+
+async function queryWeight(accessToken: string, window: ReturnType<typeof createGoogleHealthQueryWindow>, fetcher: FetchLike, grantedScopes: ReadonlySet<string>): Promise<DatasetResult<GoogleHealthWeightSample>> {
+  const requiredScope = "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly";
+  if (!hasScope(grantedScopes, requiredScope)) return missingPermissions(requiredScope);
+  const listed = await listDataPoints(accessToken, "weight", `weight.sample_time.physical_time >= "${window.startTime}" AND weight.sample_time.physical_time < "${window.endTime}"`, fetcher);
+  if (listed.error) return { data: [], error: listed.error, pagination: listed.pagination, requests: listed.requests, status: "error" };
+  const data = listed.dataPoints.flatMap((point) => {
+    const weight = finiteNumber(point.weight?.weightGrams);
+    const measuredAt = typeof point.weight?.sampleTime?.physicalTime === "string" ? point.weight.sampleTime.physicalTime : null;
+    const parsedTime = measuredAt ? Date.parse(measuredAt) : Number.NaN;
+    if (weight === null || weight <= 0 || !measuredAt || !Number.isFinite(parsedTime)) return [];
+    const sourceLabel = typeof point.dataSource?.application?.name === "string" ? sanitizeText(point.dataSource.application.name) : null;
+    return [{ measuredAt: new Date(parsedTime).toISOString(), localDate: localDateKey(new Date(parsedTime), window.timeZone), sourceLabel, sourceRecordKey: typeof point.name === "string" ? opaqueSourceRecordKey(point.name) : null, weightKg: Number((weight / 1000).toFixed(3)) }];
+  });
+  return { data, pagination: listed.pagination, requests: listed.requests, status: data.length ? "success" : "no-data" };
+}
+
+function localDateKey(date: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }
 
 async function querySleep(accessToken: string, window: ReturnType<typeof createGoogleHealthQueryWindow>, fetcher: FetchLike, grantedScopes: ReadonlySet<string>): Promise<DatasetResult<SleepSession>> {
@@ -283,11 +314,12 @@ export async function runGoogleHealthDataProof(accessToken: string, grantedScope
   const settingsScope = "https://www.googleapis.com/auth/googlehealth.settings.readonly";
   const settings = hasScope(grantedScopeSet, settingsScope) ? await resolveSettings(accessToken, fetcher) : null;
   const window = createGoogleHealthQueryWindow(settings, now, calendarDays);
-  const [identity, steps, sleep, restingHeartRate] = await Promise.all([
+  const [identity, steps, sleep, restingHeartRate, weight] = await Promise.all([
     queryIdentity(accessToken, fetcher, grantedScopeSet),
     querySteps(accessToken, window, fetcher, grantedScopeSet),
     querySleep(accessToken, window, fetcher, grantedScopeSet),
-    queryRestingHeartRate(accessToken, window, fetcher, grantedScopeSet)
+    queryRestingHeartRate(accessToken, window, fetcher, grantedScopeSet),
+    queryWeight(accessToken, window, fetcher, grantedScopeSet)
   ]);
   return {
     identity,
@@ -295,6 +327,7 @@ export async function runGoogleHealthDataProof(accessToken: string, grantedScope
     query: { endTime: window.endTime, proofCookieInvalidated: true, startTime: window.startTime, timeZone: window.timeZone, timeZoneSource: window.timeZoneSource },
     restingHeartRate,
     sleep,
-    steps
+    steps,
+    weight
   };
 }

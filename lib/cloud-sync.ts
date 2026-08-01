@@ -179,6 +179,7 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
       exerciseNotes: canonicalState.exerciseNotes,
       deloadDates: canonicalState.deloadDates,
       progression: reconcileProgressionFromHistory(canonicalState.progression, canonicalSessions, templates),
+      bodyGoal: canonicalState.bodyGoal || null,
       bodyMeasurements: checkIns.map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...checkIn }) => checkIn),
       aiCoachPreferences: canonicalState.aiCoach.preferences
     }
@@ -302,6 +303,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     sessions: canonicalSessions,
     metrics: [],
     bodyMeasurements,
+    bodyGoal: payload.bodyGoal || current.bodyGoal,
     tombstones: cloudTombstones.map((tombstone): TccTombstone => ({ id: tombstone.id, entityType: tombstone.entity_type, clientEntityId: tombstone.client_entity_id, deletedAt: tombstone.deleted_at })),
     settings: payload.settings || current.settings,
     exerciseNotes: payload.exerciseNotes || {},

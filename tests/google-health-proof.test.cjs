@@ -53,6 +53,7 @@ async function dataProofTests() {
     if (url.includes("dataTypes/steps/dataPoints:rollUp")) return new Response('{"rollupDataPoints":[{"steps":{"countSum":"1234"}}]}', { status: 200 });
     if (url.includes("dataTypes/sleep/dataPoints")) return new Response('{"dataPoints":[{"sleep":{"interval":{"startTime":"2026-07-30T22:00:00Z","endTime":"2026-07-31T06:00:00Z"},"stages":[{}]}}]}', { status: 200 });
     if (url.includes("daily-resting-heart-rate")) return new Response('{"dataPoints":[{"dailyRestingHeartRate":{"date":{"year":2026,"month":7,"day":31},"beatsPerMinute":"52","dailyRestingHeartRateMetadata":{"calculationMethod":"WITH_SLEEP"}}}]}', { status: 200 });
+    if (url.includes("dataTypes/weight/dataPoints")) return new Response('{"dataPoints":[{"name":"users/me/dataTypes/weight/dataPoints/private","weight":{"sampleTime":{"physicalTime":"2026-07-31T07:00:00Z"},"weightGrams":84800},"dataSource":{"application":{"name":"Test scale"}}}]}', { status: 200 });
     throw new Error(`Unexpected URL ${url}`);
   }, now);
   assert.equal(proof.query.timeZone, "Europe/London", "Google settings timezone is preferred");
@@ -60,6 +61,10 @@ async function dataProofTests() {
   assert.equal(proof.steps.data[0].steps, 1234, "steps rollup count is parsed");
   assert.deepEqual(proof.sleep.data[0], { startTime: "2026-07-30T22:00:00Z", endTime: "2026-07-31T06:00:00Z", durationMinutes: 480, stagesAvailable: true }, "sleep session is parsed");
   assert.deepEqual(proof.restingHeartRate.data[0], { date: "2026-07-31", beatsPerMinute: 52, calculationMethod: "WITH_SLEEP" }, "daily resting heart rate is parsed");
+  assert.equal(proof.weight.data[0].measuredAt, "2026-07-31T07:00:00.000Z", "weight sample time is preserved");
+  assert.equal(proof.weight.data[0].localDate, "2026-07-31", "weight sample uses the configured local date");
+  assert.equal(proof.weight.data[0].weightKg, 84.8, "weight grams are mapped to kilograms");
+  assert.match(proof.weight.data[0].sourceRecordKey, /^ghw-/, "provider resource names are replaced with opaque keys");
   assert.equal(proof.identity.status, "success", "identity response is used only as a connectivity status");
   assert.equal(JSON.stringify(proof).includes("healthUserId"), false, "identity value is never exposed");
   assert.equal(calls.filter((call) => call.url.includes("dataTypes/steps")).length, 8, "steps uses eight individual official rollup requests");
@@ -72,6 +77,7 @@ async function dataProofTests() {
   const noData = await runGoogleHealthDataProof("server-only-token", GOOGLE_HEALTH_PROOF_SCOPES, async (url) => {
     if (url.endsWith("/settings") || url.endsWith("/identity")) return new Response("{}", { status: 200 });
     if (url.includes("dataTypes/steps")) return new Response('{"rollupDataPoints":[]}', { status: 200 });
+    if (url.includes("dataTypes/weight")) return new Response('{"dataPoints":[]}', { status: 200 });
     return new Response('{"dataPoints":[]}', { status: 200 });
   }, now);
   assert.equal(noData.steps.status, "no-data", "empty steps remain null rather than fabricated zero");

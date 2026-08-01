@@ -1,5 +1,17 @@
 # Google Health Connection
 
+## Weight import
+
+Google Health weight uses the official v4 sample endpoint:
+
+`GET https://health.googleapis.com/v4/users/me/dataTypes/weight/dataPoints`
+
+The server filters `weight.sample_time.physical_time`, converts `weight.weight_grams` to canonical kilograms, hashes the provider data-point name before storage, and retains only the normalized observation metadata needed by TCC. Weight samples are stored in `google_health_weight_samples` with service-role-only access and are never placed in `AppState`, Cloud Sync payloads, or JSON backups. Manual check-ins and the initial assessment remain TCC-owned data; the Body and Progress views merge them with stored Google observations without rewriting either source.
+
+Apply `supabase/migrations/20260801120000_google_health_weight_samples.sql` in the Supabase SQL editor before enabling production weight sync. The migration enables RLS, grants no access to `anon` or `authenticated`, and grants only the service role the table operations needed by server routes.
+
+The first successful sync reads up to 90 days. Later syncs use an eight-day overlap and extend the window when either the daily snapshot or weight sample cursor is older. A disconnect removes authorization only; already imported weight observations remain available and are labelled as no longer updating until reconnection.
+
 TCC's production Google Health connection is separate from ordinary Google sign-in and from the diagnostic proof routes.
 
 ## OAuth flow

@@ -122,7 +122,7 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup }: { sta
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-bold text-white">Account</h3>
-          <p className="mt-1 text-xs text-white/60">Sign-in is separate from future Google Health consent.</p>
+          <p className="mt-1 text-xs text-white/60">Sign-in and Google Health authorization are managed separately.</p>
         </div>
         <Cloud size={19} className="shrink-0 text-aqua" aria-hidden="true" />
       </div>

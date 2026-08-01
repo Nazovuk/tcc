@@ -20,9 +20,21 @@ export function migratePackage2State(state: Partial<AppState>): Partial<AppState
       state.bodyMeasurements,
       state.metrics?.map(normalizeMetricPhotoMetadata)
     ),
+    bodyGoal: validBodyGoal(state.bodyGoal),
     aiCoach: normalizeAICoachState(state.aiCoach),
     userProfile: validProfile(state.userProfile),
     equipmentProfiles: Array.isArray(state.equipmentProfiles) ? state.equipmentProfiles : []
+  };
+}
+
+function validBodyGoal(goal: AppState["bodyGoal"]): AppState["bodyGoal"] {
+  if (!goal || typeof goal !== "object") return undefined;
+  return {
+    targetWeightKg: typeof goal.targetWeightKg === "number" && Number.isFinite(goal.targetWeightKg) && goal.targetWeightKg > 0 ? goal.targetWeightKg : null,
+    targetWaistCm: typeof goal.targetWaistCm === "number" && Number.isFinite(goal.targetWaistCm) && goal.targetWaistCm > 0 ? goal.targetWaistCm : null,
+    targetBodyFatPercent: typeof goal.targetBodyFatPercent === "number" && Number.isFinite(goal.targetBodyFatPercent) && goal.targetBodyFatPercent > 0 && goal.targetBodyFatPercent <= 75 ? goal.targetBodyFatPercent : null,
+    targetDate: typeof goal.targetDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(goal.targetDate) ? goal.targetDate : null,
+    updatedAt: typeof goal.updatedAt === "string" && goal.updatedAt ? goal.updatedAt : new Date(0).toISOString()
   };
 }
 
