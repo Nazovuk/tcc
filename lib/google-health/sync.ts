@@ -1,6 +1,6 @@
 import "server-only";
 
-import { runGoogleHealthDataProof, type SleepSession } from "./data-proof";
+import { runGoogleHealthDataProof, type SleepSession, type SleepStage } from "./data-proof";
 import { decryptGoogleHealthRefreshToken } from "./token-vault";
 import { readGoogleHealthConnection, markGoogleHealthConnection } from "./connection";
 import { refreshGoogleHealthAccessToken } from "./oauth";
@@ -8,6 +8,8 @@ import { latestGoogleHealthSnapshotDate, upsertGoogleHealthSnapshots, type Googl
 import { latestGoogleHealthWeightDate, upsertGoogleHealthWeightSamples } from "./weight-samples";
 
 type Category = "success" | "no-data" | "error";
+export type SleepCalculationMethod = "stages" | "session-interval" | "unavailable";
+export type SleepDailyCalculation = { sessionDurationMinutes: number; asleepMinutes: number; awakeMinutes: number | null; calculationMethod: SleepCalculationMethod; sessionCount: number; stagesAvailable: boolean };
 export type GoogleHealthSyncResult = { success: boolean; state: "synced" | "partial" | "no-data" | "reconnect-required" | "configuration-error"; range: { startDate: string; endDate: string; timeZone: string }; records: { processed: number; inserted: number; updated: number; weight: number }; categories: { steps: Category; sleep: Category; restingHeartRate: Category; weight: Category }; syncedAt: string | null; message?: string };
 
 function localDate(instant: string, timeZone: string) {
@@ -28,12 +30,65 @@ export function syncDaysForLatestData(latestSnapshotDate: string | null, latestW
   return syncDaysForLatestSnapshot(dates.length ? dates.sort()[0] : null, today);
 }
 
+function unionMinutes(intervals: Array<{ start: number; end: number }>) {
+  const ordered = intervals.filter((interval) => interval.end > interval.start).sort((left, right) => left.start - right.start);
+  let total = 0;
+  let current: { start: number; end: number } | undefined;
+  for (const interval of ordered) {
+    if (!current) { current = { ...interval }; continue; }
+    if (interval.start <= current.end) current.end = Math.max(current.end, interval.end);
+    else { total += current.end - current.start; current = { ...interval }; }
+  }
+  return Math.round((total + (current ? current.end - current.start : 0)) / 60_000);
+}
+
+function clippedStages(session: SleepSession) {
+  const sessionStart = Date.parse(session.startTime);
+  const sessionEnd = Date.parse(session.endTime);
+  if (!Number.isFinite(sessionStart) || !Number.isFinite(sessionEnd) || sessionEnd <= sessionStart) return { asleep: [], awake: [] };
+  const asleepTypes = new Set<SleepStage["type"]>(["LIGHT", "DEEP", "REM", "ASLEEP"]);
+  const asleep: Array<{ start: number; end: number }> = [];
+  const awake: Array<{ start: number; end: number }> = [];
+  for (const stage of session.stages || []) {
+    const start = Math.max(sessionStart, Date.parse(stage.startTime));
+    const end = Math.min(sessionEnd, Date.parse(stage.endTime));
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+    if (asleepTypes.has(stage.type)) asleep.push({ start, end });
+    if (stage.type === "AWAKE") awake.push({ start, end });
+  }
+  return { asleep, awake };
+}
+
+export function calculateSleepSession(session: SleepSession) {
+  const sessionDurationMinutes = session.durationMinutes ?? Math.max(0, Math.round((Date.parse(session.endTime) - Date.parse(session.startTime)) / 60_000));
+  const stages = clippedStages(session);
+  if (session.stagesAvailable && (stages.asleep.length || stages.awake.length)) {
+    return { sessionDurationMinutes, asleepMinutes: unionMinutes(stages.asleep), awakeMinutes: unionMinutes(stages.awake), calculationMethod: "stages" as const, stagesAvailable: true };
+  }
+  if (Number.isFinite(sessionDurationMinutes) && sessionDurationMinutes >= 0) {
+    return { sessionDurationMinutes, asleepMinutes: sessionDurationMinutes, awakeMinutes: null, calculationMethod: "session-interval" as const, stagesAvailable: false };
+  }
+  return { sessionDurationMinutes: 0, asleepMinutes: 0, awakeMinutes: null, calculationMethod: "unavailable" as const, stagesAvailable: false };
+}
+
 export function aggregateSleepByEndDate(sessions: SleepSession[], timeZone: string) {
-  const entries = new Map<string, { minutes: number; sessions: number; stages: boolean }>();
+  const entries = new Map<string, SleepDailyCalculation>();
   for (const session of sessions) {
     const date = localDate(session.endTime, timeZone);
-    const current = entries.get(date) || { minutes: 0, sessions: 0, stages: false };
-    entries.set(date, { minutes: current.minutes + (session.durationMinutes || 0), sessions: current.sessions + 1, stages: current.stages || session.stagesAvailable });
+    const current = entries.get(date);
+    const calculated = calculateSleepSession(session);
+    if (!current) {
+      entries.set(date, { ...calculated, sessionCount: 1 });
+      continue;
+    }
+    entries.set(date, {
+      sessionDurationMinutes: current.sessionDurationMinutes + calculated.sessionDurationMinutes,
+      asleepMinutes: current.asleepMinutes + calculated.asleepMinutes,
+      awakeMinutes: current.awakeMinutes === null || calculated.awakeMinutes === null ? null : current.awakeMinutes + calculated.awakeMinutes,
+      calculationMethod: current.calculationMethod === "stages" && calculated.calculationMethod === "stages" ? "stages" : current.calculationMethod === "unavailable" ? calculated.calculationMethod : "session-interval",
+      sessionCount: current.sessionCount + 1,
+      stagesAvailable: current.stagesAvailable || calculated.stagesAvailable
+    });
   }
   return entries;
 }
@@ -53,7 +108,7 @@ export async function syncGoogleHealth(userId: string): Promise<GoogleHealthSync
   const steps = new Map(proof.steps.data.map((entry) => [entry.date, entry.steps]));
   const heartRate = new Map(proof.restingHeartRate.data.map((entry) => [entry.date, entry.beatsPerMinute]));
   const dates = new Set([...Array.from(steps.keys()), ...Array.from(sleep.keys()), ...Array.from(heartRate.keys())]);
-  const snapshots: GoogleHealthDailySnapshot[] = Array.from(dates).map((date) => ({ date, timeZone: proof.query.timeZone, steps: steps.get(date) ?? null, sleepMinutes: sleep.get(date)?.minutes ?? null, restingHeartRate: heartRate.get(date) ?? null, sleepSessionCount: sleep.get(date)?.sessions || 0, sleepStagesAvailable: sleep.has(date) ? sleep.get(date)!.stages : null, syncedAt: new Date().toISOString() })).filter((snapshot) => snapshot.steps !== null || snapshot.sleepMinutes !== null || snapshot.restingHeartRate !== null);
+  const snapshots: GoogleHealthDailySnapshot[] = Array.from(dates).map((date) => ({ date, timeZone: proof.query.timeZone, steps: steps.get(date) ?? null, sleepMinutes: sleep.get(date)?.asleepMinutes ?? null, sleepSessionMinutes: sleep.get(date)?.sessionDurationMinutes ?? null, sleepAsleepMinutes: sleep.get(date)?.asleepMinutes ?? null, sleepAwakeMinutes: sleep.get(date)?.awakeMinutes ?? null, sleepCalculationMethod: sleep.get(date)?.calculationMethod ?? "unavailable", restingHeartRate: heartRate.get(date) ?? null, sleepSessionCount: sleep.get(date)?.sessionCount || 0, sleepStagesAvailable: sleep.has(date) ? sleep.get(date)!.stagesAvailable : null, syncedAt: new Date().toISOString() })).filter((snapshot) => snapshot.steps !== null || snapshot.sleepMinutes !== null || snapshot.restingHeartRate !== null);
   const categories = { steps: proof.steps.status === "error" ? "error" : proof.steps.status === "no-data" ? "no-data" : "success", sleep: proof.sleep.status === "error" ? "error" : proof.sleep.status === "no-data" ? "no-data" : "success", restingHeartRate: proof.restingHeartRate.status === "error" ? "error" : proof.restingHeartRate.status === "no-data" ? "no-data" : "success", weight: proof.weight.status === "error" ? "error" : proof.weight.status === "no-data" ? "no-data" : "success" } as const;
   const anySuccess = Object.values(categories).includes("success");
   const anyError = Object.values(categories).includes("error");

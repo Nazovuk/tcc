@@ -3,6 +3,7 @@
 import { CheckCircle2, HeartPulse, Loader2, RefreshCcw, Unplug } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
+import { requestGoogleHealthSync } from "@/lib/google-health/client-sync";
 
 type ConnectionStatus = {
   connected: boolean;
@@ -68,6 +69,7 @@ export function GoogleHealthSettingsPanel() {
       "reconnect-required": "Google did not provide a refresh token. Reconnect Google Health and approve the request."
     };
     if (result && messages[result]) setMessage(messages[result]);
+    if (result === "connected") window.dispatchEvent(new Event("tcc-google-health-connected"));
     void refresh();
     return () => statusController.current?.abort();
   }, [refresh]);
@@ -92,7 +94,7 @@ export function GoogleHealthSettingsPanel() {
 
   async function syncHealth() {
     setWorking("sync"); setMessage("");
-    try { const response = await fetch("/api/google-health/sync", { method: "POST", cache: "no-store" }); const result = await response.json() as { success?: boolean; message?: string }; if (result.success) window.dispatchEvent(new Event("tcc-google-health-sync")); setMessage(result.success ? "Google Health data synced." : result.message || "Google Health sync could not complete."); await refresh(); }
+    try { const result = await requestGoogleHealthSync(true); setMessage(result.success ? "Google Health data synced." : result.message || "Google Health sync could not complete."); await refresh(); }
     catch { setMessage("Google Health sync could not complete."); }
     finally { setWorking(null); }
   }

@@ -25,6 +25,7 @@ import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/
 import { AccountSettingsPanel } from "@/components/account-settings";
 import { TodayHealthSummary } from "@/components/today-health-summary";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
+import { GoogleHealthAutoSync } from "@/components/google-health-auto-sync";
 import { ExternalCoachExportPanel } from "@/components/external-coach-export";
 import { ProgrammeHub } from "@/components/programme-hub";
 import { ProgrammeLibrary, ProgrammeSetupForm } from "@/components/programme-library";
@@ -597,6 +598,7 @@ export default function Home() {
   return (
     <main className="app-shell mx-auto flex w-full max-w-md flex-col text-chalk sm:max-w-lg">
       <CloudSyncController state={state} onHydrate={setState} onAccountIsolation={isolateCloudAccount} />
+      <GoogleHealthAutoSync selectedDate={viewedDateIso} />
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
         <div className="app-header-grid grid items-center gap-2">
           <div className="flex min-w-0 items-center gap-1.5">

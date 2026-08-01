@@ -8,7 +8,9 @@ const GOOGLE_HEALTH_BASE_URL = "https://health.googleapis.com/v4/users/me";
 const MAX_PROOF_PAGES = 10;
 
 export type StepsDay = { date: string; steps: number | null };
-export type SleepSession = { startTime: string; endTime: string; durationMinutes: number | null; stagesAvailable: boolean };
+export type SleepStageType = "AWAKE" | "LIGHT" | "DEEP" | "REM" | "ASLEEP" | "RESTLESS";
+export type SleepStage = { startTime: string; endTime: string; type: SleepStageType };
+export type SleepSession = { startTime: string; endTime: string; durationMinutes: number | null; stagesAvailable: boolean; stages: SleepStage[] };
 export type RestingHeartRateDay = { date: string; beatsPerMinute: number | null; calculationMethod?: string | null };
 export type GoogleHealthWeightSample = { measuredAt: string; localDate: string; weightKg: number; sourceLabel: string | null; sourceRecordKey: string | null };
 type DatasetStatus = "success" | "no-data" | "error" | "missing-permissions";
@@ -28,7 +30,7 @@ type DatasetResult<T> = {
 type GoogleSettings = { timeZone?: unknown };
 type GoogleDataPoint = {
   dailyRestingHeartRate?: { beatsPerMinute?: unknown; date?: { day?: unknown; month?: unknown; year?: unknown }; dailyRestingHeartRateMetadata?: { calculationMethod?: unknown } };
-  sleep?: { interval?: { startTime?: unknown; endTime?: unknown }; stages?: unknown[] };
+  sleep?: { interval?: { startTime?: unknown; endTime?: unknown }; stages?: unknown[]; summary?: { minutesAsleep?: unknown; minutesAwake?: unknown } };
   weight?: { sampleTime?: { physicalTime?: unknown; civilTime?: unknown }; weightGrams?: unknown };
   name?: unknown;
   dataSource?: { application?: { name?: unknown }; platform?: unknown };
@@ -71,6 +73,21 @@ function opaqueSourceRecordKey(value: string) {
 function finiteNumber(value: unknown) {
   const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+const SLEEP_STAGE_TYPES = new Set<SleepStageType>(["AWAKE", "LIGHT", "DEEP", "REM", "ASLEEP", "RESTLESS"]);
+
+function parseSleepStages(stages: unknown[] | undefined): SleepStage[] {
+  if (!Array.isArray(stages)) return [];
+  return stages.flatMap((stage) => {
+    if (!stage || typeof stage !== "object") return [];
+    const value = stage as { startTime?: unknown; endTime?: unknown; type?: unknown };
+    const startTime = typeof value.startTime === "string" ? value.startTime : null;
+    const endTime = typeof value.endTime === "string" ? value.endTime : null;
+    const type = typeof value.type === "string" && SLEEP_STAGE_TYPES.has(value.type as SleepStageType) ? value.type as SleepStageType : null;
+    if (!startTime || !endTime || !type || !Number.isFinite(Date.parse(startTime)) || !Number.isFinite(Date.parse(endTime)) || Date.parse(endTime) <= Date.parse(startTime)) return [];
+    return [{ startTime, endTime, type }];
+  });
 }
 
 function parseGoogleError(body: string): GoogleError {
@@ -265,7 +282,8 @@ async function querySleep(accessToken: string, window: ReturnType<typeof createG
     const interval = point.sleep?.interval;
     if (typeof interval?.startTime !== "string" || typeof interval.endTime !== "string") return [];
     const duration = (Date.parse(interval.endTime) - Date.parse(interval.startTime)) / 60_000;
-    return [{ durationMinutes: Number.isFinite(duration) && duration >= 0 ? Math.round(duration) : null, endTime: interval.endTime, stagesAvailable: Array.isArray(point.sleep?.stages) && point.sleep.stages.length > 0, startTime: interval.startTime }];
+    const stages = parseSleepStages(point.sleep?.stages);
+    return [{ durationMinutes: Number.isFinite(duration) && duration >= 0 ? Math.round(duration) : null, endTime: interval.endTime, stages, stagesAvailable: stages.length > 0, startTime: interval.startTime }];
   });
   return { data, pagination: listed.pagination, requests: listed.requests, status: data.length ? "success" : "no-data" };
 }

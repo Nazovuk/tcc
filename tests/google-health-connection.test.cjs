@@ -45,9 +45,11 @@ async function run() {
   assert.equal(invalidGrant.error.httpStatus, 400, "refresh errors retain Google's safe HTTP status");
   assert.equal(syncDaysForLatestSnapshot(null, "2026-07-31"), 90, "first sync requests the bounded 90-day range");
   assert.equal(syncDaysForLatestSnapshot("2026-07-31", "2026-07-31"), 8, "later syncs retain a seven-day overlap plus today");
-  const sleep = aggregateSleepByEndDate([{ startTime: "2026-07-30T21:00:00Z", endTime: "2026-07-31T05:00:00Z", durationMinutes: 480, stagesAvailable: true }, { startTime: "2026-07-31T20:00:00Z", endTime: "2026-08-01T02:00:00Z", durationMinutes: 360, stagesAvailable: false }], "UTC");
-  assert.deepEqual(sleep.get("2026-07-31"), { minutes: 480, sessions: 1, stages: true }, "sleep is attributed to its Google Health timezone end date");
-  assert.deepEqual(sleep.get("2026-08-01"), { minutes: 360, sessions: 1, stages: false }, "separate sessions remain separate daily aggregates");
+  const sleep = aggregateSleepByEndDate([{ startTime: "2026-07-30T21:00:00Z", endTime: "2026-07-31T05:00:00Z", durationMinutes: 480, stagesAvailable: true, stages: [{ startTime: "2026-07-30T21:00:00Z", endTime: "2026-07-30T21:09:00Z", type: "AWAKE" }, { startTime: "2026-07-30T21:09:00Z", endTime: "2026-07-31T05:00:00Z", type: "ASLEEP" }] }, { startTime: "2026-07-31T20:00:00Z", endTime: "2026-08-01T02:00:00Z", durationMinutes: 360, stagesAvailable: false, stages: [] }], "UTC");
+  assert.deepEqual(sleep.get("2026-07-31"), { sessionDurationMinutes: 480, asleepMinutes: 471, awakeMinutes: 9, calculationMethod: "stages", sessionCount: 1, stagesAvailable: true }, "stage sleep excludes awake minutes and uses the timezone end date");
+  assert.deepEqual(sleep.get("2026-08-01"), { sessionDurationMinutes: 360, asleepMinutes: 360, awakeMinutes: null, calculationMethod: "session-interval", sessionCount: 1, stagesAvailable: false }, "sessions without usable stages use interval fallback");
+  const overlap = aggregateSleepByEndDate([{ startTime: "2026-07-31T21:00:00Z", endTime: "2026-08-01T01:00:00Z", durationMinutes: 240, stagesAvailable: true, stages: [{ startTime: "2026-07-31T21:00:00Z", endTime: "2026-07-31T23:00:00Z", type: "LIGHT" }, { startTime: "2026-07-31T22:00:00Z", endTime: "2026-08-01T01:00:00Z", type: "REM" }, { startTime: "2026-07-31T20:00:00Z", endTime: "2026-07-31T21:30:00Z", type: "AWAKE" }] }], "UTC");
+  assert.equal(overlap.get("2026-08-01").asleepMinutes, 240, "overlapping sleep stages are unioned and clipped to the session");
   assert.deepEqual(publicGoogleHealthConnectionStatus(null), {
     connected: false,
     state: "not-connected",
@@ -78,6 +80,8 @@ async function run() {
   const disconnectRoute = fs.readFileSync("app/api/google-health/disconnect/route.ts", "utf8");
   const accountPanel = fs.readFileSync("components/account-settings.tsx", "utf8");
   const migration = fs.readFileSync("supabase/migrations/20260731163047_google_health_connections.sql", "utf8");
+  const historicalSnapshotsMigration = fs.readFileSync("supabase/migrations/20260731174714_google_health_daily_snapshots.sql", "utf8");
+  const sleepMetricsMigration = fs.readFileSync("supabase/migrations/20260801214000_google_health_sleep_metrics.sql", "utf8");
   assert.equal(GOOGLE_HEALTH_PROOF_SCOPES.length, 4, "production connection reuses the one canonical four-scope definition");
   assert.match(connectRoute, /access_type: "offline"/);
   assert.match(connectRoute, /include_granted_scopes: "true"/);
@@ -104,6 +108,12 @@ async function run() {
   assert.match(migration, /grant select, insert, update, delete on table public\.google_health_connections to service_role/, "only service role receives credential-table access");
   assert.doesNotMatch(migration, /create policy/i, "no browser-facing credential-table policy exists");
   assert.doesNotMatch(statusRoute, /encrypted_refresh_token|encryption_iv|encryption_auth_tag/, "status never returns encrypted credential fields");
+  assert.doesNotMatch(historicalSnapshotsMigration, /sleep_session_minutes|sleep_asleep_minutes|sleep_awake_minutes|sleep_calculation_method/, "the applied historical snapshot migration remains unchanged");
+  for (const column of ["sleep_session_minutes", "sleep_asleep_minutes", "sleep_awake_minutes", "sleep_calculation_method"]) assert.match(sleepMetricsMigration, new RegExp(`add column if not exists ${column}`), `corrective migration adds ${column} idempotently`);
+  assert.match(sleepMetricsMigration, /sleep_session_minutes_nonnegative/);
+  assert.match(sleepMetricsMigration, /sleep_asleep_minutes_nonnegative/);
+  assert.match(sleepMetricsMigration, /sleep_awake_minutes_nonnegative/);
+  assert.match(sleepMetricsMigration, /'stages', 'session-interval', 'unavailable'/);
   const healthPanel = fs.readFileSync("components/google-health-settings.tsx", "utf8");
   const todayHealth = fs.readFileSync("components/today-health-summary.tsx", "utf8");
   const syncRoute = fs.readFileSync("app/api/google-health/sync/route.ts", "utf8");
@@ -116,6 +126,15 @@ async function run() {
   assert.match(dailyRoute, /user\.id/, "daily snapshot reads are bound to the authenticated user");
   assert.match(todayHealth, /date=\$\{encodeURIComponent\(date\)\}/, "Today requests the selected TCC date");
   assert.match(todayHealth, /No Google Health data for this date/, "Today has an intentional no-data state");
+  assert.match(todayHealth, /Sleep calculation/, "Today discloses the sleep calculation method");
+  const autoSync = fs.readFileSync("lib/google-health/client-sync.ts", "utf8");
+  assert.match(autoSync, /30 \* 60_000/, "automatic sync uses a thirty-minute freshness window");
+  assert.match(autoSync, /15 \* 60_000/, "automatic failures use a fifteen-minute cooldown");
+  assert.match(autoSync, /inFlight/, "automatic and manual sync requests share one in-flight promise");
+  assert.match(autoSync, /LOCK_KEY/, "cross-tab sync uses an expiring local lock");
+  assert.match(autoSync, /tcc-google-health-sync/, "successful sync dispatches the existing refresh event");
+  assert.match(fs.readFileSync("components/google-health-auto-sync.tsx", "utf8"), /visibilitychange/);
+  assert.match(fs.readFileSync("app/api/google-health/sync/route.ts", "utf8"), /429/);
   console.log("google health connection tests passed");
 }
 
