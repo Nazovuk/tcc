@@ -91,7 +91,7 @@ export function GoogleHealthSettingsPanel() {
 
   async function syncHealth() {
     setWorking("sync"); setMessage("");
-    try { const response = await fetch("/api/google-health/sync", { method: "POST", cache: "no-store" }); const result = await response.json() as { success?: boolean; message?: string }; setMessage(result.success ? "Google Health data synced." : result.message || "Google Health sync could not complete."); }
+    try { const response = await fetch("/api/google-health/sync", { method: "POST", cache: "no-store" }); const result = await response.json() as { success?: boolean; message?: string }; if (result.success) window.dispatchEvent(new Event("tcc-google-health-sync")); setMessage(result.success ? "Google Health data synced." : result.message || "Google Health sync could not complete."); await refresh(); }
     catch { setMessage("Google Health sync could not complete."); }
     finally { setWorking(null); }
   }

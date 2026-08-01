@@ -16,6 +16,6 @@ export async function GET(request: NextRequest) {
   try {
     const connection = await readGoogleHealthConnection(user.id);
     const observations = await readGoogleHealthWeightSamples(user.id, from, to);
-    return NextResponse.json({ connected: Boolean(connection && connection.token_status === "active"), state: connection?.token_status === "reconnect-required" ? "reconnect-required" : connection ? "connected" : "not-connected", from, to, observations: observations.map(({ id, measuredAt, localDate, timeZone, weightKg, sourceLabel }) => ({ id, measuredAt, localDate, timeZone, weightKg, sourceLabel })) }, { headers: { "cache-control": "no-store" } });
+    return NextResponse.json({ connected: Boolean(connection && connection.token_status === "active"), state: connection?.token_status === "reconnect-required" ? "reconnect-required" : connection ? "connected" : "not-connected", from, to, observations: observations.map(({ id, measuredAt, localDate, timeZone, weightKg, sourceLabel }) => ({ id, date: localDate, measuredAt, source: "google-health" as const, timeZone, weightKg, sourceLabel })) }, { headers: { "cache-control": "no-store" } });
   } catch { return NextResponse.json({ error: "Google Health weight could not be read." }, { status: 502 }); }
 }
