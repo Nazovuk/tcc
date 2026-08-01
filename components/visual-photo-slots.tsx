@@ -8,7 +8,6 @@ import type { ProgressPhotoView, VisualCheckInPhoto } from "@/lib/types";
 export type PreparedVisualPhoto = { view: ProgressPhotoView; file: File; previewUrl: string; width: number; height: number };
 const labels: Record<ProgressPhotoView, string> = { front: "Front", side: "Side", back: "Back" };
 const views: ProgressPhotoView[] = ["front", "side", "back"];
-const guidanceKey = "tcc-visual-photo-guidance-v1";
 
 async function preparePhoto(view: ProgressPhotoView, source: File | Blob): Promise<PreparedVisualPhoto> {
   const bitmap = await createImageBitmap(source, { imageOrientation: "from-image" });
@@ -24,9 +23,10 @@ async function preparePhoto(view: ProgressPhotoView, source: File | Blob): Promi
   return { view, file: new File([blob], `${view}.jpg`, { type: "image/jpeg" }), previewUrl: URL.createObjectURL(blob), width: canvas.width, height: canvas.height };
 }
 
-export function VisualPhotoSlots({ value, savedPhotos = {}, onChange, onRemoveSaved }: { value: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>; savedPhotos?: Partial<Record<ProgressPhotoView, VisualCheckInPhoto>>; onChange: (next: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>) => void; onRemoveSaved?: (view: ProgressPhotoView) => void }) {
+export function VisualPhotoSlots({ value, savedPhotos = {}, onChange, onRemoveSaved, guidanceDismissed = false, onGuidanceDismissedChange }: { value: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>; savedPhotos?: Partial<Record<ProgressPhotoView, VisualCheckInPhoto>>; onChange: (next: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>) => void; onRemoveSaved?: (view: ProgressPhotoView) => void; guidanceDismissed?: boolean; onGuidanceDismissedChange?: (dismissed: boolean) => void }) {
   const [guidanceOpen, setGuidanceOpen] = useState(false);
-  const [acknowledged, setAcknowledged] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(guidanceDismissed);
+  const [dontShowAgain, setDontShowAgain] = useState(guidanceDismissed);
   const [pendingView, setPendingView] = useState<ProgressPhotoView>();
   const [cameraView, setCameraView] = useState<ProgressPhotoView>();
   const [cameraError, setCameraError] = useState("");
@@ -34,10 +34,14 @@ export function VisualPhotoSlots({ value, savedPhotos = {}, onChange, onRemoveSa
   const [preview, setPreview] = useState<{ view: ProgressPhotoView; url: string; title: string }>();
 
   useEffect(() => {
-    setAcknowledged(window.localStorage.getItem(guidanceKey) === "acknowledged");
     return () => Object.values(value).forEach((photo) => photo && URL.revokeObjectURL(photo.previewUrl));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    setAcknowledged(guidanceDismissed);
+    setDontShowAgain(guidanceDismissed);
+  }, [guidanceDismissed]);
 
   async function acceptFile(view: ProgressPhotoView, file: File) {
     try {
@@ -58,7 +62,7 @@ export function VisualPhotoSlots({ value, savedPhotos = {}, onChange, onRemoveSa
 
   function acknowledgeGuidance() {
     setAcknowledged(true);
-    window.localStorage.setItem(guidanceKey, "acknowledged");
+    onGuidanceDismissedChange?.(dontShowAgain);
     setGuidanceOpen(false);
     if (pendingView) setCameraView(pendingView);
     setPendingView(undefined);
@@ -88,7 +92,7 @@ export function VisualPhotoSlots({ value, savedPhotos = {}, onChange, onRemoveSa
     {cameraError ? <p role="alert" className="rounded-md border border-ember/30 bg-ember/10 p-2 text-xs text-ember">{cameraError}</p> : null}
     <details className="rounded-md border border-white/10 bg-night/40 p-3 text-sm"><summary className="cursor-pointer font-semibold">How to take consistent photos</summary><ul className="mt-2 space-y-1 text-xs text-white/60"><li>Stand naturally and keep the full body visible.</li><li>Use the same camera height and distance.</li><li>Use similar lighting and clothing.</li><li>Avoid training pump and do not pull the stomach in.</li></ul></details>
     <p className="text-xs text-white/50">Photos are optional. A check-in can be saved with any views absent.</p>
-    {guidanceOpen ? <ResponsiveDialog title="Photo check-in guidance" description="Use the same simple setup each time so your own comparisons stay useful." onClose={() => { setGuidanceOpen(false); setPendingView(undefined); setFallbackView(undefined); }} footer={<button type="button" onClick={acknowledgeGuidance} className="h-11 w-full rounded-md bg-aqua font-bold text-night">I understand</button>}><p className="text-sm text-white/70">Body photos are stored privately in your TCC account. They are not sent to an AI provider unless you later choose Analyse photos.</p></ResponsiveDialog> : null}
+    {guidanceOpen ? <ResponsiveDialog title="Photo check-in guidance" description="Use the same simple setup each time so your own comparisons stay useful." onClose={() => { setGuidanceOpen(false); setPendingView(undefined); setFallbackView(undefined); }} footer={<div className="space-y-3"><label className="flex min-h-11 items-center gap-3 text-sm text-white/75"><input type="checkbox" checked={dontShowAgain} onChange={(event) => setDontShowAgain(event.target.checked)} className="h-5 w-5 accent-[#8bd450]" />Don't show again</label><button type="button" onClick={acknowledgeGuidance} className="h-11 w-full rounded-md bg-aqua font-bold text-night">I understand</button></div>}><p className="text-sm text-white/70">Body photos are stored privately in your TCC account. They are not sent to an AI provider unless you later choose Analyse photos.</p></ResponsiveDialog> : null}
     {cameraView ? <CameraDialog view={cameraView} onCaptured={(photo) => { setCameraView(undefined); const previous = value[cameraView]; if (previous) URL.revokeObjectURL(previous.previewUrl); onChange({ ...value, [cameraView]: photo }); }} onFallback={() => { setCameraView(undefined); setFallbackView(cameraView); }} onClose={() => setCameraView(undefined)} /> : null}
     {fallbackView ? <ResponsiveDialog title={`Choose ${labels[fallbackView]} photo`} description="Camera access was unavailable. Choose an image only as a fallback." onClose={() => setFallbackView(undefined)} footer={<button type="button" onClick={() => setFallbackView(undefined)} className="h-11 w-full rounded-md bg-white/10 font-bold">Cancel</button>}><button type="button" onClick={() => document.querySelector<HTMLInputElement>(`input[data-photo-view="${fallbackView}"]`)?.click()} className="h-11 w-full rounded-md bg-aqua font-bold text-night">Choose photo instead</button></ResponsiveDialog> : null}
     {preview ? <ResponsiveDialog title={preview.title} onClose={() => setPreview(undefined)} footer={<button type="button" onClick={() => setPreview(undefined)} className="h-11 w-full rounded-md bg-white/10 font-bold">Close</button>}><img src={preview.url} alt={preview.title} className="mx-auto max-h-[65dvh] max-w-full rounded-md object-contain" /></ResponsiveDialog> : null}

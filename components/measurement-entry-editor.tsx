@@ -11,13 +11,13 @@ const centimetresPerInch = 2.54;
 
 type MeasurementDraft = Record<"date" | "bodyWeight" | "waist" | "neck" | "chest" | "hip" | "leftUpperArm" | "rightUpperArm" | "leftThigh" | "rightThigh" | "bodyFat", string>;
 type AutomaticWeight = { measuredAt: string; weightKg: number };
-type MeasurementEditorProps = { state: AppState; measurement?: BodyMeasurement; onSave: (measurement: BodyMeasurement) => void | Promise<void>; onCancel: () => void };
+type MeasurementEditorProps = { state: AppState; measurement?: BodyMeasurement; onSave: (measurement: BodyMeasurement) => void | Promise<void>; onCancel: () => void; onGuidanceDismissedChange?: (dismissed: boolean) => void };
 
 function todayDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function MeasurementEntryEditor({ state, measurement, onSave, onCancel }: MeasurementEditorProps) {
+export function MeasurementEntryEditor({ state, measurement, onSave, onCancel, onGuidanceDismissedChange }: MeasurementEditorProps) {
   const preferences = effectiveUnitPreferences(state);
   const weightMultiplier = preferences.weightUnit === "lb" ? 1 / kilogramsPerPound : 1;
   const measurementMultiplier = preferences.measurementUnit === "in" ? 1 / centimetresPerInch : 1;
@@ -183,7 +183,7 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onCancel }:
         <Field label="Body Fat Percentage (%)" value={draft.bodyFat} onChange={(value) => update("bodyFat", value)} />
       </div>
       <label className="mt-4 block text-sm"><span>Notes</span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Recovery, sleep, cravings, stress or injuries" className="mt-1 min-h-20 w-full rounded-md bg-night p-3" /></label>
-      <div className="mt-4 rounded-lg border border-white/10 bg-white/[0.04] p-3"><VisualPhotoSlots value={photoDraft} savedPhotos={savedPhotos} onChange={setPhotoDraft} onRemoveSaved={(view) => { setSavedPhotos((current) => { const next = { ...current }; delete next[view]; return next; }); setRemovedPhotos((current) => current.includes(view) ? current : [...current, view]); }} /></div>
+      <div className="mt-4 rounded-lg border border-white/10 bg-white/[0.04] p-3"><VisualPhotoSlots value={photoDraft} savedPhotos={savedPhotos} guidanceDismissed={Boolean(state.settings.photoGuidanceDismissed)} onGuidanceDismissedChange={onGuidanceDismissedChange} onChange={setPhotoDraft} onRemoveSaved={(view) => { setSavedPhotos((current) => { const next = { ...current }; delete next[view]; return next; }); setRemovedPhotos((current) => current.includes(view) ? current : [...current, view]); }} /></div>
       {error && <p className="mt-3 text-sm text-ember">{error}</p>}
       <div className="mt-4 flex gap-2">
         <button type="button" onClick={() => { void save(); }} disabled={saving} className="h-11 rounded-md bg-moss px-4 font-bold text-night disabled:opacity-55">{saving ? "Saving..." : "Save"}</button>

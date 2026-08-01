@@ -16,6 +16,7 @@ import {
   Settings,
   ShieldCheck,
   Trash2,
+  UserRound,
   Undo2,
   X
 } from "lucide-react";
@@ -599,8 +600,8 @@ export default function Home() {
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
         <div className="app-header-grid grid items-center gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-aqua/30 bg-aqua/10 text-[10px] font-black tracking-[0.08em] text-aqua" aria-hidden="true">
-              TCC
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-aqua/30 bg-aqua/10 text-aqua" aria-label={state.userProfile?.avatarDataUrl ? "Saved profile avatar" : "Profile avatar placeholder"}>
+              {state.userProfile?.avatarDataUrl ? <img src={state.userProfile.avatarDataUrl} alt="" className="h-full w-full object-cover" /> : <UserRound size={17} aria-hidden="true" />}
             </div>
             <div className="min-w-0 leading-tight">
               <h1 className="text-base font-bold">TCC</h1>
@@ -714,6 +715,7 @@ export default function Home() {
           deleteMetric={deleteMetric}
           onOpenInitialAssessment={() => setActiveTab("settings")}
           onSaveBodyMeasurement={(measurement) => setState((current) => ({ ...current, bodyMeasurements: [...(Array.isArray(current.bodyMeasurements) ? current.bodyMeasurements : []).filter((item) => item.id !== measurement.id), measurement], metrics: [] }))}
+          onSetPhotoGuidance={(dismissed) => setState((current) => ({ ...current, settings: { ...current.settings, photoGuidanceDismissed: dismissed } }))}
           onSetVisualBaseline={(checkInId) => setState((current) => ({ ...current, visualProgress: { baselineCheckInId: checkInId }, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
           onSaveGoal={(bodyGoal) => setState((current) => ({ ...current, bodyGoal, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
         />
@@ -1653,6 +1655,7 @@ function MetricsScreen({
   deleteMetric,
   onOpenInitialAssessment,
   onSaveBodyMeasurement
+  ,onSetPhotoGuidance
   ,onSetVisualBaseline
   ,onSaveGoal
 }: {
@@ -1664,6 +1667,7 @@ function MetricsScreen({
   deleteMetric: (metric: BodyMetric) => void;
   onOpenInitialAssessment: () => void;
   onSaveBodyMeasurement: (measurement: BodyMeasurement) => void;
+  onSetPhotoGuidance: (dismissed: boolean) => void;
   onSetVisualBaseline: (checkInId: string | null) => void;
   onSaveGoal: (goal: BodyGoal) => void;
 }) {
@@ -1769,7 +1773,7 @@ function MetricsScreen({
         <MeasurementHistory state={state} onAddMeasurement={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onOpenMeasurement={(measurement) => { setCheckInMessage(undefined); setEditingMeasurement(measurement); setMeasurementEditorOpen(true); }} showAddAction={false} />
       </div>
       {checkInMessage ? <p role="status" className="rounded-md border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">{checkInMessage}</p> : null}
-      {measurementEditorOpen ? <ResponsiveDialog title={editingMeasurement ? "Edit Check-in" : "Add Check-in"} description="Record measurements, notes and optional private progress photos together." onClose={() => setMeasurementEditorOpen(false)}><MeasurementEntryEditor state={state} measurement={editingMeasurement} onSave={async (measurement) => { await onSaveBodyMeasurement(measurement); setCheckInMessage(editingMeasurement ? `Check-in updated for ${measurement.date}.` : `Check-in saved for ${measurement.date}.`); setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} onCancel={() => { setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} /></ResponsiveDialog> : null}
+      {measurementEditorOpen ? <ResponsiveDialog title={editingMeasurement ? "Edit Check-in" : "Add Check-in"} description="Record measurements, notes and optional private progress photos together." onClose={() => setMeasurementEditorOpen(false)}><MeasurementEntryEditor state={state} measurement={editingMeasurement} onGuidanceDismissedChange={onSetPhotoGuidance} onSave={async (measurement) => { await onSaveBodyMeasurement(measurement); setCheckInMessage(editingMeasurement ? `Check-in updated for ${measurement.date}.` : `Check-in saved for ${measurement.date}.`); setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} onCancel={() => { setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} /></ResponsiveDialog> : null}
       {false && <details className="rounded-lg border border-white/10 bg-white/[0.05] p-4">
         <summary className="advanced-checkin-summary flex min-h-14 cursor-pointer items-start gap-3 rounded-md px-1 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aqua">
           <ChevronRight size={19} className="advanced-checkin-chevron mt-0.5 shrink-0 text-aqua" aria-hidden="true" />
@@ -1998,6 +2002,7 @@ function SettingsScreen({
       <SettingsRow icon={<LineChart size={17} />} title="Initial Assessment" summary={assessmentSummary} status={assessment ? "Complete" : "Not set"} onClick={() => setDialog("assessment")} badge={badge} />
       <SettingsRow icon={<Dumbbell size={17} />} title="Equipment" summary={equipmentSummary} status={state.equipmentProfiles?.length ? "Configured" : "Not set"} onClick={() => setDialog("equipment")} badge={badge} />
       <SettingsRow icon={<Settings size={17} />} title="Training preferences" summary="Calories, bodyweight and workout defaults" status="Configured" onClick={() => setDialog("training")} badge={badge} />
+      <SettingsRow icon={<Info size={17} />} title="Photo guidance" summary="Show the setup guide before camera capture" status={state.settings.photoGuidanceDismissed ? "Hidden" : "Shown"} onClick={() => updateSetting("photoGuidanceDismissed", !state.settings.photoGuidanceDismissed)} badge={badge} />
     </SettingsGroup>
     <SettingsGroup title="Intelligence & Privacy">
       <SettingsRow icon={<HeartPulse size={17} />} title="AI Coach" summary="Optional coaching analysis" status={aiStatus} onClick={() => setDialog("ai")} badge={badge} />

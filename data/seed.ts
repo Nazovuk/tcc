@@ -31,7 +31,8 @@ export const defaultSettings: AppSettings = {
   goalWaistMaxCm: 86,
   showCalories: true,
   treadmillIncline: 8,
-  legPressIncrementKg: 5
+  legPressIncrementKg: 5,
+  photoGuidanceDismissed: false
 };
 
 export const defaultMetrics: BodyMetric[] = [
