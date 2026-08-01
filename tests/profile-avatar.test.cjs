@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+require("./register-typescript.cjs");
+const { cropGeometry } = require("../lib/avatar-crop.ts");
 
 const profile = fs.readFileSync("components/profile-editor.tsx", "utf8");
 const avatar = fs.readFileSync("components/avatar-editor.tsx", "utf8");
@@ -14,11 +16,17 @@ assert.match(avatar, /toDataURL\("image\/jpeg", 0\.86\)/, "avatar is cropped and
 assert.match(avatar, /onPointerMove/, "avatar crop responds to direct drag");
 assert.match(avatar, /setPointerCapture/, "avatar crop captures active pointers during direct manipulation");
 assert.match(avatar, /releasePointerCapture/, "avatar crop releases pointers safely");
-assert.match(avatar, /objectPosition/, "avatar preview positions the source image inside the crop");
+const cropModel = fs.readFileSync("lib/avatar-crop.ts", "utf8");
+assert.match(cropModel, /export type AvatarCrop/, "preview and export share one canonical crop model");
+assert.match(avatar, /cropGeometry/, "crop geometry is centralized");
+assert.match(avatar, /renderAvatarCrop/, "preview and saved avatar use the same renderer");
+assert.match(avatar, /travelX[\s\S]*travelY/, "horizontal and vertical crop travel are independent");
 assert.match(avatar, /touch-none/, "avatar crop disables browser gesture interception");
 assert.match(avatar, /onWheel/, "avatar crop responds to wheel zoom");
 assert.match(avatar, /pointers = useRef/, "touch pinch state is isolated from canonical profile state");
 assert.match(avatar, /Reset crop/, "avatar crop can be reset");
+assert.match(avatar, /Remove photo/, "remove action is a separate button");
+assert.match(avatar, /Drag to reposition · Pinch or scroll to zoom/, "avatar guidance is concise");
 assert.doesNotMatch(avatar, /Avatar horizontal position/, "permanent position sliders are removed");
 assert.match(page, /state\.userProfile\?\.avatarDataUrl/, "header reads the saved avatar");
 assert.match(page, /Profile avatar placeholder/, "header has an accessible fallback");
@@ -27,5 +35,16 @@ assert.match(slots, /onGuidanceDismissedChange/, "guidance dismissal is written 
 assert.match(page, /photoGuidanceDismissed/, "Settings exposes the guidance preference");
 assert.match(page, /<h1 className="text-base font-bold text-moss">TCC<\/h1>/, "header brand uses the existing moss token");
 assert.match(page, /by Nazov Ventures/, "brand attribution remains unchanged");
+
+const landscape = cropGeometry({ width: 1600, height: 900 }, { scale: 1, offsetX: 1, offsetY: 1 });
+assert.ok(landscape.travelX > 0 && landscape.travelY === 0, "landscape images pan horizontally without inventing vertical travel");
+assert.ok(landscape.sx > 0 && landscape.sy === 0, "landscape horizontal crop offset is exported by the canonical geometry");
+const portrait = cropGeometry({ width: 900, height: 1600 }, { scale: 1, offsetX: 1, offsetY: -1 });
+assert.ok(portrait.travelX === 0 && portrait.travelY > 0, "portrait images pan vertically without inventing horizontal travel");
+assert.ok(portrait.sx === 0 && portrait.sy < (1600 - 900) / 2, "portrait vertical crop offset is independently clamped");
+const square = cropGeometry({ width: 1000, height: 1000 }, { scale: 1, offsetX: 1, offsetY: -1 });
+assert.equal(square.travelX, 0, "square images have no horizontal travel at default zoom");
+const zoomed = cropGeometry({ width: 1000, height: 1000 }, { scale: 2, offsetX: 1, offsetY: -1 });
+assert.ok(zoomed.travelX > 0 && zoomed.travelY > 0, "zoom creates independent travel on both axes");
 
 console.log("profile avatar and photo guidance tests passed");
