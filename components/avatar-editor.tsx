@@ -13,35 +13,39 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
-/** The same geometry powers the editor preview and the persisted avatar. */
-export function renderAvatarCrop(source: string, crop: AvatarCrop): Promise<string> {
+function loadImage(source: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => {
+      if (typeof image.decode !== "function") {
+        resolve(image);
+        return;
+      }
+      void image.decode().then(() => resolve(image)).catch(() => reject(new Error("This image could not be decoded.")));
+    };
+    image.onerror = () => reject(new Error("This image could not be read."));
+    image.src = source;
+  });
+}
+
+/** The same geometry powers the editor preview and the persisted avatar. */
+export function renderAvatarCrop(source: string, crop: AvatarCrop): Promise<string> {
+  return loadImage(source).then((image) => {
       const geometry = cropGeometry({ width: image.naturalWidth, height: image.naturalHeight }, crop);
       const canvas = document.createElement("canvas");
       canvas.width = OUTPUT_SIZE;
       canvas.height = OUTPUT_SIZE;
       const context = canvas.getContext("2d");
       if (!context) {
-        reject(new Error("Avatar canvas is unavailable."));
-        return;
+        throw new Error("Avatar canvas is unavailable.");
       }
       context.drawImage(image, geometry.sx, geometry.sy, geometry.side, geometry.side, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
-      resolve(canvas.toDataURL("image/jpeg", 0.86));
-    };
-    image.onerror = () => reject(new Error("This image could not be prepared."));
-    image.src = source;
+      return canvas.toDataURL("image/jpeg", 0.86);
   });
 }
 
 function readImageSize(source: string): Promise<ImageSize> {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
-    image.onerror = () => reject(new Error("This image could not be prepared."));
-    image.src = source;
-  });
+  return loadImage(source).then((image) => ({ width: image.naturalWidth, height: image.naturalHeight }));
 }
 
 export function AvatarEditor({ value, onChange }: AvatarEditorProps) {
@@ -50,6 +54,7 @@ export function AvatarEditor({ value, onChange }: AvatarEditorProps) {
   const [imageSize, setImageSize] = useState<ImageSize>();
   const [preview, setPreview] = useState<string | undefined>(value);
   const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(Boolean(value));
   const previewRef = useRef<HTMLDivElement>(null);
   const lastEmittedPreview = useRef<string>();
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -62,45 +67,65 @@ export function AvatarEditor({ value, onChange }: AvatarEditorProps) {
       return;
     }
     if (value === source) return;
-    if (source?.startsWith("blob:")) URL.revokeObjectURL(source);
     setSource(value);
     setCrop(DEFAULT_CROP);
     setPreview(value);
-  }, [value, source]);
+    setImageSize(undefined);
+    setIsLoading(false);
+    setError("");
+    // This effect responds only to saved-avatar prop changes. Draft source
+    // changes are handled by choose(), so selecting a file cannot be cleared.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
 
   useEffect(() => {
     if (!source) {
       setImageSize(undefined);
       setPreview(undefined);
+      setIsLoading(false);
       return;
     }
     let active = true;
+    setImageSize(undefined);
+    setIsLoading(true);
     void readImageSize(source).then((size) => {
       if (active) setImageSize(size);
     }).catch(() => {
-      if (active) setError("This image could not be prepared.");
+      if (active) {
+        setError("This image could not be read.");
+        setIsLoading(false);
+      }
     });
     return () => { active = false; };
   }, [source]);
 
   useEffect(() => {
-    if (!source) return;
+    if (!source) {
+      setPreview(undefined);
+      setIsLoading(false);
+      return;
+    }
     let active = true;
     // Reusing an already-saved centered 256px avatar avoids lossy re-encoding
     // on a profile reopen while retaining exact equality for edited crops.
     if (source === value && crop.scale === 1 && crop.offsetX === 0 && crop.offsetY === 0) {
       setPreview(source);
-      lastEmittedPreview.current = source;
-      onChange(source);
+      setIsLoading(false);
       return;
     }
+    setIsLoading(true);
     void renderAvatarCrop(source, crop).then((dataUrl) => {
       if (!active) return;
       setPreview(dataUrl);
+      setIsLoading(false);
+      setError("");
       lastEmittedPreview.current = dataUrl;
       onChange(dataUrl);
     }).catch(() => {
-      if (active) setError("This image could not be prepared.");
+      if (active) {
+        setIsLoading(false);
+        setError("This image could not be decoded.");
+      }
     });
     return () => { active = false; };
     // Parent callbacks are intentionally excluded from the crop pipeline.
@@ -113,13 +138,15 @@ export function AvatarEditor({ value, onChange }: AvatarEditorProps) {
 
   function choose(file?: File) {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setError("Choose an image file.");
+    if (!(file.type === "image/jpeg" || file.type === "image/png" || file.type === "image/webp")) {
+      setError("Choose a JPEG, PNG or WebP image.");
       return;
     }
-    if (source?.startsWith("blob:")) URL.revokeObjectURL(source);
     setSource(URL.createObjectURL(file));
     setCrop(DEFAULT_CROP);
+    setImageSize(undefined);
+    setPreview(undefined);
+    setIsLoading(true);
     setError("");
   }
 
@@ -194,14 +221,14 @@ export function AvatarEditor({ value, onChange }: AvatarEditorProps) {
   return <div className="space-y-3 rounded-lg border border-white/10 bg-night/45 p-3">
     <div className="flex items-center gap-3">
       <div ref={previewRef} role="img" tabIndex={0} aria-label="Avatar crop. Drag to reposition, use pinch or mouse wheel to zoom, or use arrow keys." onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onWheel={(event) => { event.preventDefault(); updateCrop({ scale: crop.scale - event.deltaY * 0.002 }); }} onKeyDown={keyboardMove} className="h-24 w-24 shrink-0 cursor-grab touch-none overflow-hidden rounded-full border border-aqua/35 bg-aqua/10 outline-none focus-visible:ring-2 focus-visible:ring-aqua active:cursor-grabbing">
-        {preview ? <img src={preview} alt="Profile avatar preview" draggable={false} className="h-full w-full select-none object-cover" /> : <span className="flex h-full items-center justify-center text-xs font-bold text-aqua">You</span>}
+        {preview ? <img src={preview} alt="Profile avatar preview" draggable={false} className="h-full w-full select-none object-cover" /> : isLoading ? <span className="flex h-full items-center justify-center text-xs font-bold text-white/60">Loading</span> : source ? <span className="flex h-full items-center justify-center px-2 text-center text-[10px] font-bold text-ember">Image unavailable</span> : <span className="flex h-full items-center justify-center text-xs font-bold text-aqua">You</span>}
       </div>
       <p className="min-w-0 flex-1 text-xs text-white/55">Drag to reposition · Pinch or scroll to zoom</p>
     </div>
-    <label className="flex h-11 cursor-pointer items-center justify-center rounded-md bg-white/[0.08] px-3 text-sm font-bold">{preview ? "Choose a different photo" : "Choose photo"}<input type="file" accept="image/*" className="sr-only" onChange={(event) => { choose(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
+    <label className="flex h-11 cursor-pointer items-center justify-center rounded-md bg-white/[0.08] px-3 text-sm font-bold">{preview ? "Choose a different photo" : "Choose photo"}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => { choose(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
     {source || preview ? <div className="flex flex-wrap items-center justify-between gap-2">
       <button type="button" onClick={() => setCrop(DEFAULT_CROP)} className="min-h-11 rounded-md px-3 text-xs font-semibold text-aqua underline">Reset crop</button>
-      <button type="button" onClick={() => { if (source?.startsWith("blob:")) URL.revokeObjectURL(source); setSource(undefined); setCrop(DEFAULT_CROP); onChange(undefined); }} className="min-h-11 rounded-md px-3 text-xs font-semibold text-ember underline">Remove photo</button>
+      <button type="button" onClick={() => { setSource(undefined); setCrop(DEFAULT_CROP); setImageSize(undefined); setPreview(undefined); setIsLoading(false); setError(""); onChange(undefined); }} className="min-h-11 rounded-md px-3 text-xs font-semibold text-ember underline">Remove photo</button>
     </div> : null}
     {error ? <p role="alert" className="text-sm text-ember">{error}</p> : null}
   </div>;
