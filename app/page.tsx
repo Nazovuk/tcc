@@ -1777,7 +1777,7 @@ function MetricsScreen({
       </div>
       <div className="space-y-4">
         <BodyWeightProgress state={state} today={localDateKey()} onSaveGoal={onSaveGoal} />
-        <VisualProgressPanel state={state} onSetBaseline={onSetVisualBaseline} onAddPhotoCheckIn={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onConfigureProvider={onConfigureProvider} />
+        <VisualProgressPanel state={state} onSetBaseline={onSetVisualBaseline} onAddPhotoCheckIn={(checkInId) => { setCheckInMessage(undefined); setEditingMeasurement(checkInId ? bodyCheckIns(state).find((item) => item.id === checkInId) : undefined); setMeasurementEditorOpen(true); }} onConfigureProvider={onConfigureProvider} />
         <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
         <MeasurementHistory state={state} onAddMeasurement={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onOpenMeasurement={(measurement) => { setCheckInMessage(undefined); setEditingMeasurement(measurement); setMeasurementEditorOpen(true); }} showAddAction={false} />
       </div>

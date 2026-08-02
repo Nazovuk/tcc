@@ -18,6 +18,14 @@ delete process.env.AI_PROVIDER_ENCRYPTION_KEY;
 assert.throws(() => credentials.encryptProviderKey("test-provider-key", "gemini-2.5-flash"), /AI_PROVIDER_ENCRYPTION_KEY/, "credential encryption fails closed without the master key");
 
 assert.match(route, /GEMINI_API_KEY|personal/);
+const settingsPanel = fs.readFileSync("components/ai-coach.tsx", "utf8");
+assert.match(settingsPanel, /Use TCC AI/);
+assert.match(settingsPanel, /Use the AI service configured by TCC/);
+assert.match(settingsPanel, /Personal key configured/);
+assert.match(settingsPanel, /Needs attention/);
+assert.match(settingsPanel, /providerStatusCache/);
+assert.doesNotMatch(settingsPanel, /Use TCC-managed AI/);
+assert.doesNotMatch(settingsPanel, /App-managed/);
 assert.match(route, /upsertStoredProviderCredential/);
 assert.match(route, /maskProviderKey\(apiKey\)/);
 assert.match(provider, /GoogleGenAI/);
