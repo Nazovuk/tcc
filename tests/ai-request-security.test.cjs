@@ -130,6 +130,12 @@ async function main() {
   assert.match(provider, /managedAIEligibility\(selected, current\.id/);
   assert.match(coach, /recordAISecurityEvent\("provider-started"/);
   assert.match(coach, /createAICoachDiagnostics/);
+  assert.match(coach, /createAICoachProvider\(diagnostics, payload\.provider, payload\.model\)/, "provider entry receives request diagnostics without payload content");
+  const providerModule = fs.readFileSync("lib/ai-coach-provider.ts", "utf8");
+  assert.match(providerModule, /\[tcc-ai-coach-provider-entry\]/);
+  assert.match(providerModule, /entry-1/);
+  assert.match(providerModule, /\[tcc-ai-coach-entry-exception\]/);
+  assert.doesNotMatch(providerModule, /JSON\.stringify\(payload\)|console\.(info|error)\([^\n]*(prompt|evidence|report|apiKey)/i, "provider entry diagnostics do not log provider inputs");
   assert.match(coach, /diagnostics\.captureException\(error, safeCoachExceptionDiagnostic\(error\)\)/, "the provider boundary records safe uncaught-exception diagnostics");
   assert.match(fs.readFileSync("lib/ai-coach-diagnostics.ts", "utf8"), /file:/);
   assert.match(fs.readFileSync("lib/ai-coach-diagnostics.ts", "utf8"), /line:/);

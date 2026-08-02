@@ -1,5 +1,5 @@
 import { AICoachRequestPayload, AICoachReportContent, createSafetyLimitedAICoachReportContent, isAICoachReportContent, providerReportIsSafeAndGrounded } from "@/lib/ai-coach";
-import { AIProviderError, generateAIRequest, generateStructuredJson, managedProviderStatus, resolveAIProvider } from "@/lib/ai-provider";
+import { AIProviderError, generateAIRequest, generateStructuredJson, managedProviderStatus, resolveAIProvider, type AIProviderName } from "@/lib/ai-provider";
 import { AI_COACH_SYSTEM_PROMPT, buildAICoachPrompt } from "@/lib/ai/prompts/ai-coach";
 import type { AIImageInput } from "@/lib/ai/prompts/types";
 import type { AICoachDiagnostics } from "@/lib/ai-coach-diagnostics";
@@ -191,6 +191,49 @@ export class AICoachProviderError extends Error {
   }
 }
 
+function providerEntryLocation(): { file: string; line: number } {
+  const stack = new Error().stack || "";
+  const match = stack.match(/(?:at\s+.*?\()?([^()\s]*ai-coach-provider\.ts):([0-9]+):[0-9]+\)?/);
+  return { file: "ai-coach-provider.ts", line: match ? Number(match[2]) : 0 };
+}
+
+function safeProviderEntryValue(value: string | undefined, fallback: string): string {
+  return value && /^[A-Za-z0-9._:-]{1,120}$/.test(value) ? value : fallback;
+}
+
+function safeProviderEntryName(value: unknown, fallback: string): string {
+  return typeof value === "string" && /^[A-Za-z0-9._:-]{1,120}$/.test(value) ? value : fallback;
+}
+
+function providerEntryMessage(error: unknown): string {
+  if (error instanceof AICoachProviderError) return "The AI provider request failed.";
+  if (error instanceof Error && error.name === "AbortError") return "The AI provider timed out.";
+  return "Unhandled AI Coach provider entry exception.";
+}
+
+function logProviderEntry(diagnostics: AICoachDiagnostics | undefined, provider: AIProviderName | undefined, model: string | undefined, entry?: string): void {
+  const location = providerEntryLocation();
+  console.info("[tcc-ai-coach-provider-entry]", {
+    ...(entry ? { entry } : {}),
+    requestId: diagnostics?.requestId || "unavailable",
+    provider: safeProviderEntryValue(provider, "gemini"),
+    model: safeProviderEntryValue(model, "default"),
+    file: location.file,
+    line: location.line
+  });
+}
+
+function logProviderEntryException(error: unknown): void {
+  const location = providerEntryLocation();
+  console.error("[tcc-ai-coach-entry-exception]", {
+    file: location.file,
+    line: location.line,
+    exceptionType: safeProviderEntryName(error && typeof error === "object" && "constructor" in error && error.constructor && typeof error.constructor === "function" ? error.constructor.name : typeof error, "UnknownError"),
+    exceptionName: safeProviderEntryName(error instanceof Error ? error.name : undefined, "UnknownError"),
+    safeMessage: providerEntryMessage(error)
+  });
+}
+
 export interface AICoachProvider {
   readonly label: string;
   generate(payload: AICoachRequestPayload, userId?: string, diagnostics?: AICoachDiagnostics): Promise<AICoachReportContent>;
@@ -337,11 +380,17 @@ class UnifiedAICoachProvider implements AICoachProvider {
   readonly label = "Configured AI provider";
   constructor(private readonly fetchImplementation: typeof fetch = fetch) {}
   async generate(payload: AICoachRequestPayload, userId?: string, diagnostics?: AICoachDiagnostics): Promise<AICoachReportContent> {
+    logProviderEntry(diagnostics, payload.provider, payload.model);
+    logProviderEntry(diagnostics, payload.provider, payload.model, "entry-1");
     const startedAt = Date.now();
+    logProviderEntry(diagnostics, payload.provider, payload.model, "entry-2");
     let stage: "prompt-construction" | "schema-validation" | "grounding-validation" | "safety-validation" = "prompt-construction";
+    logProviderEntry(diagnostics, payload.provider, payload.model, "entry-3");
     try {
       diagnostics?.stageStart("provider-adapter-selection");
+      logProviderEntry(diagnostics, payload.provider, payload.model, "entry-4");
       const resolution = await resolveAIProvider(userId, payload.provider, payload.providerMode, payload.model, "ai-coach");
+      logProviderEntry(diagnostics, payload.provider, payload.model, "entry-5");
       if (!resolution) {
         diagnostics?.stageFailed("provider-adapter-selection", { durationMs: Date.now() - startedAt, errorCategory: "configuration", providerCode: "NOT_CONFIGURED" });
         throw new AICoachProviderError("NOT_CONFIGURED", "AI Coach is not configured.");
@@ -352,8 +401,11 @@ class UnifiedAICoachProvider implements AICoachProvider {
         const match = photo.dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
         return match ? { mimeType: match[1] as "image/jpeg" | "image/png" | "image/webp", bytes: Buffer.from(match[2], "base64") } : undefined;
       }).filter((photo): photo is AIImageInput => photo !== undefined);
+      logProviderEntry(diagnostics, payload.provider, payload.model, "entry-6");
       const request = buildAICoachPrompt({ snapshot: payload.snapshot, images, responseSchema: AI_COACH_REPORT_SCHEMA as Record<string, unknown> });
+      logProviderEntry(diagnostics, payload.provider, payload.model, "entry-7");
       diagnostics?.stageSuccess("prompt-construction", { durationMs: Date.now() - startedAt });
+      logProviderEntry(diagnostics, payload.provider, payload.model, "entry-8");
       const result = await generateAIRequest({ resolution, request, fetchImplementation: this.fetchImplementation, diagnostics });
       stage = "schema-validation";
       diagnostics?.stageStart("schema-validation");
@@ -375,6 +427,7 @@ class UnifiedAICoachProvider implements AICoachProvider {
       diagnostics?.stageSuccess("safety-validation", { durationMs: Date.now() - startedAt, ...(safeResult === result ? {} : { errorCategory: "safety" as const, validationError: "safety-limited-report", validationCategory: "safety-limited-report" }) });
       return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 2, schemaVersion: 3 };
     } catch (error) {
+      if (!diagnostics?.hasCapturedException()) logProviderEntryException(error);
       if (error instanceof AIProviderError) {
         if (!diagnostics?.hasCapturedException()) {
           diagnostics?.stageFailed("provider-adapter-selection", {
@@ -397,6 +450,15 @@ class UnifiedAICoachProvider implements AICoachProvider {
   }
 }
 
-export function createAICoachProvider(): AICoachProvider {
-  return new UnifiedAICoachProvider();
+export function createAICoachProvider(diagnostics?: AICoachDiagnostics, provider?: AIProviderName, model?: string): AICoachProvider {
+  try {
+    logProviderEntry(diagnostics, provider, model);
+    logProviderEntry(diagnostics, provider, model, "entry-1");
+    const instance = new UnifiedAICoachProvider();
+    logProviderEntry(diagnostics, provider, model, "entry-2");
+    return instance;
+  } catch (error) {
+    logProviderEntryException(error);
+    throw error;
+  }
 }

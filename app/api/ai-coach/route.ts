@@ -121,7 +121,7 @@ async function generateReport(
   const report = configuration.mockMode
     ? createMockAICoachReport(payload.snapshot, payload.fingerprint, generatedAt, payload.photos)
     : {
-        ...(await createAICoachProvider().generate(payload, userId, diagnostics)),
+        ...(await createAICoachProvider(diagnostics, payload.provider, payload.model).generate(payload, userId, diagnostics)),
         id: crypto.randomUUID(),
         generatedAt,
         periodStart: payload.snapshot.currentPeriod.periodStart,
