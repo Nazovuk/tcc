@@ -42,6 +42,8 @@ export async function POST(request: NextRequest) {
 
     const admin = createSupabaseAdminClient();
     await deleteUserVisualPhotoObjects(admin, user.id);
+    const { error: reportError } = await admin.from("visual_progress_ai_reports").delete().eq("user_id", user.id);
+    if (reportError) throw reportError;
     const { error: profileError } = await admin.from("profiles").delete().eq("user_id", user.id);
     if (profileError) throw profileError;
     const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);

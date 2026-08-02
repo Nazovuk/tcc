@@ -56,4 +56,4 @@ Google Health verification is automatic when its detail dialog opens and verific
 
 ## Visual Progress audit note
 
-The Visual Progress implementation follows the established card and dialog language while keeping the photo surface quiet. Capture is optional, comparisons are explicit, and no AI or inferred body-composition status is shown. Storage paths and signed URLs remain server-side concerns; the UI receives only an expiring URL when a user opens a comparison.
+The Visual Progress implementation follows the established card and dialog language while keeping the photo surface quiet. Capture is optional, comparisons are explicit, and Visual Progress AI is separately opted in with a consent dialog and cautious structured observations only; no inferred body-composition status is shown. Storage paths, provider calls and signed URLs remain server-side concerns; the UI receives only an expiring URL when a user opens a comparison.

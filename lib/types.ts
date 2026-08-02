@@ -327,6 +327,8 @@ export interface AICoachReport {
 
 export interface AICoachPreferences {
   enabled: boolean;
+  /** Separate opt-in for the Visual Progress photo-analysis flow. */
+  visualProgressAIEnabled?: boolean;
   includeBodyMeasurements: boolean;
   includeWorkoutHistory: boolean;
   includeWeeklyVolumeAudit: boolean;

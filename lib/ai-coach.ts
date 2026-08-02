@@ -21,6 +21,7 @@ export const AI_COACH_MAX_REPORT_HISTORY = 26;
 export const defaultAICoachState: AICoachState = {
   preferences: {
     enabled: false,
+    visualProgressAIEnabled: false,
     includeBodyMeasurements: true,
     includeWorkoutHistory: true,
     includeWeeklyVolumeAudit: true,
@@ -398,6 +399,7 @@ export function normalizeAICoachState(value?: Partial<AICoachState>): AICoachSta
   return {
     preferences: {
       ...preferences,
+      visualProgressAIEnabled: value?.preferences?.visualProgressAIEnabled ?? false,
       includeProgressPhotos: value?.preferences?.includeProgressPhotos ?? false
     },
     provider: {

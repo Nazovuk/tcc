@@ -805,6 +805,12 @@ export function AICoachSettingsPanel({
           onChange={(value) => updatePreference("enabled", value)}
         />
         <PreferenceToggle
+          label="Visual Progress AI"
+          description="Off by default; requires separate confirmation before each photo analysis"
+          checked={Boolean(preferences.visualProgressAIEnabled)}
+          onChange={(value) => updatePreference("visualProgressAIEnabled", value)}
+        />
+        <PreferenceToggle
           label="Body measurements"
           checked={preferences.includeBodyMeasurements}
           onChange={(value) => updatePreference("includeBodyMeasurements", value)}
@@ -852,6 +858,7 @@ export function AICoachSettingsPanel({
             setConfirmDelete(true);
             return;
           }
+          void fetch("/api/visual-progress/analyse", { method: "DELETE" }).catch(() => undefined);
           setState((current) => ({ ...current, aiCoach: deleteAICoachHistory(current.aiCoach) }));
           setConfirmDelete(false);
         }}

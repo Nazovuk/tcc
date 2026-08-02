@@ -2,7 +2,7 @@
 
 ## Scope
 
-Visual Progress is a private, manual photo check-in feature. This sprint does not call Gemini, OpenAI, or any other vision provider and does not estimate body fat, posture, or physique change.
+Visual Progress is a private, manual photo check-in feature with a separate, opt-in AI comparison flow. Numeric TCC calculations remain code-owned; the provider may return only cautious observations about visible differences and never estimates body fat, posture metrics, or physique measurements.
 
 ## Canonical model
 
@@ -12,7 +12,7 @@ Legacy photo fields remain readable for migration compatibility. New uploads nev
 
 ## Capture and processing
 
-The editor offers optional Front, Side, and Back slots. Guidance asks the user to stand naturally, keep the full body visible, use similar lighting/clothing/camera height/distance, avoid a training pump, and not pull the stomach in. The acknowledgement is local UI state only and does not grant AI-analysis consent.
+The editor offers optional Front, Side, and Back slots. Guidance asks the user to stand naturally, keep the full body visible, use similar lighting/clothing/camera height/distance, avoid a training pump, and not pull the stomach in. The acknowledgement is local UI state only and does not grant AI-analysis consent. Visual Progress AI is disabled by default and requires a separate confirmation immediately before each analysis.
 
 The browser uses an EXIF-aware canvas to cap the longest edge at 1600px, encode JPEG at quality 0.88, and remove source metadata before upload. The server validates MIME type, signature, dimensions, and a 10MB limit. SVG is rejected. No visual alteration or generative edit is performed.
 
@@ -32,4 +32,4 @@ Cloud sync carries only `visual_photos` metadata and never image bytes or signed
 
 ## Future vision integration
 
-Any future provider must be a separate, explicit opt-in action with separate consent, a clear data boundary, and no automatic programme or body-fat changes. This sprint leaves that boundary disabled.
+The current provider integration is deliberately narrow: it receives only matched private photo pairs and sanitized recorded context through the authenticated server route. It cannot change programme, body, progression or health data. Future providers must preserve the same explicit opt-in, consent, server-side boundary and validated report schema.

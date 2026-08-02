@@ -5,6 +5,7 @@ import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { canonicalBodyCheckIns } from "@/lib/body-checkins";
 import { visualComparisonState, visualPhotoViews } from "@/lib/visual-progress";
 import type { AppState, BodyMeasurement, ProgressPhotoView } from "@/lib/types";
+import type { VisualProgressReport } from "@/lib/visual-progress-ai";
 
 const labels: Record<ProgressPhotoView, string> = { front: "Front", side: "Side", back: "Back" };
 
@@ -15,14 +16,67 @@ export function VisualProgressPanel({ state, onSetBaseline }: { state: AppState;
   const latest = comparison.kind === "ready" ? comparison.latest : null;
   const [compareOpen, setCompareOpen] = useState(false);
   const [view, setView] = useState<ProgressPhotoView>("front");
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [report, setReport] = useState<VisualProgressReport>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [providerConfigured, setProviderConfigured] = useState<boolean | undefined>();
+  const matchedViews = baseline && latest ? visualPhotoViews(baseline).filter((item) => visualPhotoViews(latest).includes(item)) : [];
+  const canAnalyse = Boolean(baseline && latest && baseline.id !== latest.id && matchedViews.length && state.aiCoach.preferences.visualProgressAIEnabled && state.aiCoach.preferences.includeProgressPhotos);
+  const context = baseline && latest ? {
+    baseline: { date: baseline.date, weightKg: baseline.bodyWeightKg, waistCm: baseline.waistCm, chestCm: baseline.chestCm, neckCm: baseline.neckCm, thighCm: baseline.leftThighCm, bodyFatPct: baseline.bodyFatPct },
+    comparison: { date: latest.date, weightKg: latest.bodyWeightKg, waistCm: latest.waistCm, chestCm: latest.chestCm, neckCm: latest.neckCm, thighCm: latest.leftThighCm, bodyFatPct: latest.bodyFatPct },
+    weightChangeKg: latest.bodyWeightKg - baseline.bodyWeightKg,
+    waistChangeCm: latest.waistCm - baseline.waistCm,
+    elapsedDays: Math.max(1, Math.round((Date.parse(`${latest.date}T12:00:00Z`) - Date.parse(`${baseline.date}T12:00:00Z`)) / 86_400_000)),
+    workoutCompletion: undefined,
+    strengthTrend: undefined,
+    sleepSummary: undefined,
+    stepsSummary: undefined
+  } : undefined;
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/ai-coach", { cache: "no-store" }).then((response) => response.json() as Promise<{ configured?: boolean }>).then((value) => { if (active) setProviderConfigured(Boolean(value.configured)); }).catch(() => { if (active) setProviderConfigured(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!baseline || !latest || baseline.id === latest.id || !state.aiCoach.preferences.retainAnalysisHistory) return;
+    let active = true;
+    fetch(`/api/visual-progress/analyse?baseline=${encodeURIComponent(baseline.id)}&comparison=${encodeURIComponent(latest.id)}`, { cache: "no-store" }).then((response) => response.ok ? response.json() as Promise<{ report?: VisualProgressReport }> : Promise.reject(new Error("report"))).then((value) => { if (active && value.report) setReport(value.report); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [baseline, latest, state.aiCoach.preferences.retainAnalysisHistory]);
+
+  async function analyse(force = false) {
+    if (!baseline || !latest || !context || !matchedViews.length) return;
+    setLoading(true); setError(""); setNotice(""); setConsentOpen(false);
+    try {
+      const response = await fetch("/api/visual-progress/analyse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ consent: true, visualProgressAiEnabled: Boolean(state.aiCoach.preferences.visualProgressAIEnabled), progressPhotosEnabled: Boolean(state.aiCoach.preferences.includeProgressPhotos), retainReportHistory: Boolean(state.aiCoach.preferences.retainAnalysisHistory), force, baselineCheckInId: baseline.id, comparisonCheckInId: latest.id, context }) });
+      const result = await response.json() as { ok?: boolean; report?: VisualProgressReport; cached?: boolean; stored?: boolean; message?: string };
+      if (!response.ok || !result.ok || !result.report) { setError(result.message || "Visual progress analysis failed."); return; }
+      setReport(result.report); setNotice(result.cached ? "The existing report was reused." : result.stored ? "Analysis completed and saved securely." : "Analysis completed for this session."); setReportOpen(true);
+    } catch { setError("Visual progress analysis failed. Your check-ins were not changed."); } finally { setLoading(false); }
+  }
 
   return <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-lg font-bold">Visual Progress</h3><p className="mt-1 text-sm text-white/60">Private, standardised photo check-ins for your own comparison.</p></div><span className="rounded-full border border-aqua/25 bg-aqua/10 px-2 py-1 text-xs text-aqua">No AI analysis</span></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-lg font-bold">Visual Progress</h3><p className="mt-1 text-sm text-white/60">Private, standardised photo check-ins for your own comparison.</p></div><span className="rounded-full border border-aqua/25 bg-aqua/10 px-2 py-1 text-xs text-aqua">Private photos</span></div>
     {comparison.kind === "empty" ? <div className="mt-4 rounded-md border border-dashed border-white/15 p-4"><p className="font-semibold">Add standardised photos to compare physical changes over time.</p><p className="mt-1 text-sm text-white/55">Use Add Check-in to attach optional front, side or back photos.</p></div> : null}
     {comparison.kind === "single" ? <div className="mt-4 rounded-md border border-aqua/20 bg-aqua/10 p-4"><p className="font-semibold">Baseline photo check-in ready</p><p className="mt-1 text-sm text-white/60">Add another photographed check-in to begin comparison.</p><p className="mt-2 text-xs text-white/50">{comparison.photographed[0].date} · {visualPhotoViews(comparison.photographed[0]).map((item) => labels[item]).join(" · ")}</p></div> : null}
-    {comparison.kind === "ready" && latest ? <div className="mt-4 space-y-3"><div className="grid grid-cols-2 gap-2 text-sm"><div className="rounded-md bg-night/60 p-3"><span className="block text-xs text-white/50">Baseline</span><strong>{baseline?.date || "Not selected"}</strong></div><div className="rounded-md bg-night/60 p-3"><span className="block text-xs text-white/50">Latest</span><strong>{latest.date}</strong></div></div><p className="text-sm text-white/60">{comparison.photographed.length} photographed check-ins · {visualPhotoViews(latest).map((item) => labels[item]).join(" · ") || "No view metadata"}</p><div className="flex flex-wrap gap-2">{baseline ? <button type="button" onClick={() => setCompareOpen(true)} className="h-11 rounded-md bg-aqua px-4 font-bold text-night">Compare photos</button> : <button type="button" onClick={() => onSetBaseline(comparison.photographed[0].id)} className="h-11 rounded-md bg-aqua px-4 font-bold text-night">Use earliest as baseline</button>}{baseline ? <button type="button" onClick={() => onSetBaseline(null)} className="h-11 rounded-md bg-white/10 px-4 font-bold">Clear baseline</button> : null}</div></div> : null}
+    {comparison.kind === "ready" && latest ? <div className="mt-4 space-y-3"><div className="grid grid-cols-2 gap-2 text-sm"><div className="rounded-md bg-night/60 p-3"><span className="block text-xs text-white/50">Baseline</span><strong>{baseline?.date || "Not selected"}</strong></div><div className="rounded-md bg-night/60 p-3"><span className="block text-xs text-white/50">Latest</span><strong>{latest.date}</strong></div></div><p className="text-sm text-white/60">{comparison.photographed.length} photographed check-ins · {visualPhotoViews(latest).map((item) => labels[item]).join(" · ") || "No view metadata"}</p><div className="flex flex-wrap gap-2">{baseline ? <button type="button" onClick={() => setCompareOpen(true)} className="h-11 rounded-md bg-aqua px-4 font-bold text-night">Compare photos</button> : <button type="button" onClick={() => onSetBaseline(comparison.photographed[0].id)} className="h-11 rounded-md bg-aqua px-4 font-bold text-night">Use earliest as baseline</button>}{baseline ? <button type="button" onClick={() => onSetBaseline(null)} className="h-11 rounded-md bg-white/10 px-4 font-bold">Clear baseline</button> : null}</div>{canAnalyse ? <div className="rounded-md border border-aqua/20 bg-aqua/[0.05] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold">AI Progress Analysis</p><p className="mt-1 text-xs text-white/55">{report ? "A saved analysis is available." : "Compare matched views with a cautious visual summary."}</p></div>{report ? <button type="button" onClick={() => setReportOpen(true)} className="h-10 rounded-md bg-white/10 px-3 text-sm font-bold">View report</button> : <button type="button" disabled={loading} onClick={() => setConsentOpen(true)} className="h-10 rounded-md bg-aqua px-3 text-sm font-bold text-night disabled:opacity-50">{loading ? "Analysing..." : "Analyse progress"}</button>}</div>{error ? <p role="alert" className="mt-2 text-sm text-ember">{error}</p> : null}{notice ? <p role="status" className="mt-2 text-xs text-white/60">{notice}</p> : null}</div> : providerConfigured === false && baseline && latest ? <p className="rounded-md border border-white/10 bg-night/50 p-3 text-sm text-white/60">AI analysis is not configured.</p> : null}</div> : null}
+    {consentOpen && baseline && latest && context ? <ResponsiveDialog title="Analyse progress photos" description="Review this one-time sharing decision before anything leaves TCC." onClose={() => setConsentOpen(false)} footer={<div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setConsentOpen(false)} className="h-11 rounded-md bg-white/10 font-bold">Cancel</button><button type="button" onClick={() => void analyse(false)} className="h-11 rounded-md bg-aqua font-bold text-night">I agree and analyse</button></div>}><div className="space-y-3 text-sm text-white/70"><p><strong className="text-white">{baseline.date} → {latest.date}</strong></p><p>Matched views: {matchedViews.map((item) => labels[item]).join(", ")}. Only these paired photos will be sent.</p><p>Numeric context: weight, waist and available recorded measurements for these dates. Missing values remain absent. Workout, strength, sleep and steps context is included only when available.</p><p>Provider: {VISUAL_PROVIDER_LABEL}. Photos are downloaded from private storage by the server and sent only for this analysis. This is not a medical assessment.</p></div></ResponsiveDialog> : null}
+    {reportOpen && report ? <VisualProgressReportDialog report={report} onClose={() => setReportOpen(false)} onAnalyseAgain={() => void analyse(true)} loading={loading} /> : null}
     {compareOpen && baseline && latest ? <PhotoComparisonDialog baseline={baseline} latest={latest} view={view} onViewChange={setView} onClose={() => setCompareOpen(false)} /> : null}
   </section>;
+}
+
+const VISUAL_PROVIDER_LABEL = "OpenAI API";
+
+function VisualProgressReportDialog({ report, onClose, onAnalyseAgain, loading }: { report: VisualProgressReport; onClose: () => void; onAnalyseAgain: () => void; loading: boolean }) {
+  const group = (title: string, items: Array<{ area: string; observation: string; confidence: string }>) => items.length ? <section><h4 className="font-bold">{title}</h4><ul className="mt-2 space-y-2 text-sm text-white/70">{items.map((item, index) => <li key={`${item.area}-${index}`}>{item.observation} <span className="text-xs text-white/45">({item.confidence})</span></li>)}</ul></section> : null;
+  return <ResponsiveDialog title="AI Progress Analysis" description="Cautious visual observations based on the selected matched views." onClose={onClose} footer={<div className="grid grid-cols-2 gap-2"><button type="button" onClick={onClose} className="h-11 rounded-md bg-white/10 font-bold">Close</button><button type="button" disabled={loading} onClick={onAnalyseAgain} className="h-11 rounded-md bg-aqua font-bold text-night">{loading ? "Analysing..." : "Analyse again"}</button></div>}><div className="space-y-4"><div className="rounded-md border border-aqua/25 bg-aqua/10 p-3"><p className="font-semibold">{report.summary}</p><p className="mt-1 text-xs text-white/60">Views: {report.viewsAnalysed.map((view) => labels[view]).join(", ")} · Confidence: {report.confidence}</p></div>{group("Visible changes", report.visibleChanges)}{group("Improved areas", report.areasImproved)}{group("Stable areas", report.areasStable)}{group("Attention areas", report.areasNeedingAttention)}{group("Posture observations", report.postureObservations)}{group("Composition observations", report.compositionObservations)}{report.recommendations.length ? <section><h4 className="font-bold">Recommendations</h4><ul className="mt-2 space-y-2 text-sm text-white/70">{report.recommendations.map((item) => <li key={item}>{item}</li>)}</ul></section> : null}{report.limitations.length ? <section><h4 className="font-bold">Limitations</h4><ul className="mt-2 space-y-2 text-sm text-white/60">{report.limitations.map((item) => <li key={item}>{item}</li>)}</ul></section> : null}{report.safetyFlags.length ? <section><h4 className="font-bold">Safety</h4><ul className="mt-2 space-y-2 text-sm text-ember">{report.safetyFlags.map((item) => <li key={item}>{item}</li>)}</ul></section> : null}</div></ResponsiveDialog>;
 }
 
 function PhotoComparisonDialog({ baseline, latest, view, onViewChange, onClose }: { baseline: BodyMeasurement; latest: BodyMeasurement; view: ProgressPhotoView; onViewChange: (view: ProgressPhotoView) => void; onClose: () => void }) {
