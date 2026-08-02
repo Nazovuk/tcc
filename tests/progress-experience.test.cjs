@@ -63,5 +63,17 @@ assert.match(dashboard, /Initial Assessment/, "Body analytics provides a baselin
 assert.match(dashboard, /body-analytics-fill/, "Body analytics chart includes a restrained area fill");
 assert.match(dashboard, /role=\"button\" tabIndex=\{0\}/, "Body analytics points support keyboard and touch selection");
 assert.match(dashboard, /Average weekly change/, "Body analytics interpretation is deterministic and explanatory");
+assert.match(dashboard, /BODY_ANALYTICS_PRIMARY_METRICS/, "Weight, Waist and Body Fat use a dedicated primary metric control");
+assert.match(dashboard, /BODY_ANALYTICS_SECONDARY_METRICS/, "secondary body measurements are separated from primary controls");
+assert.match(dashboard, /More metrics/, "secondary measurements are accessed through one compact control");
+assert.match(dashboard, /Left upper arm/, "More metrics exposes left upper arm independently");
+assert.match(dashboard, /Right upper arm/, "More metrics exposes right upper arm independently");
+assert.match(dashboard, /Left thigh/, "More metrics exposes left thigh independently");
+assert.match(dashboard, /Right thigh/, "More metrics exposes right thigh independently");
+assert.match(dashboard, /pointChangeLabel/, "chart point details include the change from the previous point");
+assert.match(dashboard, /onPointerEnter/, "desktop pointer hover reveals chart-point details");
+assert.match(dashboard, /onClick=\{\(event\) => \{ event\.stopPropagation\(\); setActivePoint\(index\); \}\}/, "mobile taps select and retain a chart point");
+assert.match(dashboard, /aria-label=\{`\$\{formatDate/, "chart points expose date, value, change and source to assistive technology");
+assert.match(dashboard, /At least two observations are needed to show a trend/, "single-point charts remain honest");
 
 console.log("progress experience tests passed");
