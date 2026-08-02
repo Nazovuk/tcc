@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
+import { TccPageHeader } from "@/components/tcc-ui";
 import { programmeHubData } from "@/lib/programme-hub";
 import { AppState } from "@/lib/types";
 
@@ -11,17 +12,17 @@ function formatDate(date: string) {
 export function ProgrammeHub({ state, today, onManageProgrammes }: { state: AppState; today: string; onManageProgrammes: () => void }) {
   const programme = programmeHubData(state, today);
   return (
-    <section className="space-y-4 pt-4">
-      <h2 className="text-2xl font-bold">Plan</h2>
+    <section className="tcc-reading-width space-y-4 pt-4 lg:max-w-5xl">
+      <TccPageHeader title="Plan" description="Your active training week, upcoming workout and programme details." />
 
-      <section className="rounded-lg border border-moss/30 bg-moss/10 p-4">
+      <section className="rounded-lg border border-moss/30 bg-moss/10 p-4 shadow-[0_12px_32px_rgba(0,0,0,.14)]">
         <h3 className="text-xl font-bold">{programme.programmeName || "No active programme"}</h3>
         {programme.programmeName ? <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm"><span><span className="text-white/55">Week</span> <strong>{programme.currentWeek}</strong></span><span><strong>{programme.weeklyCompletion.completed} of {programme.weeklyCompletion.planned}</strong> <span className="text-white/55">completed</span></span></div> : <p className="mt-3 text-sm text-white/60">Add programme sessions to see your weekly structure.</p>}
         <div className="mt-3 border-t border-moss/20 pt-3 text-sm"><span className="text-xs font-bold uppercase tracking-[0.12em] text-moss">Next</span><p className="mt-1 font-bold">{programme.next ? `${formatDate(programme.next.date)} · ${programme.next.template.title}` : "No scheduled workout"}</p></div>
       </section>
 
-      <details open className="rounded-lg border border-white/10 bg-white/[0.06]">
-        <summary className="cursor-pointer list-none px-4 py-4 font-bold"><span className="flex items-center justify-between gap-3">Weekly Plan <span className="text-xs font-medium text-white/55">{programme.weeklyCompletion.completed}/{programme.weeklyCompletion.planned}</span></span></summary>
+      <details open className="rounded-lg border border-white/10 bg-white/[0.06] shadow-[0_12px_32px_rgba(0,0,0,.14)]">
+        <summary className="tcc-focus cursor-pointer list-none px-4 py-4 font-bold [&::-webkit-details-marker]:hidden"><span className="flex items-center justify-between gap-3">Weekly Plan <span className="text-xs font-medium text-white/55">{programme.weeklyCompletion.completed}/{programme.weeklyCompletion.planned}</span></span></summary>
         <div className="border-t border-white/10 px-3 py-2">
           {programme.week.map((day) => <details key={day.date} className={`border-b border-white/10 last:border-b-0 ${day.isToday ? "border-l-2 border-l-aqua bg-aqua/[0.07]" : ""}`}>
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-2 py-3"><span className="flex min-w-0 items-center gap-3"><span className={`w-8 text-xs font-bold ${day.isToday ? "text-aqua" : "text-white/70"}`}>{day.dayLabel}</span><span className="truncate font-semibold">{day.template?.title || "Rest / Walking Day"}</span></span><span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-bold ${day.completed ? "bg-moss/15 text-moss" : day.isToday ? "bg-aqua/15 text-aqua" : "bg-white/[0.07] text-white/55"}`}>{day.completed ? "Complete" : day.isToday ? "Today" : day.template?.optional ? "Optional" : day.template ? "Scheduled" : "Rest"}</span></summary>
@@ -30,10 +31,10 @@ export function ProgrammeHub({ state, today, onManageProgrammes }: { state: AppS
         </div>
       </details>
 
-      <button type="button" onClick={onManageProgrammes} className="flex h-12 w-full items-center justify-between rounded-lg border border-aqua/35 bg-aqua/10 px-4 font-bold text-aqua"><span>Manage programmes</span><ChevronRight size={17} /></button>
+      <button type="button" onClick={onManageProgrammes} className="tcc-btn tcc-btn-outline tcc-focus flex w-full justify-between px-4"><span>Manage programmes</span><ChevronRight size={17} /></button>
 
       <details className="rounded-lg border border-white/10 bg-white/[0.06]">
-        <summary className="cursor-pointer list-none px-4 py-4 font-bold"><span className="flex items-center justify-between">Programme Statistics <ChevronRight size={17} className="text-white/50" /></span></summary>
+        <summary className="tcc-focus cursor-pointer list-none px-4 py-4 font-bold [&::-webkit-details-marker]:hidden"><span className="flex items-center justify-between">Programme Statistics <ChevronRight size={17} className="text-white/50" /></span></summary>
         <div className="grid grid-cols-3 gap-2 border-t border-white/10 p-4"><Summary label="This week" value={`${programme.weeklyCompletion.completed} / ${programme.weeklyCompletion.planned} workouts`} /><Summary label="Completed" value={`${programme.completedWorkouts} workouts`} /><Summary label="Consistency" value={`${programme.consistency}%`} /></div>
       </details>
     </section>

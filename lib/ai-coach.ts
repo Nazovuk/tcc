@@ -1,6 +1,6 @@
 import { attemptedWorkingWeight, completedWorkingWeight, localWeekBounds, volumeAudit } from "@/lib/training";
 import { checkInsAsLegacyMetrics, bodyCheckIns } from "@/lib/body-checkins";
-import { initialAssessmentObservation, mergeBodyWeightObservations } from "@/lib/body-weight";
+import { unifiedWeightTimeline } from "@/lib/body-timeline";
 import {
   AICoachConfidence,
   AICoachEvidence,
@@ -308,8 +308,9 @@ export function buildAICoachSnapshot(
   const previousEnd = shiftDate(periodStart, -1);
   const previousStart = shiftDate(previousEnd, -6);
   const canonicalMetrics = checkInsAsLegacyMetrics(bodyCheckIns(state));
-  const baselineObservation = initialAssessmentObservation(state);
-  const unifiedWeights = mergeBodyWeightObservations(state);
+  const weightTimeline = unifiedWeightTimeline(state);
+  const baselineObservation = weightTimeline.initialAssessment;
+  const unifiedWeights = weightTimeline.observations;
   const sortedMetrics = [...canonicalMetrics].sort((a, b) => a.date.localeCompare(b.date));
   const firstMetric = sortedMetrics.at(0);
   const latestMetric = sortedMetrics.at(-1);

@@ -61,24 +61,28 @@ function localWeekBounds(date: string): { start: string; end: string } {
   return { start: localDateKey(start), end: localDateKey(end) };
 }
 
+/** Counts distinct completed programme sessions within a physical-date range. */
+export function completedTemplateSessionCount(
+  sessions: WorkoutSession[],
+  templates: WorkoutTemplate[],
+  start: string,
+  end: string
+): number {
+  const templateIds = new Set(templates.map((template) => template.id));
+  return new Set(
+    sessions
+      .filter((session) => session.completed && session.date >= start && session.date <= end && templateIds.has(session.templateId))
+      .map((session) => `${session.date}:${session.templateId}`)
+  ).size;
+}
+
 export function weekSessionSummary(
   templates: WorkoutTemplate[],
   sessions: WorkoutSession[],
   date: string
 ): { completed: number; planned: number } {
   const { start, end } = localWeekBounds(date);
-  const templateIds = new Set(templates.map((template) => template.id));
-  const completed = new Set(
-    sessions
-      .filter(
-        (session) =>
-          session.completed &&
-          session.date >= start &&
-          session.date <= end &&
-          templateIds.has(session.templateId)
-      )
-      .map((session) => `${session.date}:${session.templateId}`)
-  ).size;
+  const completed = completedTemplateSessionCount(sessions, templates, start, end);
   return { completed, planned: templates.length };
 }
 
@@ -87,7 +91,6 @@ export function workoutConsistency(state: Pick<AppState, "programmes" | "activeP
   const current = localDateKey(today);
   const end = current < state.settings.targetDate ? current : state.settings.targetDate;
   if (end < programmeStartDate) return 0;
-  const templateIds = new Set(templates.map((template) => template.id));
   let planned = 0;
   const cursor = parseLocalDate(programmeStartDate);
   const finalDate = parseLocalDate(end);
@@ -96,17 +99,7 @@ export function workoutConsistency(state: Pick<AppState, "programmes" | "activeP
     cursor.setDate(cursor.getDate() + 1);
   }
   if (!planned) return 0;
-  const completed = new Set(
-    state.sessions
-      .filter(
-        (session) =>
-          session.completed &&
-          session.date >= programmeStartDate &&
-          session.date <= end &&
-          templateIds.has(session.templateId)
-      )
-      .map((session) => `${session.date}:${session.templateId}`)
-  ).size;
+  const completed = completedTemplateSessionCount(state.sessions, templates, programmeStartDate, end);
   return Math.min(100, Math.round((completed / planned) * 100));
 }
 

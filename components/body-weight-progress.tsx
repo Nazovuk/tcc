@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { TccButton, TccCard, TccMetricTile, TccNotice } from "@/components/tcc-ui";
 import { calculateBodyGoalProgress } from "@/lib/body-goal";
-import { latestBodyWeightObservation, mergeBodyWeightObservations, type BodyWeightObservation } from "@/lib/body-weight";
+import { type BodyWeightObservation } from "@/lib/body-weight";
+import { unifiedWeightTimeline } from "@/lib/body-timeline";
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
 import type { AppState, BodyGoal } from "@/lib/types";
 
@@ -31,8 +32,9 @@ export function BodyWeightProgress({ state, today, onSaveGoal }: { state: AppSta
     } catch { /* retained observations stay visible during refresh failures */ }
   }, [today]);
   useEffect(() => { void loadGoogle(); const refresh = () => void loadGoogle(); window.addEventListener("tcc-google-health-sync", refresh); return () => window.removeEventListener("tcc-google-health-sync", refresh); }, [loadGoogle]);
-  const observations = useMemo(() => mergeBodyWeightObservations(state, google), [google, state]);
-  const latestUnifiedWeight = latestBodyWeightObservation(state, google);
+  const timeline = useMemo(() => unifiedWeightTimeline(state, google), [google, state]);
+  const observations = timeline.observations;
+  const latestUnifiedWeight = timeline.latest;
   const progress = calculateBodyGoalProgress(observations, state.bodyGoal);
   const latest = latestUnifiedWeight;
   const latestTime = latest ? formatDateTime(latest.measuredAt) : null;

@@ -3,6 +3,7 @@ require("./register-typescript.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { bodyMetricDelta, formatMetricDelta, programmeConsistencyOverview, strengthOverview } = require("../lib/progress-experience.ts");
+const { bodyMetricTimeline } = require("../lib/body-timeline.ts");
 const { defaultSettings, workoutTemplates } = require("../data/seed.ts");
 
 const base = {
@@ -20,6 +21,7 @@ const base = {
 };
 
 assert.deepEqual(bodyMetricDelta(base, "weight"), { current: 81, previous: 81.1, delta: -0.1, date: "2026-07-15" }, "weight comparison uses the immediately previous canonical value only");
+assert.deepEqual(bodyMetricTimeline(base, "weight").map((point) => point.value), [82, 81.1, 81], "Body trends and Progress deltas share the canonical check-in timeline");
 assert.deepEqual(bodyMetricDelta(base, "waist"), { current: 90.5, previous: 91, delta: -0.5, date: "2026-07-15" }, "waist comparison uses the immediately previous canonical value only");
 assert.deepEqual(bodyMetricDelta(base, "bodyFat"), { current: 19, previous: 20, delta: -1, date: "2026-07-15" }, "body-fat comparison skips missing values safely");
 assert.equal(formatMetricDelta(-0.9, "kg"), "Down 0.9 kg");

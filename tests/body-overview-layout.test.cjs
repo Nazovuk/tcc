@@ -6,8 +6,9 @@ const baseline = fs.readFileSync("components/baseline-assessment-summary.tsx", "
 const history = fs.readFileSync("components/measurement-history.tsx", "utf8");
 const globals = fs.readFileSync("app/globals.css", "utf8");
 
-assert.match(page, /<h2 className="text-2xl font-bold">Body<\/h2>/, "Body view has a clear page heading");
+assert.match(page, /TccPageHeader title="Body"/, "Body view has a clear shared page heading");
 assert.match(page, /Keep your baseline and dated measurements together in one place\./, "Body view has supporting context");
+assert.match(page, /action=\{<button type="button"/, "Body keeps one primary Add Check-in action in the page header");
 assert.match(page, /<div className="space-y-4">[\s\S]*?<BaselineAssessmentSummary[\s\S]*?<MeasurementHistory/, "baseline and history use the full content width instead of narrow forced columns");
 assert.match(page, /showAddAction=\{false\}/, "empty history does not duplicate the page-level Add Check-in action");
 assert.match(page, />Add Check-in</, "the page-level Add Check-in control remains available");

@@ -3,6 +3,7 @@ require("./register-typescript.cjs");
 
 const {
   localDateKey,
+  completedTemplateSessionCount,
   nextProgrammedWorkout,
   parseLocalDate,
   resultNeedsConfirmation,
@@ -57,6 +58,7 @@ function session(id, date, templateId, completed = true) {
     completed: 2,
     planned: 5
   });
+  assert.equal(completedTemplateSessionCount(sessions, workoutTemplates, "2026-08-03", "2026-08-09"), 2, "weekly views share one distinct-session counter");
 }
 
 {

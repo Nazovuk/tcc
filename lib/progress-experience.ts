@@ -1,24 +1,14 @@
-import { canonicalBodyCheckIns } from "@/lib/body-checkins";
-import { localDateKey, parseLocalDate, templateForDate } from "@/lib/date-context";
+import { bodyMetricTimeline } from "@/lib/body-timeline";
+import { completedTemplateSessionCount, localDateKey, parseLocalDate, templateForDate } from "@/lib/date-context";
 import { activeProgrammeExercises, buildStrengthDashboardData, strengthStatusForExercise } from "@/lib/strength-progress";
-import type { AppState, BodyMeasurement, WorkoutTemplate } from "@/lib/types";
+import type { AppState, WorkoutTemplate } from "@/lib/types";
 
 export type BodyTrendMetric = "weight" | "waist" | "bodyFat";
 export type BodyMetricDelta = { current?: number; previous?: number; delta?: number; date?: string };
 
-function valueForMetric(checkIn: BodyMeasurement, metric: BodyTrendMetric): number | undefined {
-  const value = metric === "weight" ? checkIn.bodyWeightKg : metric === "waist" ? checkIn.waistCm : checkIn.bodyFatPct;
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
 /** Latest and immediately preceding valid value for a canonical body metric. */
 export function bodyMetricDelta(state: Pick<AppState, "bodyMeasurements">, metric: BodyTrendMetric): BodyMetricDelta {
-  const points = canonicalBodyCheckIns(state)
-    .sort((left, right) => left.date.localeCompare(right.date))
-    .flatMap((checkIn) => {
-      const value = valueForMetric(checkIn, metric);
-      return value === undefined ? [] : [{ value, date: checkIn.date }];
-    });
+  const points = bodyMetricTimeline(state, metric);
   const current = points.at(-1);
   const previous = points.at(-2);
   return { current: current?.value, previous: previous?.value, delta: current && previous ? Number((current.value - previous.value).toFixed(1)) : undefined, date: current?.date };
@@ -81,7 +71,7 @@ function weekConsistency(templates: WorkoutTemplate[], state: AppState, start: s
   const dueEnd = end > today ? today : end;
   const required = templates.filter((template) => !template.optional);
   const optional = templates.filter((template) => template.optional);
-  const completedFor = (list: WorkoutTemplate[]) => new Set(state.sessions.filter((session) => session.completed && session.date >= start && session.date <= dueEnd && list.some((template) => template.id === session.templateId)).map((session) => `${session.date}:${session.templateId}`)).size;
+  const completedFor = (list: WorkoutTemplate[]) => completedTemplateSessionCount(state.sessions, list, start, dueEnd);
   const scheduledRequired = required.filter((template) => {
     const date = localDateKey(addDays(parseLocalDate(start), (["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const).indexOf(template.day)));
     return date <= dueEnd && templateForDate(required, date)?.id === template.id;

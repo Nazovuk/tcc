@@ -2,8 +2,10 @@
 
 import { ChevronDown, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { TccPageHeader } from "@/components/tcc-ui";
 import { canonicalBodyCheckIns } from "@/lib/body-checkins";
-import { dailyBodyWeight, initialAssessmentObservation, latestBodyWeightObservation, mergeBodyWeightObservations, type BodyWeightObservation } from "@/lib/body-weight";
+import { type BodyWeightObservation } from "@/lib/body-weight";
+import { bodyMetricTimeline, unifiedWeightTimeline, type CanonicalBodyMetric } from "@/lib/body-timeline";
 import { localDateKey, parseLocalDate } from "@/lib/date-context";
 import { bodyMetricDelta, formatMetricDelta, programmeConsistencyOverview, strengthOverview, type BodyTrendMetric } from "@/lib/progress-experience";
 import { activeProgrammeTemplates } from "@/lib/programme";
@@ -56,7 +58,7 @@ function StrengthLineChart({ points, weightUnit }: { points: StrengthHistoryEntr
   </div>;
 }
 
-type BodyAnalyticsMetric = BodyTrendMetric | "neck" | "chest" | "leftUpperArm" | "rightUpperArm" | "leftThigh" | "rightThigh";
+type BodyAnalyticsMetric = Exclude<CanonicalBodyMetric, "hip">;
 type BodyAnalyticsRange = "30d" | "90d" | "6m" | "1y" | "all";
 type BodyAnalyticsPoint = { date: string; value: number; source: string };
 
@@ -76,17 +78,6 @@ const BODY_ANALYTICS_RANGES: Array<{ id: BodyAnalyticsRange; label: string; days
 
 function bodyMetricLabel(metric: BodyAnalyticsMetric): string { return BODY_ANALYTICS_METRICS.find((item) => item.id === metric)?.label || "Body"; }
 function bodyMetricUnit(metric: BodyAnalyticsMetric, state: AppState): string { return metric === "weight" ? effectiveUnitPreferences(state).weightUnit : metric === "bodyFat" ? "%" : effectiveUnitPreferences(state).measurementUnit; }
-function bodyMeasurementValue(record: ReturnType<typeof canonicalBodyCheckIns>[number], metric: BodyAnalyticsMetric): number | undefined {
-  if (metric === "weight") return record.bodyWeightKg;
-  if (metric === "waist") return record.waistCm;
-  if (metric === "bodyFat") return record.bodyFatPct;
-  if (metric === "neck") return record.neckCm;
-  if (metric === "chest") return record.chestCm;
-  if (metric === "leftUpperArm") return record.leftUpperArmCm;
-  if (metric === "rightUpperArm") return record.rightUpperArmCm;
-  if (metric === "leftThigh") return record.leftThighCm;
-  return record.rightThighCm;
-}
 function initialAssessmentMetricValue(state: AppState, metric: BodyAnalyticsMetric): number | undefined {
   const assessment = state.initialAssessment;
   if (!assessment) return undefined;
@@ -161,7 +152,7 @@ function Overview({ state, templates, today, onOpen }: { state: AppState; templa
   const strength = strengthOverview(state, templates, today);
   const consistency = programmeConsistencyOverview(state, parseLocalDate(today));
   const checkIns = canonicalBodyCheckIns(state); const latest = checkIns.at(-1);
-  return <div className="space-y-3">
+  return <div className="grid gap-3 lg:grid-cols-3">
     <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">Strength</h3>{strength.comparableExercises ? <p className="mt-2 text-sm text-white/70">{strength.improving} improving · {strength.holding} holding · {strength.attention} need attention</p> : <p className="mt-2 text-sm text-white/60">Complete two successful sessions for an exercise to compare strength.</p>}{strength.strongestImprovement ? <p className="mt-2 text-xs text-moss">Strongest recent improvement: {strength.strongestImprovement.name} +{strength.strongestImprovement.changeKg} kg</p> : null}</div><button type="button" onClick={() => onOpen("strength")} className="h-9 shrink-0 rounded-md border border-aqua/35 px-3 text-xs font-bold text-aqua focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua">Details</button></div></section>
     <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">Body</h3>{latest ? <><p className="mt-2 text-sm text-white/70">Latest check-in: {formatDate(latest.date)}</p><div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2"><BodyDelta label="Body weight" metric="weight" state={state} /><BodyDelta label="Waist" metric="waist" state={state} />{bodyMetricDelta(state, "bodyFat").current !== undefined ? <BodyDelta label="Body fat" metric="bodyFat" state={state} /> : null}</div></> : <p className="mt-2 text-sm text-white/60">Add a body measurement to see your changes.</p>}</div><button type="button" onClick={() => onOpen("body")} className="h-9 shrink-0 rounded-md border border-aqua/35 px-3 text-xs font-bold text-aqua focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua">Details</button></div></section>
     <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4"><div className="flex items-start justify-between gap-3"><div><h3 className="font-bold">Consistency</h3>{consistency.hasActiveProgramme && consistency.current ? <><p className="mt-2 text-sm text-white/70">{consistency.current.completedRequired} of {consistency.current.scheduledRequired} scheduled workouts completed this week{consistency.current.percentage === undefined ? "" : ` · ${consistency.current.percentage}%`}.</p>{consistency.fourWeekPercentage !== undefined ? <p className="mt-2 text-xs text-white/55">Last four completed weeks: {consistency.fourWeekPercentage}%</p> : null}</> : <p className="mt-2 text-sm text-white/60">No active programme is selected.</p>}</div><button type="button" onClick={() => onOpen("consistency")} className="h-9 shrink-0 rounded-md border border-aqua/35 px-3 text-xs font-bold text-aqua focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua">Details</button></div></section>
@@ -183,10 +174,10 @@ function StrengthDetail({ state, templates, today }: { state: AppState; template
 function BodyDetail({ state }: { state: AppState }) {
   const [trend, setTrend] = useState<BodyAnalyticsMetric>("weight"); const [range, setRange] = useState<BodyAnalyticsRange>("90d"); const [moreMetricsOpen, setMoreMetricsOpen] = useState(false); const [googleWeights, setGoogleWeights] = useState<BodyWeightObservation[]>([]); const records = canonicalBodyCheckIns(state);
   useEffect(() => { const load = () => { const to = localDateKey(); const fromDate = new Date(`${to}T12:00:00Z`); fromDate.setUTCDate(fromDate.getUTCDate() - 90); fetch(`/api/google-health/weights?from=${fromDate.toISOString().slice(0, 10)}&to=${to}`, { cache: "no-store" }).then((response) => response.ok ? response.json() : null).then((payload: { observations?: BodyWeightObservation[] } | null) => setGoogleWeights(payload?.observations || [])).catch(() => undefined); }; load(); window.addEventListener("tcc-google-health-sync", load); return () => window.removeEventListener("tcc-google-health-sync", load); }, []);
-  const preferences = effectiveUnitPreferences(state); const unifiedWeights = mergeBodyWeightObservations(state, googleWeights); const assessment = initialAssessmentObservation(state);
+  const preferences = effectiveUnitPreferences(state); const weightTimeline = unifiedWeightTimeline(state, googleWeights); const assessment = weightTimeline.initialAssessment;
   const rawPoints: BodyAnalyticsPoint[] = trend === "weight"
-    ? dailyBodyWeight(unifiedWeights).map((point) => ({ date: point.date, value: displayBodyValue(point.weightKg, trend, state), source: point.source === "google-health" ? "Google Health" : point.source === "initial-assessment" ? "Initial Assessment" : "Check-in" }))
-    : records.flatMap((record) => { const value = bodyMeasurementValue(record, trend); return value === undefined ? [] : [{ date: record.date, value: displayBodyValue(value, trend, state), source: "Check-in" }]; }).sort((left, right) => left.date.localeCompare(right.date));
+    ? weightTimeline.daily.map((point) => ({ date: point.date, value: displayBodyValue(point.weightKg, trend, state), source: point.source === "google-health" ? "Google Health" : point.source === "initial-assessment" ? "Initial Assessment" : "Check-in" }))
+    : bodyMetricTimeline(state, trend).map((point) => ({ date: point.date, value: displayBodyValue(point.value, trend, state), source: "Check-in" }));
   const points = bodyRangePoints(rawPoints, range); const current = points.at(-1); const baselineValue = initialAssessmentMetricValue(state, trend); const baselinePoint = assessment && baselineValue !== undefined ? { date: assessment.date, value: displayBodyValue(baselineValue, trend, state), source: "Initial Assessment" } : undefined;
   const baseline = baselinePoint || rawPoints[0]; const fromBaseline = current && baseline ? Number((current.value - baseline.value).toFixed(1)) : undefined;
   const latestDate = current?.date; const thirtyDayStart = latestDate ? new Date(`${latestDate}T12:00:00Z`) : undefined; thirtyDayStart?.setUTCDate(thirtyDayStart.getUTCDate() - 30); const thirtyDayPoint = thirtyDayStart ? [...rawPoints].reverse().find((point) => point.date <= thirtyDayStart.toISOString().slice(0, 10)) : undefined; const thirtyDayChange = current && thirtyDayPoint ? Number((current.value - thirtyDayPoint.value).toFixed(1)) : undefined;
@@ -208,5 +199,5 @@ export function StrengthProgressDashboard({ state, today, onOpenProgrammes }: { 
   const activeTemplates = activeProgrammeTemplates(state); const templates = activeTemplates.length ? activeTemplates : state.programmes.flatMap((programme) => programme.templates);
   useEffect(() => { const saved = window.localStorage.getItem(progressViewStorageKey); if (saved === "overview" || saved === "strength" || saved === "body" || saved === "consistency") setView(saved); }, []);
   useEffect(() => { window.localStorage.setItem(progressViewStorageKey, view); }, [view]);
-  return <section className="space-y-4 pt-4 pb-24"><div><h2 className="text-2xl font-bold">Progress</h2><p className="mt-1 text-sm text-white/60">See whether your training, body measurements and consistency are moving in the right direction.</p></div><div className="grid grid-cols-2 rounded-lg border border-white/10 bg-white/[0.05] p-1 sm:grid-cols-4" role="tablist" aria-label="Progress sections">{(["overview", "strength", "body", "consistency"] as ProgressView[]).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)} className={`h-10 rounded-md text-sm font-bold capitalize ${view === item ? "bg-moss text-night" : "text-white/65"}`}>{item}</button>)}</div>{view === "overview" ? <Overview state={state} templates={templates} today={today} onOpen={setView} /> : view === "strength" ? <StrengthDetail state={state} templates={templates} today={today} /> : view === "body" ? <BodyDetail state={state} /> : <ConsistencyDetail state={state} today={today} onOpenProgrammes={onOpenProgrammes} />}</section>;
+  return <section className="tcc-dashboard-width space-y-4 pt-4 pb-24"><TccPageHeader title="Progress" description="See whether your training, body measurements and consistency are moving in the right direction." /><div className="tcc-tabs grid-cols-2 sm:grid-cols-4" role="tablist" aria-label="Progress sections">{(["overview", "strength", "body", "consistency"] as ProgressView[]).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)} className="tcc-tab tcc-focus capitalize">{item}</button>)}</div>{view === "overview" ? <Overview state={state} templates={templates} today={today} onOpen={setView} /> : view === "strength" ? <StrengthDetail state={state} templates={templates} today={today} /> : view === "body" ? <BodyDetail state={state} /> : <ConsistencyDetail state={state} today={today} onOpenProgrammes={onOpenProgrammes} />}</section>;
 }

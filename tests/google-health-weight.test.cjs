@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { calculateBodyGoalProgress } = require("../lib/body-goal.ts");
 const { dailyBodyWeight, latestBodyWeightObservation, mergeBodyWeightObservations } = require("../lib/body-weight.ts");
+const { unifiedWeightTimeline } = require("../lib/body-timeline.ts");
 const { syncDaysForLatestData } = require("../lib/google-health/sync.ts");
 
 const state = {
@@ -12,7 +13,10 @@ const state = {
 };
 const google = [{ id: "google", date: "2026-07-08", measuredAt: "2026-07-08T07:00:00.000Z", weightKg: 84.8, source: "google-health", sourceLabel: "Fitbit" }];
 const merged = mergeBodyWeightObservations(state, google);
+const unifiedTimeline = unifiedWeightTimeline(state, google);
 assert.equal(merged.length, 3, "manual, baseline and Google observations are preserved");
+assert.equal(unifiedTimeline.latest.weightKg, latestBodyWeightObservation(state, google).weightKg, "Today, Body, Progress and AI can share one latest physical observation selector");
+assert.deepEqual(unifiedTimeline.daily.map((item) => item.date), ["2026-06-01", "2026-07-01", "2026-07-08"], "the shared timeline preserves physical-date ordering");
 assert.deepEqual(dailyBodyWeight(merged).map((item) => item.date), ["2026-06-01", "2026-07-01", "2026-07-08"]);
 const goalProgress = calculateBodyGoalProgress(merged, { targetWeightKg: 80, targetWaistCm: null, targetBodyFatPercent: null, targetDate: null, updatedAt: "2026-07-01T00:00:00.000Z" });
 assert.equal(goalProgress.currentKg, 84.8);

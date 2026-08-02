@@ -36,7 +36,7 @@ const state = {
 
 {
   const component = fs.readFileSync("components/programme-hub.tsx", "utf8");
-  assert.match(component, /<h2 className="text-2xl font-bold">Plan<\/h2>/, "Plan uses one concise page heading");
+  assert.match(component, /TccPageHeader title="Plan"/, "Plan uses one concise shared page heading");
   assert.doesNotMatch(component, /Programme overview|Programme Hub|Current programme|Programme editing|manage exercises|duplicate, templates, and archive/, "redundant labels and unfinished actions are not advertised");
   assert.match(component, /<details open/, "Weekly Plan is expanded by default");
   assert.match(component, /onClick=\{onManageProgrammes\}/, "Plan exposes one direct Programme Management action");

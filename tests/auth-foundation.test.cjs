@@ -72,8 +72,10 @@ assert.match(admin, /SUPABASE_SERVICE_ROLE_KEY/, "only the admin module reads th
 assert.doesNotMatch(fs.readFileSync("components/account-settings.tsx", "utf8"), /SUPABASE_SERVICE_ROLE_KEY/, "the account UI never exposes the service role key");
 
 const page = fs.readFileSync("app/page.tsx", "utf8");
-assert.match(page, /tcc-state-v1/, "the established local TCC state key remains intact");
-assert.match(page, /tcc-workout-cursor-v1/, "the established local workout cursor key remains intact");
+const persistence = fs.readFileSync("lib/app-state-persistence.ts", "utf8");
+assert.match(persistence, /tcc-state-v1/, "the established local TCC state key remains intact");
+assert.match(persistence, /tcc-workout-cursor-v1/, "the established local workout cursor key remains intact");
+assert.match(page, /useAppStatePersistence/, "the app shell uses the central persistence coordinator");
 assert.match(page, /<AccountSettingsPanel/, "Settings renders the account foundation");
 
 console.log("auth foundation tests passed");

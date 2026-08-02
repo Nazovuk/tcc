@@ -10,6 +10,16 @@ export function TccCard({ className, ...props }: HTMLAttributes<HTMLElement> & C
   return <section className={classes("tcc-card", className)} {...props} />;
 }
 
+export function TccPageHeader({ title, description, action, className }: { title: string; description?: string; action?: ReactNode; className?: string }) {
+  return <div className={classes("tcc-page-header", className)}>
+    <div className="tcc-page-header-copy">
+      <h2 className="tcc-page-title">{title}</h2>
+      {description ? <p className="tcc-page-description">{description}</p> : null}
+    </div>
+    {action ? <div className="tcc-page-header-action">{action}</div> : null}
+  </div>;
+}
+
 export function TccButton({ variant = "secondary", size = "standard", className, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & ClassNameProps & { variant?: ButtonVariant; size?: ButtonSize }) {
   const variantClass = variant === "danger-outline" ? "tcc-btn-danger-outline" : `tcc-btn-${variant}`;
   return <button type="button" className={classes("tcc-btn", variantClass, size === "compact" ? "tcc-btn-compact" : size === "large" ? "tcc-btn-large" : undefined, "tcc-focus", className)} {...props}>{children}</button>;

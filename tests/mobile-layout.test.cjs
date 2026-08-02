@@ -20,5 +20,9 @@ assert.match(page, /w-fit max-w-full/, "date control is content-sized with a res
 assert.match(page, /w-\[7rem\] max-w-full/, "date field keeps a readable intrinsic width without stretching");
 assert.match(page, /whitespace-nowrap rounded-lg border border-moss/, "days-left counter cannot wrap");
 assert.doesNotMatch(page, /min-h-screen/, "page does not rely on legacy 100vh utility");
+assert.match(css, /\.tcc-reading-width/, "reading layouts have a stable readable width");
+assert.match(css, /\.tcc-dashboard-width/, "dashboard layouts can use tablet and desktop space intentionally");
+assert.match(css, /@media \(min-width: 1024px\)[\s\S]*\.app-bottom-nav/, "desktop navigation receives its own compact dock treatment");
+assert.match(page, /lg:inset-x-auto lg:w-auto/, "desktop navigation is no longer stretched across the viewport");
 
 console.log("mobile layout tests passed");

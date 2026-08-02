@@ -16,6 +16,7 @@ const notFound = fs.readFileSync("app/not-found.tsx", "utf8");
 const migrationCheck = fs.readFileSync("scripts/check-migrations.cjs", "utf8");
 const secretCheck = fs.readFileSync("scripts/check-secret-safety.cjs", "utf8");
 const engineeringDoc = fs.readFileSync("docs/ENGINEERING_FOUNDATION.md", "utf8");
+const appPage = fs.readFileSync("app/page.tsx", "utf8");
 
 const lintCommand = "eslint app components lib middleware.ts --ext .js,.jsx,.ts,.tsx --max-warnings=0";
 assert.equal(packageJson.scripts.lint, lintCommand, "lint remains non-interactive, targets application sources, and fails on warnings");
@@ -29,6 +30,13 @@ assert.match(eslintIgnore, /node_modules\//);
 assert.equal(fs.existsSync(".babelrc"), false, "ESLint-only Babel settings are not exposed as an application Babel config");
 assert.equal(fs.existsSync("babel.config.js"), false, "ESLint-only Babel settings are not exposed as an application Babel config");
 assert.doesNotMatch(nextConfig, /babel|compiler/i, "Next keeps its default compiler configuration");
+assert.match(appPage, /from "next\/dynamic"/);
+assert.match(appPage, /FeatureLoading/);
+assert.match(appPage, /aria-busy="true"/);
+assert.match(appPage, /ssr: false/);
+assert.match(appPage, /useAppStatePersistence/);
+assert.match(appPage, /hasHydratedLocalState \? <CloudSyncController/);
+assert.equal(fs.existsSync("components/app-state-persistence-controller.tsx"), true, "browser persistence is separated from the app shell");
 
 const eslintBin = path.join(path.dirname(require.resolve("eslint/package.json")), "bin/eslint.js");
 const configCheck = spawnSync(process.execPath, [eslintBin, "--print-config", "app/api/account/delete/route.ts"], {

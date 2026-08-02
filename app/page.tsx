@@ -20,31 +20,19 @@ import {
   Undo2,
   X
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AICoachProgressPanel, AICoachSettingsPanel, AICoachTodayCard } from "@/components/ai-coach";
-import { AccountSettingsPanel } from "@/components/account-settings";
+import { AICoachTodayCard } from "@/components/ai-coach";
 import { TodayHealthSummary } from "@/components/today-health-summary";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
+import { useAppStatePersistence } from "@/components/app-state-persistence-controller";
+import type { WorkoutCursor } from "@/lib/app-state-persistence";
 import { GoogleHealthAutoSync } from "@/components/google-health-auto-sync";
-import { ExternalCoachExportPanel } from "@/components/external-coach-export";
-import { ProgrammeHub } from "@/components/programme-hub";
-import { ProgrammeLibrary, ProgrammeSetupForm } from "@/components/programme-library";
-import { ProfileEditor } from "@/components/profile-editor";
-import { UnitsEditor } from "@/components/units-editor";
-import { EquipmentProfilesList } from "@/components/equipment-profiles-list";
-import { InitialAssessmentEditor } from "@/components/initial-assessment-editor";
-import { BaselineAssessmentSummary } from "@/components/baseline-assessment-summary";
-import { MeasurementEntryEditor } from "@/components/measurement-entry-editor";
-import { MeasurementHistory } from "@/components/measurement-history";
-import { BodyWeightProgress } from "@/components/body-weight-progress";
-import { VisualProgressPanel } from "@/components/visual-progress-panel";
-import { BackupRestorePanel } from "@/components/backup-restore-panel";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
-import { TccBadge } from "@/components/tcc-ui";
+import { TccBadge, TccPageHeader } from "@/components/tcc-ui";
 import { effectiveUnitPreferences, writeUnitPreferences } from "@/lib/unit-preferences";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { clearCloudMutations } from "@/lib/cloud-sync";
-import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
 import { modelSupportsFeature } from "@/lib/ai/model-registry";
@@ -111,8 +99,6 @@ import {
   workoutCalories
 } from "@/lib/training";
 
-const storageKey = "tcc-state-v1";
-const workoutCursorKey = "tcc-workout-cursor-v1";
 const tabs = [
   { id: "today", label: "Today", icon: Dumbbell },
   { id: "calendar", label: "Plan", icon: CalendarDays },
@@ -123,6 +109,29 @@ const tabs = [
 
 type TabId = (typeof tabs)[number]["id"];
 type ProgrammeManagementView = "plan" | "library" | "create" | "edit";
+
+function FeatureLoading() {
+  return <div role="status" aria-live="polite" aria-busy="true" className="tcc-card text-sm text-white/60">Loading section…</div>;
+}
+
+const AccountSettingsPanel = dynamic(() => import("@/components/account-settings").then((module) => module.AccountSettingsPanel), { loading: FeatureLoading, ssr: false });
+const AICoachProgressPanel = dynamic(() => import("@/components/ai-coach").then((module) => module.AICoachProgressPanel), { loading: FeatureLoading, ssr: false });
+const AICoachSettingsPanel = dynamic(() => import("@/components/ai-coach").then((module) => module.AICoachSettingsPanel), { loading: FeatureLoading, ssr: false });
+const BackupRestorePanel = dynamic(() => import("@/components/backup-restore-panel").then((module) => module.BackupRestorePanel), { loading: FeatureLoading, ssr: false });
+const BaselineAssessmentSummary = dynamic(() => import("@/components/baseline-assessment-summary").then((module) => module.BaselineAssessmentSummary), { loading: FeatureLoading, ssr: false });
+const BodyWeightProgress = dynamic(() => import("@/components/body-weight-progress").then((module) => module.BodyWeightProgress), { loading: FeatureLoading, ssr: false });
+const EquipmentProfilesList = dynamic(() => import("@/components/equipment-profiles-list").then((module) => module.EquipmentProfilesList), { loading: FeatureLoading, ssr: false });
+const ExternalCoachExportPanel = dynamic(() => import("@/components/external-coach-export").then((module) => module.ExternalCoachExportPanel), { loading: FeatureLoading, ssr: false });
+const InitialAssessmentEditor = dynamic(() => import("@/components/initial-assessment-editor").then((module) => module.InitialAssessmentEditor), { loading: FeatureLoading, ssr: false });
+const MeasurementEntryEditor = dynamic(() => import("@/components/measurement-entry-editor").then((module) => module.MeasurementEntryEditor), { loading: FeatureLoading, ssr: false });
+const MeasurementHistory = dynamic(() => import("@/components/measurement-history").then((module) => module.MeasurementHistory), { loading: FeatureLoading, ssr: false });
+const ProfileEditor = dynamic(() => import("@/components/profile-editor").then((module) => module.ProfileEditor), { loading: FeatureLoading, ssr: false });
+const ProgrammeHub = dynamic(() => import("@/components/programme-hub").then((module) => module.ProgrammeHub), { loading: FeatureLoading, ssr: false });
+const ProgrammeLibrary = dynamic(() => import("@/components/programme-library").then((module) => module.ProgrammeLibrary), { loading: FeatureLoading, ssr: false });
+const ProgrammeSetupForm = dynamic(() => import("@/components/programme-library").then((module) => module.ProgrammeSetupForm), { loading: FeatureLoading, ssr: false });
+const StrengthProgressDashboard = dynamic(() => import("@/components/strength-progress-dashboard").then((module) => module.StrengthProgressDashboard), { loading: FeatureLoading, ssr: false });
+const UnitsEditor = dynamic(() => import("@/components/units-editor").then((module) => module.UnitsEditor), { loading: FeatureLoading, ssr: false });
+const VisualProgressPanel = dynamic(() => import("@/components/visual-progress-panel").then((module) => module.VisualProgressPanel), { loading: FeatureLoading, ssr: false });
 type MetricDraft = {
   id?: string;
   date: string;
@@ -140,11 +149,6 @@ type MetricDraft = {
   postureConsistency: PhotoConsistency;
 };
 type CheckInNotice = { date: string; kind: "saved" | "updated" | "merged" | "unchanged" | "deleted"; mergedCount?: number };
-type WorkoutCursor = {
-  date: string;
-  templateId: string;
-  activeIndex: number;
-};
 
 const defaultReadiness: WorkoutSession["readiness"] = {
   sleep: "average",
@@ -207,47 +211,37 @@ export default function Home() {
   });
   const [checkInNotice, setCheckInNotice] = useState<CheckInNotice>();
   const [backupReminderOpen, setBackupReminderOpen] = useState(false);
+  const hydratePersistedState = useCallback((next: AppState) => {
+    setState(next);
+    setBackupReminderOpen(backupReminderDue(next));
+  }, []);
+  const restoreWorkoutCursor = useCallback((cursor: WorkoutCursor) => {
+    setActiveIndex(cursor.activeIndex);
+  }, []);
+  const {
+    hasHydratedLocalState,
+    replacePersistedState,
+    saveWorkoutCursor,
+    clearPersistedState
+  } = useAppStatePersistence({
+    state,
+    cloudIsolated,
+    today: todayIso,
+    normaliseState: normalizeState,
+    onHydrate: hydratePersistedState,
+    onRestoreWorkoutCursor: restoreWorkoutCursor
+  });
 
   useEffect(() => () => {
     if (resultNoticeTimeoutRef.current) window.clearTimeout(resultNoticeTimeoutRef.current);
   }, []);
 
   useEffect(() => {
-    const localToday = localDateKey();
-    setTodayIso(localToday);
-    setViewedDateIso(localToday);
-    const saved = window.localStorage.getItem(storageKey);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as AppState;
-        const restored = normalizeState(parsed);
-        setState(restored);
-        setBackupReminderOpen(backupReminderDue(restored));
-      } catch {
-        setState(emptyState);
-      }
-    }
-    const savedCursor = window.localStorage.getItem(workoutCursorKey);
-    if (savedCursor) {
-      try {
-        const cursor = JSON.parse(savedCursor) as WorkoutCursor;
-        if (cursor.date === localToday) {
-          setActiveIndex(cursor.activeIndex);
-        }
-      } catch {
-        window.localStorage.removeItem(workoutCursorKey);
-      }
-    }
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (cloudIsolated) return;
-    window.localStorage.setItem(storageKey, JSON.stringify(state));
-  }, [cloudIsolated, state]);
 
   const isolateCloudAccount = useCallback(() => {
     setCloudIsolated(true);
@@ -566,14 +560,9 @@ export default function Home() {
   }
 
   function replaceRestoredBackup(next: AppState): boolean {
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify(next));
-      setState(next);
-      setBackupReminderOpen(backupReminderDue(next));
-      return true;
-    } catch {
-      return false;
-    }
+    if (!replacePersistedState(next)) return false;
+    hydratePersistedState(next);
+    return true;
   }
 
   const calories = viewedTemplate ? workoutCalories(viewedTemplate, state.settings.bodyweightKg) : null;
@@ -589,8 +578,8 @@ export default function Home() {
       templateId: viewedTemplate.id,
       activeIndex
     };
-    window.localStorage.setItem(workoutCursorKey, JSON.stringify(cursor));
-  }, [activeIndex, todayIso, viewedMode, viewedTemplate]);
+    saveWorkoutCursor(cursor);
+  }, [activeIndex, saveWorkoutCursor, todayIso, viewedMode, viewedTemplate]);
 
   function selectViewedDate(date: string) {
     if (!date) return;
@@ -600,9 +589,13 @@ export default function Home() {
     setLastRecordedContext(undefined);
   }
 
+  const shellWidth = activeTab === "dashboard" || activeTab === "metrics" || activeTab === "calendar"
+    ? "lg:max-w-6xl xl:max-w-7xl"
+    : "lg:max-w-4xl";
+
   return (
-    <main className="app-shell mx-auto flex w-full max-w-md flex-col text-chalk sm:max-w-lg">
-      <CloudSyncController state={state} onHydrate={setState} onAccountIsolation={isolateCloudAccount} />
+    <main className={`app-shell mx-auto flex w-full max-w-md flex-col text-chalk sm:max-w-lg ${shellWidth}`}>
+      {hasHydratedLocalState ? <CloudSyncController state={state} onHydrate={hydratePersistedState} onAccountIsolation={isolateCloudAccount} /> : null}
       <GoogleHealthAutoSync selectedDate={viewedDateIso} />
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
         <div className="app-header-grid grid items-center gap-2">
@@ -650,7 +643,7 @@ export default function Home() {
       </header>
 
       {activeTab === "today" && (
-        <section className="space-y-4 pt-4">
+        <section className="tcc-reading-width space-y-4 pt-4">
           {checkInMissing && <CheckInReminder />}
           <TodayHealthSummary state={state} date={viewedDateIso} isFuture={viewedMode === "future"} />
           <AICoachTodayCard report={currentCoachReport} onOpen={() => setActiveTab("dashboard")} />
@@ -736,6 +729,7 @@ export default function Home() {
           exportBackup={exportBackup}
           normalizeBackup={normalizeState}
           replaceBackup={replaceRestoredBackup}
+          clearPersistedState={clearPersistedState}
           setState={setState}
           openProviderRequest={aiProviderRequest}
         />
@@ -773,7 +767,7 @@ export default function Home() {
         />
       )}
 
-      <nav className="app-bottom-nav fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-white/10 bg-night/95 pb-2 pt-2 backdrop-blur sm:max-w-lg">
+      <nav className="app-bottom-nav fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-white/10 bg-night/95 pb-2 pt-2 backdrop-blur sm:max-w-lg lg:inset-x-auto lg:w-auto lg:max-w-none lg:px-2">
         <div className="grid grid-cols-5 gap-1 safe-bottom">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -782,7 +776,7 @@ export default function Home() {
               <button
                 key={tab.id}
               onClick={() => { setActiveTab(tab.id); if (tab.id === "calendar") setProgrammeView("plan"); }}
-                className={`flex h-14 flex-col items-center justify-center rounded-lg text-xs transition ${
+                className={`tcc-focus flex h-14 flex-col items-center justify-center rounded-lg text-xs transition lg:w-24 ${
                   isActive ? "bg-moss text-night" : "bg-white/5 text-white/70"
                 }`}
                 aria-label={tab.label}
@@ -1770,14 +1764,8 @@ function MetricsScreen({
   }
 
   return (
-    <section className="space-y-4 pt-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-2xl font-bold">Body</h2>
-          <p className="mt-1 text-sm text-white/60">Keep your baseline and dated measurements together in one place.</p>
-        </div>
-        <button type="button" onClick={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} className="h-11 shrink-0 rounded-md bg-aqua px-4 text-sm font-bold text-night">Add Check-in</button>
-      </div>
+    <section className="tcc-dashboard-width space-y-4 pt-4">
+      <TccPageHeader title="Body" description="Keep your baseline and dated measurements together in one place." action={<button type="button" onClick={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} className="tcc-btn tcc-btn-primary tcc-focus">Add Check-in</button>} />
       <div className="space-y-4">
         <BodyWeightProgress state={state} today={localDateKey()} onSaveGoal={onSaveGoal} />
         <VisualProgressPanel state={state} onSetBaseline={onSetVisualBaseline} onAddPhotoCheckIn={(checkInId) => { setCheckInMessage(undefined); setEditingMeasurement(checkInId ? bodyCheckIns(state).find((item) => item.id === checkInId) : undefined); setMeasurementEditorOpen(true); }} onConfigureProvider={onConfigureProvider} />
@@ -1971,6 +1959,7 @@ function SettingsScreen({
   exportBackup,
   normalizeBackup,
   replaceBackup,
+  clearPersistedState,
   setState,
   openProviderRequest
 }: {
@@ -1980,6 +1969,7 @@ function SettingsScreen({
   exportBackup: () => void;
   normalizeBackup: (value: Partial<AppState>) => AppState;
   replaceBackup: (value: AppState) => boolean;
+  clearPersistedState: () => void;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
   openProviderRequest?: number;
 }) {
@@ -2017,13 +2007,12 @@ function SettingsScreen({
     if (!window.confirm("Clear this browser's local TCC data? Export a backup first if you may need it.")) return;
     const client = createSupabaseBrowserClient();
     if (client) { const { data } = await client.auth.getUser(); if (data.user) await clearCloudMutations(data.user.id); }
-    window.localStorage.removeItem(storageKey);
-    window.localStorage.removeItem(workoutCursorKey);
+    clearPersistedState();
     window.location.reload();
   }
   const badge = (value: string) => value === "On" || value === "Ready" ? <TccBadge tone="success">{value}</TccBadge> : value === "Needs attention" ? <TccBadge tone="attention">Needs attention</TccBadge> : value === "Complete" || value === "Configured" || value === "Available" ? <TccBadge tone="active">{value}</TccBadge> : <TccBadge tone="neutral">{value}</TccBadge>;
-  return <section className="space-y-4 pt-4">
-    <h2 className="text-2xl font-bold">Settings</h2>
+  return <section className="tcc-reading-width space-y-4 pt-4">
+    <TccPageHeader title="Settings" description="Your account, preferences and data controls." />
     <AccountSettingsPanel compact state={state} onHydrate={setState} onExportBackup={exportBackup} />
     <SettingsGroup title="Personal Settings">
       <SettingsRow icon={<ShieldCheck size={17} />} title="Profile" summary={profileSummary} status={profileComplete ? "Complete" : "Incomplete"} onClick={() => setDialog("profile")} badge={badge} />
@@ -2054,7 +2043,7 @@ function SettingsScreen({
 }
 
 function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) { return <section className="space-y-2" aria-labelledby={`${title.replace(/[^a-z]+/gi, "-").toLowerCase()}-heading`}><h3 id={`${title.replace(/[^a-z]+/gi, "-").toLowerCase()}-heading`} className="pt-2 text-sm font-bold uppercase tracking-[0.14em] text-aqua">{title}</h3><div className="tcc-card divide-y divide-white/10 p-2">{children}</div></section>; }
-function SettingsRow({ icon, title, summary, status, onClick, badge }: { icon: React.ReactNode; title: string; summary: string; status: string; onClick: () => void; badge: (value: string) => React.ReactNode }) { return <button type="button" onClick={onClick} className="tcc-focus flex min-h-16 w-full items-center gap-3 rounded-md px-2 py-3 text-left hover:bg-white/[0.04]"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua" aria-hidden="true">{icon}</span><span className="min-w-0 flex-1"><span className="block font-semibold text-white">{title}</span><span className="block truncate text-xs text-white/55">{summary}</span></span><span className="shrink-0">{badge(status)}</span><ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>; }
+function SettingsRow({ icon, title, summary, status, onClick, badge }: { icon: React.ReactNode; title: string; summary: string; status: string; onClick: () => void; badge: (value: string) => React.ReactNode }) { return <button type="button" onClick={onClick} className="tcc-focus tcc-row-interactive flex min-h-16 w-full items-center gap-3 rounded-md px-2 py-3 text-left"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua" aria-hidden="true">{icon}</span><span className="min-w-0 flex-1"><span className="block font-semibold text-white">{title}</span><span className="block truncate text-xs text-white/55">{summary}</span></span><span className="shrink-0">{badge(status)}</span><ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>; }
 
 function SettingNumber({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
   return (
