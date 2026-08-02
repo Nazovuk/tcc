@@ -3,14 +3,13 @@
 import { ChevronDown, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { bodyTrendValues, canonicalBodyCheckIns } from "@/lib/body-checkins";
-import { dailyBodyWeight, latestBodyWeightObservation, mergeBodyWeightObservations, type BodyWeightObservation } from "@/lib/body-weight";
+import { dailyBodyWeight, initialAssessmentObservation, latestBodyWeightObservation, mergeBodyWeightObservations, type BodyWeightObservation } from "@/lib/body-weight";
 import { localDateKey, parseLocalDate } from "@/lib/date-context";
 import { bodyMetricDelta, formatMetricDelta, programmeConsistencyOverview, strengthOverview, type BodyTrendMetric } from "@/lib/progress-experience";
 import { activeProgrammeTemplates } from "@/lib/programme";
 import { displayWeight, formatChartWeight, strengthChartDateLabelIndexes, strengthChartPlot, strengthChartScale, strengthTooltipPlacement, type WeightUnit } from "@/lib/strength-chart";
 import { activeProgrammeExercises, buildStrengthDashboardData, strengthSelectorExercises, strengthStatusForExercise, type StrengthHistoryEntry } from "@/lib/strength-progress";
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
-import { BodyWeightProgress } from "@/components/body-weight-progress";
 import { AppState, WorkoutTemplate } from "@/lib/types";
 
 const selectedExerciseStorageKey = "tcc-progress-exercise-v1";
@@ -57,11 +56,76 @@ function StrengthLineChart({ points, weightUnit }: { points: StrengthHistoryEntr
   </div>;
 }
 
-function BodyLineChart({ values, label, unit }: { values: { date: string; value: number }[]; label: string; unit: string }) {
-  if (values.length < 2) return <p className="py-8 text-center text-sm text-white/55">No previous measurement for this trend yet.</p>;
-  const numbers = values.map((point) => point.value); const min = Math.min(...numbers); const max = Math.max(...numbers); const spread = Math.max(1, max - min);
-  const points = numbers.map((point, index) => `${8 + (index / Math.max(1, numbers.length - 1)) * 84},${88 - ((point - min) / spread) * 66}`).join(" ");
-  return <div className="mt-4"><div className="flex justify-between text-xs text-white/50"><span>{min} {unit}</span><span>{max} {unit}</span></div><svg viewBox="0 0 100 100" className="mt-2 h-44 w-full" role="img" aria-label={`${label} trend from ${min} to ${max} ${unit}`}><path d="M 8 88 H 92" stroke="currentColor" strokeOpacity=".15" strokeWidth=".6" /><polyline points={points} fill="none" className="stroke-aqua" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg><div className="flex justify-between text-xs text-white/50"><span>{formatDate(values[0].date)}</span><span>{formatDate(values.at(-1)!.date)}</span></div></div>;
+type BodyAnalyticsMetric = BodyTrendMetric | "neck" | "chest" | "upperArm" | "thigh";
+type BodyAnalyticsRange = "30d" | "90d" | "6m" | "1y" | "all";
+type BodyAnalyticsPoint = { date: string; value: number; source: string };
+
+const BODY_ANALYTICS_METRICS: Array<{ id: BodyAnalyticsMetric; label: string }> = [
+  { id: "weight", label: "Weight" }, { id: "waist", label: "Waist" }, { id: "bodyFat", label: "Body fat" },
+  { id: "neck", label: "Neck" }, { id: "chest", label: "Chest" }, { id: "upperArm", label: "Upper arm" }, { id: "thigh", label: "Thigh" }
+];
+const BODY_ANALYTICS_RANGES: Array<{ id: BodyAnalyticsRange; label: string; days?: number }> = [
+  { id: "30d", label: "30 Days", days: 30 }, { id: "90d", label: "90 Days", days: 90 }, { id: "6m", label: "6 Months", days: 183 }, { id: "1y", label: "1 Year", days: 365 }, { id: "all", label: "All" }
+];
+
+function bodyMetricLabel(metric: BodyAnalyticsMetric): string { return BODY_ANALYTICS_METRICS.find((item) => item.id === metric)?.label || "Body"; }
+function bodyMetricUnit(metric: BodyAnalyticsMetric, state: AppState): string { return metric === "weight" ? effectiveUnitPreferences(state).weightUnit : metric === "bodyFat" ? "%" : effectiveUnitPreferences(state).measurementUnit; }
+function bodyMeasurementValue(record: ReturnType<typeof canonicalBodyCheckIns>[number], metric: BodyAnalyticsMetric): number | undefined {
+  if (metric === "weight") return record.bodyWeightKg;
+  if (metric === "waist") return record.waistCm;
+  if (metric === "bodyFat") return record.bodyFatPct;
+  if (metric === "neck") return record.neckCm;
+  if (metric === "chest") return record.chestCm;
+  const values = metric === "upperArm" ? [record.leftUpperArmCm, record.rightUpperArmCm] : [record.leftThighCm, record.rightThighCm];
+  const valid = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : undefined;
+}
+function initialAssessmentMetricValue(state: AppState, metric: BodyAnalyticsMetric): number | undefined {
+  const assessment = state.initialAssessment;
+  if (!assessment) return undefined;
+  if (metric === "weight") return assessment.bodyWeightKg;
+  if (metric === "waist") return assessment.waistCm;
+  if (metric === "bodyFat") return assessment.bodyFatPct;
+  if (metric === "chest") return assessment.chestCm;
+  if (metric === "upperArm") return assessment.leftUpperArmCm;
+  if (metric === "thigh") return assessment.leftThighCm;
+  return undefined;
+}
+function displayBodyValue(value: number, metric: BodyAnalyticsMetric, state: AppState): number { const unit = bodyMetricUnit(metric, state); const multiplier = metric === "weight" ? unit === "lb" ? 2.2046226218 : 1 : unit === "in" ? 1 / 2.54 : 1; return Number((value * multiplier).toFixed(1)); }
+function bodyRangePoints(points: BodyAnalyticsPoint[], range: BodyAnalyticsRange): BodyAnalyticsPoint[] {
+  const days = BODY_ANALYTICS_RANGES.find((item) => item.id === range)?.days;
+  if (!days || !points.length) return points;
+  const end = new Date(`${points.at(-1)!.date}T12:00:00Z`); end.setUTCDate(end.getUTCDate() - days);
+  const start = end.toISOString().slice(0, 10);
+  return points.filter((point) => point.date >= start);
+}
+function smoothBodyPath(points: Array<{ x: number; y: number }>): string {
+  if (!points.length) return "";
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+  let path = `M ${points[0].x} ${points[0].y}`;
+  for (let index = 1; index < points.length; index += 1) { const previous = points[index - 1]; const current = points[index]; const middle = (previous.x + current.x) / 2; path += ` Q ${previous.x} ${previous.y} ${middle} ${(previous.y + current.y) / 2} Q ${current.x} ${current.y} ${current.x} ${current.y}`; }
+  return path;
+}
+
+function BodyAnalyticsChart({ points, label, unit, baselineDate, goalValue }: { points: BodyAnalyticsPoint[]; label: string; unit: string; baselineDate?: string; goalValue?: number }) {
+  const [activePoint, setActivePoint] = useState<number | null>(null);
+  if (!points.length) return <p className="py-12 text-center text-sm text-white/55">No valid {label.toLowerCase()} measurements in this range.</p>;
+  const values = points.map((point) => point.value); const minimum = Math.min(...values, ...(goalValue === undefined ? [] : [goalValue])); const maximum = Math.max(...values, ...(goalValue === undefined ? [] : [goalValue])); const spread = Math.max(1, maximum - minimum); const plot = { left: 8, right: 94, top: 10, bottom: 78 };
+  const coordinates = points.map((point, index) => ({ x: points.length === 1 ? 51 : plot.left + (index / (points.length - 1)) * (plot.right - plot.left), y: plot.bottom - ((point.value - minimum) / spread) * (plot.bottom - plot.top) }));
+  const baselineIndex = baselineDate && baselineDate >= points[0].date && baselineDate <= points.at(-1)!.date ? points.findIndex((point) => point.date >= baselineDate) : -1; const goalY = goalValue === undefined ? undefined : plot.bottom - ((goalValue - minimum) / spread) * (plot.bottom - plot.top); const current = activePoint === null ? null : points[activePoint];
+  const chartSummary = `${label} trend from ${values[0]} ${unit} to ${values.at(-1)} ${unit}.`;
+  return <div className="mt-4" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setActivePoint(null); }}>
+    <p className="sr-only" id="body-analytics-chart-summary">{chartSummary}</p>
+    <svg viewBox="0 0 100 100" className="h-64 w-full overflow-visible sm:h-72" role="img" aria-label={`${label} trend chart`} aria-describedby="body-analytics-chart-summary" onClick={() => setActivePoint(null)}>
+      <defs><linearGradient id="body-analytics-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="currentColor" stopOpacity=".28" /><stop offset="100%" stopColor="currentColor" stopOpacity="0" /></linearGradient><clipPath id="body-analytics-clip"><rect x={plot.left} y={plot.top} width={plot.right - plot.left} height={plot.bottom - plot.top} /></clipPath></defs>
+      {Array.from({ length: 4 }, (_, index) => { const y = plot.top + index * ((plot.bottom - plot.top) / 3); return <line key={index} x1={plot.left} x2={plot.right} y1={y} y2={y} stroke="currentColor" strokeOpacity=".12" strokeWidth=".35" strokeDasharray="1 2" />; })}
+      {baselineIndex >= 0 ? <g aria-label="Initial Assessment baseline"><line x1={coordinates[baselineIndex].x} x2={coordinates[baselineIndex].x} y1={plot.top} y2={plot.bottom} stroke="currentColor" strokeOpacity=".35" strokeWidth=".5" strokeDasharray="1.5 1.5" /><circle cx={coordinates[baselineIndex].x} cy={plot.top - 2} r="1.4" className="fill-aqua" /><text x={Math.min(coordinates[baselineIndex].x + 2, 77)} y="6" fill="currentColor" fillOpacity=".7" fontSize="3.2">Initial Assessment</text></g> : null}
+      {goalY !== undefined ? <g aria-label="Weight goal"><line x1={plot.left} x2={plot.right} y1={goalY} y2={goalY} stroke="currentColor" strokeOpacity=".5" strokeWidth=".55" strokeDasharray="2 1.5" /><text x={plot.right - 1} y={goalY - 1.5} textAnchor="end" fill="currentColor" fillOpacity=".7" fontSize="3.2">Goal {goalValue} {unit}</text></g> : null}
+      <g clipPath="url(#body-analytics-clip)"><path d={`${smoothBodyPath(coordinates)} L ${coordinates.at(-1)!.x} ${plot.bottom} L ${coordinates[0].x} ${plot.bottom} Z`} fill="url(#body-analytics-fill)" className="text-aqua" /><path d={smoothBodyPath(coordinates)} fill="none" className="stroke-aqua" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />{coordinates.map((point, index) => <g key={`${points[index].date}-${index}`}><circle cx={point.x} cy={point.y} r="5" fill="transparent" role="button" tabIndex={0} aria-label={`${points[index].value} ${unit} on ${formatDate(points[index].date)}`} onClick={(event) => { event.stopPropagation(); setActivePoint(index); }} onFocus={() => setActivePoint(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setActivePoint(index); } }} /><circle cx={point.x} cy={point.y} r={activePoint === index ? 3.3 : index === coordinates.length - 1 ? 2.8 : 2} className="fill-night stroke-aqua" strokeWidth={activePoint === index ? "1.2" : "1"} /></g>)}</g>
+      {current && activePoint !== null ? <g pointerEvents="none" aria-hidden="true"><rect x={Math.min(Math.max(coordinates[activePoint].x - 17, plot.left), plot.right - 34)} y={Math.max(coordinates[activePoint].y - 20, 11)} width="34" height="14" rx="2" className="fill-night" stroke="currentColor" strokeOpacity=".3" strokeWidth=".4" /><text x={Math.min(Math.max(coordinates[activePoint].x - 14, plot.left + 3), plot.right - 31)} y={Math.max(coordinates[activePoint].y - 14, 17)} fill="currentColor" fontSize="3.8" fontWeight="700">{current.value} {unit}</text><text x={Math.min(Math.max(coordinates[activePoint].x - 14, plot.left + 3), plot.right - 31)} y={Math.max(coordinates[activePoint].y - 9, 22)} fill="currentColor" fillOpacity=".65" fontSize="3">{formatDate(current.date)} · {current.source}</text></g> : null}
+      <text x={plot.left} y="88" fill="currentColor" fillOpacity=".48" fontSize="3.4">{formatDate(points[0].date)}</text><text x={plot.right} y="88" textAnchor="end" fill="currentColor" fillOpacity=".48" fontSize="3.4">{formatDate(points.at(-1)!.date)}</text>
+    </svg>
+  </div>;
 }
 
 function BodyDelta({ label, metric, state }: { label: string; metric: BodyTrendMetric; state: AppState }) {
@@ -100,12 +164,19 @@ function StrengthDetail({ state, templates, today }: { state: AppState; template
 }
 
 function BodyDetail({ state }: { state: AppState }) {
-  const [trend, setTrend] = useState<BodyTrendMetric>("weight"); const [googleWeights, setGoogleWeights] = useState<BodyWeightObservation[]>([]); const records = canonicalBodyCheckIns(state);
+  const [trend, setTrend] = useState<BodyAnalyticsMetric>("weight"); const [range, setRange] = useState<BodyAnalyticsRange>("90d"); const [googleWeights, setGoogleWeights] = useState<BodyWeightObservation[]>([]); const records = canonicalBodyCheckIns(state);
   useEffect(() => { const load = () => { const to = localDateKey(); const fromDate = new Date(`${to}T12:00:00Z`); fromDate.setUTCDate(fromDate.getUTCDate() - 90); fetch(`/api/google-health/weights?from=${fromDate.toISOString().slice(0, 10)}&to=${to}`, { cache: "no-store" }).then((response) => response.ok ? response.json() : null).then((payload: { observations?: BodyWeightObservation[] } | null) => setGoogleWeights(payload?.observations || [])).catch(() => undefined); }; load(); window.addEventListener("tcc-google-health-sync", load); return () => window.removeEventListener("tcc-google-health-sync", load); }, []);
-  const preferences = effectiveUnitPreferences(state); const preference = preferences.weightUnit; const measurementUnit = preferences.measurementUnit;
-  const multiplier = trend === "weight" ? preference === "lb" ? 2.2046226218 : 1 : trend === "waist" ? measurementUnit === "in" ? 1 / 2.54 : 1 : 1; const unit = trend === "weight" ? preference : trend === "waist" ? measurementUnit : "%";
-  const unifiedWeights = mergeBodyWeightObservations(state, googleWeights); const points = trend === "weight" ? dailyBodyWeight(unifiedWeights).map((point) => ({ date: point.date, value: point.weightKg })).map((point) => ({ ...point, value: Number((point.value * multiplier).toFixed(1)) })) : bodyTrendValues(records, trend).map((point) => ({ ...point, value: Number((point.value * multiplier).toFixed(1)) })); const delta = trend === "weight" ? (() => { const currentWeight = latestBodyWeightObservation(state, googleWeights); const previousWeight = unifiedWeights.filter((item) => item.id !== currentWeight?.id).at(-1); return { current: currentWeight?.weightKg, previous: previousWeight?.weightKg, delta: currentWeight && previousWeight ? Number((currentWeight.weightKg - previousWeight.weightKg).toFixed(1)) : undefined, date: currentWeight?.date }; })() : bodyMetricDelta(state, trend); const earliest = points[0]; const current = points.at(-1);
-  return <div className="space-y-4"><BodyWeightProgress state={state} today={localDateKey()} /><section className="rounded-lg border border-moss/30 bg-moss/10 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Body Trends</h3><div className="flex rounded-md bg-night/55 p-1" role="tablist" aria-label="Body trend selection">{(["weight", "waist", "bodyFat"] as BodyTrendMetric[]).map((item) => <button key={item} type="button" role="tab" aria-selected={trend === item} onClick={() => setTrend(item)} className={`h-8 rounded px-3 text-xs font-bold ${trend === item ? "bg-moss text-night" : "text-white/60"}`}>{item === "bodyFat" ? "Body fat" : item === "weight" ? "Body weight" : "Waist"}</button>)}</div></div><div className="mt-4 grid grid-cols-2 gap-2"><Metric label="Latest" value={current ? `${current.value} ${unit}` : "--"} /><Metric label="From previous" value={formatMetricDelta(delta.delta === undefined ? undefined : Number((delta.delta * multiplier).toFixed(1)), unit)} /><Metric label="From earliest" value={current && earliest ? formatMetricDelta(Number((current.value - earliest.value).toFixed(1)), unit) : "No previous measurement"} /><Metric label="Latest check-in" value={delta.date ? formatDate(delta.date) : "--"} /></div></section><section className="rounded-lg border border-white/10 bg-white/[0.06] p-4"><h3 className="font-bold">{trend === "bodyFat" ? "Body Fat" : trend === "weight" ? "Body Weight" : "Waist"} Trend</h3><BodyLineChart values={points} label={trend} unit={unit} /></section><section className="rounded-lg border border-white/10 bg-white/[0.06] p-4"><h3 className="font-bold">Check-in summary</h3>{records.length ? <div className="mt-3 space-y-2">{[...records].reverse().slice(0, 5).map((record) => <div key={record.id} className="flex items-center justify-between gap-3 rounded-md bg-night/55 px-3 py-2 text-sm"><span className="font-semibold">{formatDate(record.date)}</span><span className="text-white/65">{record.bodyWeightKg} kg · {record.waistCm} cm{record.bodyFatPct === undefined ? "" : ` · ${record.bodyFatPct}%`}</span></div>)}</div> : <p className="mt-3 text-sm text-white/60">No body check-ins yet.</p>}</section></div>;
+  const preferences = effectiveUnitPreferences(state); const unifiedWeights = mergeBodyWeightObservations(state, googleWeights); const assessment = initialAssessmentObservation(state);
+  const rawPoints: BodyAnalyticsPoint[] = trend === "weight"
+    ? dailyBodyWeight(unifiedWeights).map((point) => ({ date: point.date, value: displayBodyValue(point.weightKg, trend, state), source: point.source === "google-health" ? "Google Health" : point.source === "initial-assessment" ? "Initial Assessment" : "Manual" }))
+    : records.flatMap((record) => { const value = bodyMeasurementValue(record, trend); return value === undefined ? [] : [{ date: record.date, value: displayBodyValue(value, trend, state), source: "Manual" }]; }).sort((left, right) => left.date.localeCompare(right.date));
+  const points = bodyRangePoints(rawPoints, range); const current = points.at(-1); const previous = points.at(-2); const baselineValue = initialAssessmentMetricValue(state, trend); const baselinePoint = assessment && baselineValue !== undefined ? { date: assessment.date, value: displayBodyValue(baselineValue, trend, state), source: "Initial Assessment" } : undefined;
+  const baseline = baselinePoint || rawPoints[0]; const fromBaseline = current && baseline ? Number((current.value - baseline.value).toFixed(1)) : undefined; const previousChange = current && previous ? Number((current.value - previous.value).toFixed(1)) : undefined;
+  const latestDate = current?.date; const thirtyDayStart = latestDate ? new Date(`${latestDate}T12:00:00Z`) : undefined; thirtyDayStart?.setUTCDate(thirtyDayStart.getUTCDate() - 30); const thirtyDayPoint = thirtyDayStart ? [...rawPoints].reverse().find((point) => point.date <= thirtyDayStart.toISOString().slice(0, 10)) : undefined; const thirtyDayChange = current && thirtyDayPoint ? Number((current.value - thirtyDayPoint.value).toFixed(1)) : undefined;
+  const weeklyChange = current && rawPoints.length > 1 ? Number((((current.value - rawPoints[0].value) / Math.max(1, (Date.parse(`${current.date}T12:00:00Z`) - Date.parse(`${rawPoints[0].date}T12:00:00Z`)) / 86_400_000)) * 7).toFixed(2)) : undefined; const direction = fromBaseline === undefined ? "Awaiting more data" : Math.abs(fromBaseline) < 0.05 ? "Holding" : fromBaseline > 0 ? "Trending up" : "Trending down";
+  const unit = bodyMetricUnit(trend, state); const goalValue = trend === "weight" && state.bodyGoal?.targetWeightKg ? displayBodyValue(state.bodyGoal.targetWeightKg, trend, state) : undefined; const goalRemaining = current && goalValue !== undefined ? Number((goalValue - current.value).toFixed(1)) : undefined;
+  const interpretation = current && baseline ? `${bodyMetricLabel(trend)} is ${fromBaseline! < 0 ? "down" : fromBaseline! > 0 ? "up" : "unchanged"} ${Math.abs(fromBaseline!).toFixed(1)} ${unit} since your baseline.${weeklyChange === undefined ? "" : ` Average weekly change: ${weeklyChange > 0 ? "+" : ""}${weeklyChange} ${unit}/week.`}` : `Add another ${bodyMetricLabel(trend).toLowerCase()} check-in to see a reliable trend.`;
+  return <div className="space-y-4"><section className="rounded-xl border border-white/10 bg-white/[0.055] p-4 shadow-[0_16px_40px_rgba(0,0,0,.16)] sm:p-5"><div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-aqua">Body analytics</p><h3 className="mt-1 text-xl font-bold">{bodyMetricLabel(trend)}</h3><p className="mt-1 max-w-xl text-sm text-white/55">A clear view of your measured trend, baseline and target.</p></div>{goalRemaining !== undefined ? <p className="text-right text-xs text-white/55">{Math.abs(goalRemaining)} {unit} {goalRemaining > 0 ? "to goal" : "past goal"}</p> : null}</div><div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-white/10 sm:grid-cols-5"><Metric label="Latest" value={current ? `${current.value} ${unit}` : "--"} /><Metric label="From baseline" value={fromBaseline === undefined ? "--" : `${fromBaseline > 0 ? "+" : ""}${fromBaseline} ${unit}`} /><Metric label="30-day change" value={thirtyDayChange === undefined ? "--" : `${thirtyDayChange > 0 ? "+" : ""}${thirtyDayChange} ${unit}`} /><Metric label="Direction" value={direction} /><Metric label="Weekly average" value={weeklyChange === undefined ? "--" : `${weeklyChange > 0 ? "+" : ""}${weeklyChange} ${unit}`} /></div><div className="mt-4 flex gap-1 overflow-x-auto pb-1" role="tablist" aria-label="Body metric"><span className="sr-only">Metric</span>{BODY_ANALYTICS_METRICS.map((item) => <button key={item.id} type="button" role="tab" aria-selected={trend === item.id} onClick={() => setTrend(item.id)} className={`min-h-9 shrink-0 rounded-md px-3 text-xs font-bold ${trend === item.id ? "bg-moss text-night" : "bg-white/[0.06] text-white/65"}`}>{item.label}</button>)}</div><div className="mt-2 flex gap-1 overflow-x-auto pb-1" role="group" aria-label="Body analytics range">{BODY_ANALYTICS_RANGES.map((item) => <button key={item.id} type="button" onClick={() => setRange(item.id)} className={`min-h-8 shrink-0 rounded-md px-2.5 text-xs font-semibold ${range === item.id ? "text-aqua" : "text-white/45"}`}>{item.label}</button>)}</div><div className="mt-3 rounded-lg bg-night/35 p-2 sm:p-3"><BodyAnalyticsChart points={points} label={bodyMetricLabel(trend)} unit={unit} baselineDate={baseline?.date} goalValue={goalValue} /></div><p className="mt-4 text-sm leading-6 text-white/70">{interpretation}</p><p className="mt-1 text-xs text-white/45">Source: {current?.source || "No valid measurement"} · {current ? formatDate(current.date) : "Awaiting data"}</p></section><section className="rounded-xl border border-white/10 bg-white/[0.045] p-4"><div className="flex items-center justify-between gap-3"><div><h3 className="font-bold">Recent check-ins</h3><p className="mt-1 text-xs text-white/50">Canonical measurements, newest first.</p></div><span className="text-xs text-white/45">{records.length} recorded</span></div>{records.length ? <div className="mt-3 grid gap-2 sm:grid-cols-2">{[...records].reverse().slice(0, 6).map((record) => <div key={record.id} className="flex items-center justify-between gap-3 rounded-lg bg-night/45 px-3 py-2.5 text-sm"><span className="font-semibold">{formatDate(record.date)}</span><span className="text-right text-xs text-white/60">{displayBodyValue(record.bodyWeightKg, "weight", state)} {preferences.weightUnit} · {displayBodyValue(record.waistCm, "waist", state)} {preferences.measurementUnit}</span></div>)}</div> : <p className="mt-3 text-sm text-white/60">No body check-ins yet.</p>}</section></div>;
 }
 
 function ConsistencyDetail({ state, today, onOpenProgrammes }: { state: AppState; today: string; onOpenProgrammes?: () => void }) {

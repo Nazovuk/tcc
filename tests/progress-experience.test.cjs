@@ -56,5 +56,12 @@ assert.match(dashboard, /\["overview", "strength", "body", "consistency"\]/, "de
 assert.match(dashboard, /See whether your training, body measurements and consistency/, "overview has the intended supporting explanation");
 assert.match(dashboard, /canonicalBodyCheckIns\(state\)/, "Body detail reads canonical check-ins");
 assert.doesNotMatch(dashboard, /state\.metrics/, "Progress screen does not read legacy metrics");
+assert.match(dashboard, /Body analytics/, "Body detail uses the professional analytics summary card");
+assert.match(dashboard, /30 Days/, "Body analytics provides timeline range controls");
+assert.match(dashboard, /6 Months/, "Body analytics provides longer timeline range controls");
+assert.match(dashboard, /Initial Assessment/, "Body analytics provides a baseline marker");
+assert.match(dashboard, /body-analytics-fill/, "Body analytics chart includes a restrained area fill");
+assert.match(dashboard, /role=\"button\" tabIndex=\{0\}/, "Body analytics points support keyboard and touch selection");
+assert.match(dashboard, /Average weekly change/, "Body analytics interpretation is deterministic and explanatory");
 
 console.log("progress experience tests passed");
