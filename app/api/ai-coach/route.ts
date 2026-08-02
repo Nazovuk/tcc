@@ -4,6 +4,7 @@ import {
   createMockAICoachReport,
   isAICoachReport
 } from "@/lib/ai-coach";
+import type { AICoachReport } from "@/lib/types";
 import {
   AICoachProviderError,
   createAICoachProvider,
@@ -21,6 +22,7 @@ const MAX_REQUEST_BYTES = 4_500_000;
 const MAX_SNAPSHOT_BYTES = 250_000;
 const MAX_PHOTO_BYTES = 700_000;
 const MAX_PHOTOS = 6;
+const inFlightReports = new Map<string, Promise<AICoachReport>>();
 
 function errorResponse(code: AICoachApiError["code"], message: string, status: number): Response {
   return Response.json(
@@ -44,6 +46,26 @@ function validPhoto(value: unknown): boolean {
   );
 }
 
+function validSnapshot(snapshot: unknown): boolean {
+  if (!snapshot || typeof snapshot !== "object") return false;
+  const value = snapshot as Record<string, unknown>;
+  const categories = value.selectedCategories as Record<string, unknown> | undefined;
+  const coverage = value.evidenceCoverage as Record<string, unknown> | undefined;
+  const evidenceCatalog = value.evidenceCatalog;
+  const signals = value.signals;
+  return Boolean(
+    value.schemaVersion === 3 &&
+      typeof value.generatedForDate === "string" &&
+      value.currentPeriod && typeof value.currentPeriod === "object" &&
+      value.previousPeriod && typeof value.previousPeriod === "object" &&
+      categories &&
+      ["bodyMeasurements", "workoutHistory", "weeklyVolumeAudit", "checkInNotes", "progressPhotos"].every((key) => typeof categories[key] === "boolean") &&
+      Array.isArray(evidenceCatalog) && evidenceCatalog.length <= 32 && evidenceCatalog.every((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).id === "string") &&
+      Array.isArray(signals) && signals.length <= 16 && signals.every((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).id === "string") &&
+      coverage && Array.isArray(coverage.availableCategories) && Array.isArray(coverage.excludedCategories) && Array.isArray(coverage.missingCategories) && typeof coverage.observationCount === "number"
+  );
+}
+
 function validRequest(value: unknown): value is AICoachRequestPayload {
   if (!value || typeof value !== "object") return false;
   const payload = value as AICoachRequestPayload;
@@ -51,12 +73,12 @@ function validRequest(value: unknown): value is AICoachRequestPayload {
   if (payload.provider !== undefined && payload.provider !== "gemini" && payload.provider !== "openai") return false;
   if (payload.providerMode !== undefined && payload.providerMode !== "managed" && payload.providerMode !== "byok") return false;
   if (payload.model !== undefined && (typeof payload.model !== "string" || payload.model.length > 120)) return false;
-  if (!payload.snapshot || typeof payload.snapshot !== "object") return false;
+  if (!validSnapshot(payload.snapshot)) return false;
   if (!Array.isArray(payload.photos) || payload.photos.length > MAX_PHOTOS || !payload.photos.every(validPhoto)) return false;
   if (JSON.stringify(payload.snapshot).length > MAX_SNAPSHOT_BYTES) return false;
   if (payload.photos.length > 0 && !payload.snapshot.selectedCategories?.progressPhotos) return false;
   return Boolean(
-    typeof payload.snapshot.generatedForDate === "string" &&
+      typeof payload.snapshot.generatedForDate === "string" &&
       typeof payload.snapshot.currentPeriod?.periodStart === "string" &&
       typeof payload.snapshot.currentPeriod?.periodEnd === "string" &&
       payload.snapshot.selectedCategories &&
@@ -66,6 +88,27 @@ function validRequest(value: unknown): value is AICoachRequestPayload {
       typeof payload.snapshot.selectedCategories.checkInNotes === "boolean" &&
       typeof payload.snapshot.selectedCategories.progressPhotos === "boolean"
   );
+}
+
+async function generateReport(
+  payload: AICoachRequestPayload,
+  userId: string,
+  configuration: ReturnType<typeof getAICoachProviderConfiguration>
+): Promise<AICoachReport> {
+  const generatedAt = new Date().toISOString();
+  const report = configuration.mockMode
+    ? createMockAICoachReport(payload.snapshot, payload.fingerprint, generatedAt, payload.photos)
+    : {
+        ...(await createAICoachProvider().generate(payload, userId)),
+        id: crypto.randomUUID(),
+        generatedAt,
+        periodStart: payload.snapshot.currentPeriod.periodStart,
+        periodEnd: payload.snapshot.currentPeriod.periodEnd,
+        inputFingerprint: payload.fingerprint,
+        isMock: false
+      };
+  if (!isAICoachReport(report)) throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider response did not match the required report schema.");
+  return report;
 }
 
 async function verifyOwnedCoachPhotos(userId: string, photos: AICoachRequestPayload["photos"]): Promise<Response | undefined> {
@@ -166,22 +209,17 @@ export async function POST(request: Request): Promise<Response> {
   const startedAt = Date.now();
   try {
     recordAISecurityEvent("provider-started", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
-    const generatedAt = new Date().toISOString();
-    const report = configuration.mockMode
-      ? createMockAICoachReport(payload.snapshot, payload.fingerprint, generatedAt, payload.photos)
-      : {
-          ...(await createAICoachProvider().generate(payload, authenticated.user.id)),
-          id: crypto.randomUUID(),
-          generatedAt,
-          periodStart: payload.snapshot.currentPeriod.periodStart,
-          periodEnd: payload.snapshot.currentPeriod.periodEnd,
-          inputFingerprint: payload.fingerprint,
-          isMock: false
-        };
-
-    if (!isAICoachReport(report)) {
-      return errorResponse("INVALID_PROVIDER_RESPONSE", "The AI provider response did not match the required report schema.", 502);
+    const inFlightKey = [authenticated.user.id, payload.fingerprint, payload.provider || "default", payload.model || "default"].join(":");
+    let pending = inFlightReports.get(inFlightKey);
+    if (!pending) {
+      pending = generateReport(payload, authenticated.user.id, configuration);
+      inFlightReports.set(inFlightKey, pending);
+      void pending.then(
+        () => inFlightReports.delete(inFlightKey),
+        () => inFlightReports.delete(inFlightKey)
+      );
     }
+    const report = await pending;
 
     console.info("AI Coach request completed", {
       provider: configuration.providerLabel,

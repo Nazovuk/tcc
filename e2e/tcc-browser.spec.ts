@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { assertNoHorizontalOverflow, installBrowserFixture } from "./fixtures";
+import { assertNoHorizontalOverflow, establishedStateWithCoachReport, installBrowserFixture } from "./fixtures";
 
 const viewports = [
   { name: "small mobile", width: 320, height: 568 },
@@ -40,7 +40,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
   test("Body and Progress retain primary metrics, chart interaction, and metric disclosure", async ({ page }) => {
     await installBrowserFixture(page);
     await page.goto("/");
-    await page.getByRole("button", { name: "Progress" }).click();
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
     await page.getByRole("tab", { name: "Body" }).click();
 
     await expect(page.getByRole("tab", { name: "Weight" })).toBeVisible();
@@ -57,7 +57,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installBrowserFixture(page);
     await page.goto("/");
-    await page.getByRole("button", { name: "Progress" }).click();
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
     await page.getByRole("tab", { name: "Body" }).click();
 
     const chart = page.locator('svg[aria-label="Weight trend chart"]');
@@ -84,6 +84,20 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByRole("heading", { name: "Plan" })).toBeVisible();
     await expect(page.getByText("Weekly Plan")).toBeVisible();
     await expect(page.getByRole("button", { name: "Manage programmes" })).toHaveCount(1);
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test("AI Coach entry renders the evidence-grounded report without calling a live provider", async ({ page }) => {
+    await installBrowserFixture(page, establishedStateWithCoachReport());
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+
+    await expect(page.getByRole("heading", { name: "Progress" })).toBeVisible();
+    await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toBeVisible();
+    await page.getByRole("button", { name: "Open full report" }).click();
+    await expect(page.getByText("Key findings")).toBeVisible();
+    await expect(page.getByText("Evidence coverage")).toBeVisible();
+    await expect(page.getByText("Data quality")).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });
 

@@ -1,7 +1,8 @@
 "use client";
 
 import { ChevronDown, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Dispatch, SetStateAction, useEffect, useMemo, useState } from "react";
+import { AICoachProgressPanel } from "@/components/ai-coach";
 import { TccPageHeader } from "@/components/tcc-ui";
 import { canonicalBodyCheckIns } from "@/lib/body-checkins";
 import { type BodyWeightObservation } from "@/lib/body-weight";
@@ -194,10 +195,10 @@ function ConsistencyDetail({ state, today, onOpenProgrammes }: { state: AppState
   return <section className="rounded-lg border border-white/10 bg-white/[0.06]"><div className="border-b border-white/10 px-4 py-3"><h3 className="font-bold">Programme Consistency</h3><p className="mt-1 text-xs text-white/55">Optional workouts are recorded separately and future sessions are not treated as missed.</p></div><div className="divide-y divide-white/10">{overview.weeks.map((week) => <div key={week.start} className="grid grid-cols-[1fr_auto] gap-3 px-4 py-3 text-sm"><div><p className="font-semibold">{formatDate(week.start)} - {formatDate(week.end)}</p><p className="mt-1 text-xs text-white/60">{week.completedRequired} / {week.scheduledRequired} required{week.optionalCompleted ? ` · ${week.optionalCompleted} optional completed` : ""}</p></div><span className={`self-start rounded-full px-2 py-1 text-xs font-bold ${week.status === "Complete" ? "bg-moss/15 text-moss" : week.status === "Missed" ? "bg-ember/15 text-ember" : "bg-aqua/15 text-aqua"}`}>{week.status}{week.percentage === undefined ? "" : ` · ${week.percentage}%`}</span></div>)}</div></section>;
 }
 
-export function StrengthProgressDashboard({ state, today, onOpenProgrammes }: { state: AppState; today: string; onOpenProgrammes?: () => void }) {
+export function StrengthProgressDashboard({ state, setState, today, onOpenProgrammes, onOpenSettings }: { state: AppState; setState: Dispatch<SetStateAction<AppState>>; today: string; onOpenProgrammes?: () => void; onOpenSettings: () => void }) {
   const [view, setView] = useState<ProgressView>("overview");
   const activeTemplates = activeProgrammeTemplates(state); const templates = activeTemplates.length ? activeTemplates : state.programmes.flatMap((programme) => programme.templates);
   useEffect(() => { const saved = window.localStorage.getItem(progressViewStorageKey); if (saved === "overview" || saved === "strength" || saved === "body" || saved === "consistency") setView(saved); }, []);
   useEffect(() => { window.localStorage.setItem(progressViewStorageKey, view); }, [view]);
-  return <section className="tcc-dashboard-width space-y-4 pt-4 pb-24"><TccPageHeader title="Progress" description="See whether your training, body measurements and consistency are moving in the right direction." /><div className="tcc-tabs grid-cols-2 sm:grid-cols-4" role="tablist" aria-label="Progress sections">{(["overview", "strength", "body", "consistency"] as ProgressView[]).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)} className="tcc-tab tcc-focus capitalize">{item}</button>)}</div>{view === "overview" ? <Overview state={state} templates={templates} today={today} onOpen={setView} /> : view === "strength" ? <StrengthDetail state={state} templates={templates} today={today} /> : view === "body" ? <BodyDetail state={state} /> : <ConsistencyDetail state={state} today={today} onOpenProgrammes={onOpenProgrammes} />}</section>;
+  return <section className="tcc-dashboard-width space-y-4 pt-4 pb-24"><TccPageHeader title="Progress" description="See whether your training, body measurements and consistency are moving in the right direction." /><div className="tcc-tabs grid-cols-2 sm:grid-cols-4" role="tablist" aria-label="Progress sections">{(["overview", "strength", "body", "consistency"] as ProgressView[]).map((item) => <button key={item} type="button" role="tab" aria-selected={view === item} onClick={() => setView(item)} className="tcc-tab tcc-focus capitalize">{item}</button>)}</div>{view === "overview" ? <><Overview state={state} templates={templates} today={today} onOpen={setView} />{(state.aiCoach.preferences.enabled || state.aiCoach.reports.length > 0) ? <AICoachProgressPanel state={state} setState={setState} onOpenSettings={onOpenSettings} /> : null}</> : view === "strength" ? <StrengthDetail state={state} templates={templates} today={today} /> : view === "body" ? <BodyDetail state={state} /> : <ConsistencyDetail state={state} today={today} onOpenProgrammes={onOpenProgrammes} />}</section>;
 }

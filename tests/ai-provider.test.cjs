@@ -68,6 +68,7 @@ assert.match(registry, /recommendedFeatures/);
 assert.match(registry, /deprecated/);
 assert.match(registry, /visual-progress/);
 assert.match(promptRegistry, /promptVersion: 1/);
+assert.match(promptRegistry, /ai-coach-weekly-report.*promptVersion: 2.*schemaVersion: 3/);
 assert.match(promptBuilder, /VISUAL_PROGRESS_PROMPT_ID/);
 assert.match(provenanceMigration, /add column if not exists prompt_id/);
 assert.match(provenanceMigration, /prompt_version/);

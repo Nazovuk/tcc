@@ -46,6 +46,18 @@ Legacy `AI_COACH_API_KEY` and `AI_COACH_MODEL` remain accepted as OpenAI-only co
 
 The AI request boundary is: TCC evidence -> feature Prompt Builder -> provider-neutral request contract -> provider adapter -> structured response validator -> TCC normaliser. Prompt IDs and integer versions live in `lib/ai/prompts/registry.ts`; versions change only when supplied instructions or context materially change. Report schema versions change only when the persisted report shape changes.
 
+## B1 Intelligence Contract
+
+AI Coach is decision support for training quality, adherence, recovery context and body-progress observations. It is not a medical professional, a diagnosis tool, or an autonomous programme controller. It may explain a supported programme-change suggestion, but it never changes a workout, progression target, goal, measurement, or programme itself.
+
+`buildAICoachSnapshot` creates the bounded `AICoachEvidenceSnapshot` request package from canonical TCC selectors. It includes profile context where available, the active programme, a current and previous seven-day summary, at most 28 days of detailed workouts, at most 12 check-ins, progression state, selected volume audit data, and a non-sensitive evidence catalog. Initial Assessment remains a historical baseline and never becomes a current check-in. Raw photo bytes, signed URLs, credentials, provider state, backups, and unselected data are excluded.
+
+Before a provider is called, TCC calculates deterministic, provenance-labelled signals for adherence, repeated failed progression outcomes, measurement recency, body trend availability, and explicit safety-sensitive notes. The provider interprets those signals; it does not calculate fundamental dates, rates, percentages, or completion counts. Every v3 finding and priority action must cite known evidence or signal IDs. A provider response with invented references, unsafe health claims, more than three priority actions, or a claimed programme mutation is replaced by a deterministic safety-limited report.
+
+Recovery data is currently not part of the AI Coach sharing permissions, even when Google Health data exists elsewhere in TCC. The snapshot explicitly declares recovery unavailable rather than inferring or leaking it. Workout, body, notes, volume audit, and progress-photo data remain independently permission-gated.
+
+Prompt: `ai-coach-weekly-report` v2. Report schema: v3. Older v2 local reports remain readable as legacy reports; they are not rewritten.
+
 ## Consent Model
 
 AI Coach is disabled by default. Progress-photo sharing is also off by default.
@@ -79,7 +91,7 @@ Depending on consent, the snapshot can contain:
 
 TCC does not send the complete application state, backups, API credentials or unselected categories.
 
-There is no Google Health integration in this package. Sleep, HRV, resting heart rate and imported steps are explicitly described as unavailable and are never fabricated.
+Google Health data is intentionally excluded from AI Coach B1 until it has an explicit, independently reviewed sharing permission. Sleep, HRV, resting heart rate and imported steps are therefore described as unavailable to this report and are never fabricated.
 
 Gemini Free Tier disclosure: before a photo analysis request, TCC tells the user that the selected Gemini API tier may allow Google to use submitted content to improve its products. The user must explicitly accept that provider's terms for that request.
 
@@ -104,13 +116,17 @@ Allowed overall statuses are `Good progress`, `Slow progress`, `Stalled`, `Possi
 
 Provider output is rejected unless it matches this schema. Malformed text is never rendered as trusted coaching. A failed refresh does not delete or replace the latest valid report.
 
+Schema v3 adds a headline, executive summary, evidence coverage, evidence-indexed findings, adherence and data-quality assessments, limitations, safety flags, next-review trigger, and bounded priority actions. Reports retain provider, model, prompt, and schema provenance. The compact UI shows the headline, up to three actions, coverage, cached status, and status change from the previous report when one exists. Full detail retains the expandable evidence, training, recovery, body, adherence, data-quality, limitation, and safety sections.
+
 ## Cost Control and Caching
 
 - No background AI requests
 - User-triggered analysis only
 - Same-period regeneration warning
-- Deterministic fingerprint over selected input
+- Deterministic fingerprint over selected evidence, provider, model, prompt ID/version and schema version
 - Existing report reused without an API call when the fingerprint matches
+- `Analyse again` intentionally bypasses the local report cache and requests fresh analysis
+- Rapid duplicate server requests are deduplicated per authenticated user, fingerprint, provider, and model
 - Concise bounded snapshots
 - At most six prepared photos
 - Provider response capped at 100 KB
@@ -189,6 +205,15 @@ The controlled system prompt requires the provider to:
 - Avoid exact body-fat estimates from photos
 - Avoid programme rewriting without user approval
 - Avoid treating a photograph alone as grounds for a programme change
+- Flag safety-sensitive check-in notes for caution without diagnosing
+- Withhold routine coaching when an output is unsafe or cannot be grounded in the selected evidence
+- Recommend appropriate professional or emergency support for severe symptoms, self-harm, or acute safety concerns
+
+## Evaluation and Quality Gates
+
+`lib/ai-coach-evaluations.ts` contains a provider-free deterministic corpus covering strong and declining adherence, sparse/stale data, recovery gaps, body-trend patterns, conflicting sources, pain notes, medical requests, and unsafe-action requests. It defines expected findings, allowed categories, forbidden recommendations, confidence bounds, limitations, safety handling, and required evidence references. Normal CI does not call a paid provider or send user data.
+
+Quality gates require schema validity, known evidence/signal references for each finding and action, zero unsupported claims, one to three priority actions, explicit missing-data acknowledgement, safety compliance, no duplicate recommendations, and aggregate-only operational telemetry. TCC logs provider label, duration, selected categories, and photo count only; it never logs prompts, measurements, notes, photos, credentials, or raw provider output.
 
 ## Local Setup
 

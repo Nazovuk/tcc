@@ -271,19 +271,79 @@ export type AICoachOverallStatus =
 export type AICoachConfidence = "Low" | "Moderate" | "High";
 export type AICoachPriority = "Low" | "Medium" | "High";
 
+export type AICoachEvidenceCategory = "training" | "recovery" | "body" | "adherence" | "measurement-quality" | "safety" | "programme";
+export type AICoachSignalSeverity = "critical" | "high" | "medium" | "low" | "informational";
+
+/**
+ * A stable, non-sensitive pointer into the consented evidence package. Report
+ * prose may only cite these IDs; the model never invents a source identifier.
+ */
+export interface AICoachEvidenceReference {
+  id: string;
+  category: AICoachEvidenceCategory;
+  label: string;
+  source: string;
+  date?: string;
+}
+
+/** Deterministic coaching interpretation calculated by TCC before any AI call. */
+export interface AICoachSignal {
+  id: string;
+  category: AICoachEvidenceCategory;
+  severity: AICoachSignalSeverity;
+  confidence: AICoachConfidence;
+  summary: string;
+  evidenceIds: string[];
+  provenance: string;
+}
+
+export interface AICoachEvidenceCoverage {
+  availableCategories: AICoachEvidenceCategory[];
+  excludedCategories: AICoachEvidenceCategory[];
+  missingCategories: AICoachEvidenceCategory[];
+  observationCount: number;
+  latestObservationDate?: string;
+}
+
 export interface AICoachEvidence {
+  /** Required by v3 reports. Omitted only by reports retained from schema v2. */
+  id?: string;
   kind: "Observed fact" | "Calculated TCC metric" | "Inference" | "Missing evidence";
   statement: string;
   source: string;
+  evidenceIds?: string[];
+  signalIds?: string[];
 }
 
 export interface AICoachRecommendation {
+  /** v3 fields keep recommendations explainable and safe to render deterministically. */
+  category?: AICoachEvidenceCategory;
+  title?: string;
+  action?: string;
   recommendation: string;
   reason: string;
   evidenceUsed: string[];
+  evidenceIds?: string[];
+  signalIds?: string[];
   priority: AICoachPriority;
+  timeHorizon?: "today" | "this-week" | "next-review";
+  confidence?: AICoachConfidence;
+  requiresProfessionalReview?: boolean;
+  programmeChangeSuggested?: boolean;
+  /** Always false in TCC Sprint B1: the coach never mutates the programme. */
+  programmeChangeApplied?: false;
   requiresUserConfirmation: boolean;
   reviewOn: string;
+}
+
+export interface AICoachFinding {
+  id: string;
+  category: AICoachEvidenceCategory;
+  title: string;
+  statement: string;
+  confidence: AICoachConfidence;
+  evidenceIds: string[];
+  signalIds: string[];
 }
 
 export interface AICoachPhotoUsed {
@@ -323,6 +383,16 @@ export interface AICoachReport {
   safetyNotes: string[];
   inputFingerprint: string;
   isMock: boolean;
+  /** Schema v3 intelligence fields. Schema v2 reports remain readable. */
+  headline?: string;
+  executiveSummary?: string;
+  evidenceCoverage?: AICoachEvidenceCoverage;
+  keyFindings?: AICoachFinding[];
+  adherenceAssessment?: string;
+  dataQuality?: string;
+  limitations?: string[];
+  safetyFlags?: string[];
+  nextReviewTrigger?: string;
   provider?: "gemini" | "openai";
   model?: string;
   promptId?: string;

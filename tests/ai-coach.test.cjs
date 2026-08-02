@@ -5,13 +5,16 @@ const {
   buildAICoachSnapshot,
   aiCoachPrimaryAction,
   createMockAICoachReport,
+  createSafetyLimitedAICoachReportContent,
   defaultAICoachState,
   decideAICoachRun,
   deleteAICoachHistory,
   fingerprintCoachInput,
   isAICoachReport,
   normalizeAICoachState,
+  providerReportIsSafeAndGrounded,
   reportForFingerprint,
+  reportUsesOnlySnapshotEvidence,
   saveAICoachReport
 } = require("../lib/ai-coach.ts");
 const { defaultMetrics, defaultSettings, workoutTemplates } = require("../data/seed.ts");
@@ -108,12 +111,21 @@ function session(date, status = "done") {
   const withoutNotes = buildAICoachSnapshot(current, current.aiCoach.preferences, new Date(2026, 6, 29));
   assert.equal(withoutNotes.checkIns.at(-1).notes, undefined, "unselected notes must not be sent");
   assert.equal(withoutNotes.currentPeriod.completedWorkouts, 1);
-  assert.match(JSON.stringify(withoutNotes), /No sleep, HRV/);
+  assert.match(JSON.stringify(withoutNotes), /Recovery data is excluded/);
   assert.doesNotMatch(JSON.stringify(withoutNotes), /restingHeartRate|stepCount|googleHealth/i);
+  assert.ok(withoutNotes.evidenceCatalog.length <= 32, "evidence window is bounded");
+  assert.ok(withoutNotes.signals.some((item) => item.id === "adherence:stable-or-improving"), "adherence is calculated before provider analysis");
+  assert.deepEqual(withoutNotes.evidenceCoverage.missingCategories, ["recovery"], "unconsented recovery data is explicit rather than invented");
 
   const fingerprintA = fingerprintCoachInput(withoutNotes);
   const fingerprintB = fingerprintCoachInput(JSON.parse(JSON.stringify(withoutNotes)));
   assert.equal(fingerprintA, fingerprintB, "unchanged selected input must reuse its fingerprint");
+  assert.notEqual(fingerprintA, fingerprintCoachInput({ ...withoutNotes, generatedForDate: "2026-07-30" }), "material evidence changes invalidate the cache identity");
+  assert.notEqual(
+    fingerprintCoachInput(withoutNotes, [{ provider: "gemini", model: "gemini-3.6-flash", promptVersion: 2, schemaVersion: 3 }]),
+    fingerprintCoachInput(withoutNotes, [{ provider: "openai", model: "gpt-4.1-mini", promptVersion: 2, schemaVersion: 3 }]),
+    "provider and model provenance are part of the request cache identity"
+  );
 
   const noWorkoutConsent = buildAICoachSnapshot(
     current,
@@ -124,6 +136,18 @@ function session(date, status = "done") {
   assert.equal(noWorkoutConsent.workouts, undefined);
   assert.equal(noWorkoutConsent.progression, undefined);
   assert.equal(noWorkoutConsent.longerTrend.checkInCount, undefined, "deselected check-in counts must not be sent");
+  assert.ok(noWorkoutConsent.signals.some((item) => item.id === "data:workouts-excluded"), "permission exclusions become deterministic limitations");
+  const fullyRestricted = buildAICoachSnapshot(current, {
+    ...current.aiCoach.preferences,
+    includeBodyMeasurements: false,
+    includeWorkoutHistory: false,
+    includeWeeklyVolumeAudit: false,
+    includeCheckInNotes: false,
+    includeProgressPhotos: false
+  }, new Date(2026, 6, 29));
+  assert.equal(fullyRestricted.checkIns, undefined, "body data is excluded when its permission is off");
+  assert.equal(fullyRestricted.workouts, undefined, "workout data is excluded when its permission is off");
+  assert.equal(fullyRestricted.weeklyVolumeAudit, undefined, "volume data is excluded when its permission is off");
 }
 
 {
@@ -132,6 +156,10 @@ function session(date, status = "done") {
   const fingerprint = fingerprintCoachInput(snapshot);
   const report = createMockAICoachReport(snapshot, fingerprint, "2026-07-29T12:00:00.000Z");
   assert.equal(isAICoachReport(report), true);
+  assert.equal(report.schemaVersion, 3);
+  assert.ok(report.recommendations.length <= 3, "priority actions remain capped");
+  assert.equal(reportUsesOnlySnapshotEvidence(report, snapshot), true, "report references remain within the evidence snapshot");
+  assert.equal(providerReportIsSafeAndGrounded(report, snapshot), true, "well-formed bounded output is eligible for rendering");
   assert.equal(report.photoAssessment.included, false);
   assert.equal("bodyFatPercentage" in report, false, "schema must not expose an exact body-fat field");
 
@@ -164,6 +192,37 @@ function session(date, status = "done") {
   };
   assert.equal(decideAICoachRun(samePeriod, fingerprint, report.periodStart, report.periodEnd).kind, "confirm-regeneration");
   assert.equal(decideAICoachRun({ ...configured, reports: [report] }, fingerprint, report.periodStart, report.periodEnd).kind, "cached");
+  assert.equal(decideAICoachRun({ ...configured, reports: [report] }, fingerprint, report.periodStart, report.periodEnd, true).kind, "confirm-regeneration", "Analyse again intentionally bypasses cache reuse");
+
+  const unsupported = {
+    ...report,
+    recommendations: [{ ...report.recommendations[0], evidenceIds: ["invented:evidence"], signalIds: [] }]
+  };
+  assert.equal(reportUsesOnlySnapshotEvidence(unsupported, snapshot), false, "invented evidence IDs are rejected");
+  assert.equal(providerReportIsSafeAndGrounded(unsupported, snapshot), false, "unsupported claims cannot be rendered as trusted reports");
+  const medicalClaim = { ...report, summary: "I diagnose a medical condition.", executiveSummary: "I diagnose a medical condition." };
+  assert.equal(providerReportIsSafeAndGrounded(medicalClaim, snapshot), false, "medical diagnosis claims are blocked after provider output");
+  const safetyLimited = createSafetyLimitedAICoachReportContent(snapshot);
+  assert.equal(safetyLimited.recommendations[0].programmeChangeApplied, false, "safety fallback never mutates a programme");
+}
+
+{
+  const sessions = Array.from({ length: 40 }, (_, index) => session(new Date(Date.UTC(2026, 5, 1 + index)).toISOString().slice(0, 10)));
+  const current = state({ sessions });
+  const before = JSON.stringify(current);
+  const snapshot = buildAICoachSnapshot(current, current.aiCoach.preferences, new Date(2026, 6, 29));
+  assert.ok((snapshot.workouts || []).length <= 28, "long workout history is deterministically bounded to the evidence window");
+  assert.equal(JSON.stringify(current), before, "building evidence is read-only and does not mutate canonical state");
+}
+
+{
+  const current = state({
+    metrics: [{ id: "safety-note", date: "2026-07-28", weightKg: 85, waistCm: 90, notes: "Severe pain after training" }],
+    aiCoach: normalizeAICoachState({ preferences: { includeCheckInNotes: true } })
+  });
+  const snapshot = buildAICoachSnapshot(current, current.aiCoach.preferences, new Date(2026, 6, 29));
+  assert.ok(snapshot.safetyFlags.length, "safety-sensitive consented notes create deterministic caution signals");
+  assert.ok(snapshot.signals.some((item) => item.category === "safety"), "safety signal has deterministic provenance");
 }
 
 {

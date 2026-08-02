@@ -98,6 +98,18 @@ function statusTone(status: AICoachReport["overallStatus"]): string {
   return "border-ember/30 bg-ember/10 text-ember";
 }
 
+function changeSincePreviousReport(report: AICoachReport | undefined, reports: AICoachReport[]): string | undefined {
+  if (!report) return undefined;
+  const previous = reports
+    .filter((item) => item.id !== report.id && item.generatedAt < report.generatedAt)
+    .sort((left, right) => right.generatedAt.localeCompare(left.generatedAt))
+    .at(0);
+  if (!previous) return undefined;
+  return previous.overallStatus === report.overallStatus
+    ? `Status is unchanged since the previous report: ${report.overallStatus}.`
+    : `Status changed from ${previous.overallStatus} to ${report.overallStatus} since the previous report.`;
+}
+
 export function AICoachTodayCard({
   report,
   onOpen
@@ -156,7 +168,7 @@ export function AICoachProgressPanel({
     [baselineCheckInId, canonicalMetrics, photoMode, preferences.includeProgressPhotos]
   );
   const fingerprint = useMemo(
-    () => fingerprintCoachInput(snapshot, [...photoFingerprintDescriptors(photoSelection), { provider: preferences.provider || "gemini", model: preferences.aiCoachModel || preferences.providerModel || "gemini-3.6-flash", promptId: AI_COACH_PROMPT_ID, promptVersion: AI_COACH_PROMPT_VERSION, schemaVersion: 2 }]),
+    () => fingerprintCoachInput(snapshot, [...photoFingerprintDescriptors(photoSelection), { provider: preferences.provider || "gemini", model: preferences.aiCoachModel || preferences.providerModel || "gemini-3.6-flash", promptId: AI_COACH_PROMPT_ID, promptVersion: AI_COACH_PROMPT_VERSION, schemaVersion: 3 }]),
     [photoSelection, snapshot, preferences.aiCoachModel, preferences.provider, preferences.providerModel]
   );
   const storedLatest = latestAICoachReport(state.aiCoach);
@@ -167,22 +179,28 @@ export function AICoachProgressPanel({
       latest.periodStart === snapshot.currentPeriod.periodStart &&
       latest.periodEnd === snapshot.currentPeriod.periodEnd
   );
+  const reportChange = changeSincePreviousReport(latest, state.aiCoach.reports);
 
   useEffect(() => {
     let active = true;
-    fetch("/api/ai-coach")
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Configuration check failed");
-        return response.json() as Promise<{ configured: boolean; providerLabel: string; mockMode: boolean }>;
-      })
-      .then((provider) => {
+    loadProviderStatus()
+      .then((providerStatus) => {
         if (!active) return;
+        const source = preferences.providerMode === "managed"
+          ? providerStatus.managed
+          : providerStatus.personal;
+        const provider = source?.[preferences.provider || "gemini"];
+
+        // Provider readiness is owned by the shared provider-status endpoint.
+        // The AI Coach route only generates reports and must not overwrite BYOK state.
         setState((current) => ({
           ...current,
           aiCoach: {
             ...current.aiCoach,
             provider: {
-              ...provider,
+              configured: Boolean(provider?.configured && !provider?.needsAttention),
+              providerLabel: preferences.provider === "openai" ? "OpenAI" : "Google Gemini",
+              mockMode: false,
               lastCheckedAt: new Date().toISOString()
             }
           }
@@ -194,16 +212,17 @@ export function AICoachProgressPanel({
     return () => {
       active = false;
     };
-  }, [setState]);
+  }, [preferences.provider, preferences.providerMode, setState]);
 
-  function beginAnalysis() {
+  function beginAnalysis(forceRefresh = false) {
     setError("");
     setNotice("");
     const decision = decideAICoachRun(
       state.aiCoach,
       fingerprint,
       snapshot.currentPeriod.periodStart,
-      snapshot.currentPeriod.periodEnd
+      snapshot.currentPeriod.periodEnd,
+      forceRefresh
     );
     if (decision.kind === "disabled") {
       setError("AI Coach is disabled. Enable it in Settings to run an analysis.");
@@ -216,7 +235,7 @@ export function AICoachProgressPanel({
     if (decision.kind === "cached") {
       setTransientReport(decision.report);
       setShowFullReport(true);
-      setNotice("The existing report matches the selected data. No API call was made.");
+      setNotice("Cached report: the selected evidence, provider, model and report contract are unchanged. No API call was made.");
       return;
     }
     setShowConsent(true);
@@ -381,27 +400,29 @@ export function AICoachProgressPanel({
               </div>
               {latest.isMock ? <span className="text-xs font-bold">MOCK</span> : null}
             </div>
-            <p className="mt-3 text-sm text-white/80">{latest.summary}</p>
+            <p className="mt-3 text-sm text-white/80">{latest.executiveSummary || latest.summary}</p>
+            {latest.inputFingerprint === fingerprint ? <p className="mt-2 text-xs font-semibold text-aqua">Cached report · selected evidence unchanged</p> : null}
             {stale ? <p className="mt-2 text-xs font-semibold text-ember">Based on older selected data.</p> : null}
           </div>
+          {reportChange ? <p className="rounded-md bg-night/50 p-3 text-xs text-white/60">{reportChange}</p> : null}
           <div>
             <p className="text-xs uppercase tracking-[0.14em] text-white/45">Top actions</p>
             <div className="mt-2 space-y-2">
               {latest.recommendations.slice(0, 3).map((item) => (
                 <div key={`${item.priority}-${item.recommendation}`} className="rounded-md bg-night/60 p-3">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-sm font-semibold text-white">{item.recommendation}</p>
+                  <p className="text-sm font-semibold text-white">{item.title || item.recommendation}</p>
                     <span className="text-xs text-aqua">{item.priority}</span>
                   </div>
-                  <p className="mt-1 text-xs text-white/55">{item.reason}</p>
+                  <p className="mt-1 text-xs text-white/55">{item.action || item.reason}</p>
                 </div>
               ))}
             </div>
           </div>
           <div className="rounded-md bg-night/50 p-3 text-xs text-white/60">
-            <p className="font-semibold text-white/75">Evidence used</p>
-            <p className="mt-1">{latest.evidence.slice(0, 3).map((item) => item.source).join(", ") || "No evidence listed"}</p>
-            {latest.missingData.length ? <p className="mt-2">Missing: {latest.missingData.join(", ")}</p> : null}
+            <p className="font-semibold text-white/75">Evidence coverage</p>
+            <p className="mt-1">{latest.evidenceCoverage ? `${latest.evidenceCoverage.observationCount} bounded observations` : latest.evidence.slice(0, 3).map((item) => item.source).join(", ") || "No evidence listed"}</p>
+            {latest.limitations?.length || latest.missingData.length ? <p className="mt-2">Limitations: {(latest.limitations || latest.missingData).join(", ")}</p> : null}
           </div>
           <button
             type="button"
@@ -423,12 +444,12 @@ export function AICoachProgressPanel({
       <div className="mt-4 grid grid-cols-2 gap-2">
         <button
           type="button"
-          onClick={primaryAction.kind === "run" ? beginAnalysis : onOpenSettings}
+          onClick={primaryAction.kind === "run" ? () => beginAnalysis(Boolean(latest)) : onOpenSettings}
           disabled={loading}
           className="flex h-12 items-center justify-center gap-2 rounded-lg bg-aqua font-bold text-night disabled:opacity-45"
         >
           {loading ? <Clock3 size={17} className="animate-pulse" /> : <RefreshCcw size={17} />}
-          {loading ? "Analysing" : primaryAction.label}
+          {loading ? "Analysing" : primaryAction.kind === "run" && latest ? "Analyse again" : primaryAction.label}
         </button>
         <button
           type="button"
@@ -685,8 +706,20 @@ function FullReportDialog({
           <div className={`rounded-lg border p-4 ${statusTone(report.overallStatus)}`}>
             <p className="text-sm font-semibold">{report.periodStart} to {report.periodEnd}</p>
             <p className="mt-1 text-xs text-white/55">{report.confidence} confidence · generated {new Date(report.generatedAt).toLocaleString()}</p>
-            <p className="mt-3 text-sm text-white/80">{report.summary}</p>
+            <p className="mt-3 text-sm font-semibold text-white">{report.headline || report.overallStatus}</p>
+            <p className="mt-2 text-sm text-white/80">{report.executiveSummary || report.summary}</p>
           </div>
+          {report.keyFindings?.length ? (
+            <ReportSection title="Key findings">
+              {report.keyFindings.map((item) => (
+                <div key={item.id} className="rounded-md bg-white/[0.05] p-3">
+                  <div className="flex items-start justify-between gap-2"><p className="text-sm font-bold">{item.title}</p><span className="text-xs text-aqua">{item.confidence}</span></div>
+                  <p className="mt-2 text-sm text-white/70">{item.statement}</p>
+                  <p className="mt-2 text-xs text-white/45">Evidence: {[...item.evidenceIds, ...item.signalIds].join(", ")}</p>
+                </div>
+              ))}
+            </ReportSection>
+          ) : null}
           <ReportSection title="Evidence">
             {report.evidence.map((item, index) => (
               <div key={`${item.kind}-${index}`} className="rounded-md bg-white/[0.05] p-3">
@@ -700,6 +733,8 @@ function FullReportDialog({
           <ReportTextSection title="Training assessment" text={report.trainingAssessment} />
           <ReportTextSection title="Volume assessment" text={report.volumeAssessment} />
           <ReportTextSection title="Body assessment" text={report.bodyAssessment} />
+          {report.adherenceAssessment ? <ReportTextSection title="Adherence assessment" text={report.adherenceAssessment} /> : null}
+          {report.dataQuality ? <ReportTextSection title="Data quality" text={report.dataQuality} /> : null}
           <ReportSection title="Photo assessment">
             <div className="rounded-md bg-white/[0.05] p-3 text-sm">
               <p className="font-semibold">
@@ -753,11 +788,12 @@ function FullReportDialog({
             {report.recommendations.map((item, index) => (
               <div key={`${item.recommendation}-${index}`} className="rounded-md bg-white/[0.05] p-3">
                 <div className="flex justify-between gap-2">
-                  <p className="text-sm font-bold">{item.recommendation}</p>
+                  <p className="text-sm font-bold">{item.title || item.recommendation}</p>
                   <span className="text-xs text-aqua">{item.priority}</span>
                 </div>
-                <p className="mt-2 text-sm text-white/65">{item.reason}</p>
-                <p className="mt-2 text-xs text-white/45">Evidence: {item.evidenceUsed.join(", ")}</p>
+                <p className="mt-2 text-sm text-white/65">{item.action || item.reason}</p>
+                <p className="mt-2 text-xs text-white/45">Why: {item.reason}</p>
+                <p className="mt-2 text-xs text-white/45">Evidence: {item.evidenceIds?.length || item.signalIds?.length ? [...(item.evidenceIds || []), ...(item.signalIds || [])].join(", ") : item.evidenceUsed.join(", ")}</p>
                 <p className="mt-1 text-xs text-white/45">
                   Review {item.reviewOn}{item.requiresUserConfirmation ? " · confirmation required" : ""}
                 </p>
@@ -767,6 +803,8 @@ function FullReportDialog({
           <ReportListSection title="Keep unchanged" items={report.keepUnchanged} />
           <ReportListSection title="Recovery limitations" items={report.recoveryLimitations} />
           <ReportListSection title="Missing data" items={report.missingData} />
+          {report.limitations ? <ReportListSection title="Limitations" items={report.limitations} /> : null}
+          {report.safetyFlags?.length ? <ReportListSection title="Safety flags" items={report.safetyFlags} /> : null}
           <ReportListSection title="Safety notes" items={report.safetyNotes} />
         </div>
       </div>

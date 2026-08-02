@@ -61,6 +61,9 @@ async function main() {
   assert.match(coach, /\.eq\("user_id", userId\)/);
   assert.match(coach, /storagePath\.startsWith\(`\$\{userId\}\/`\)/);
   assert.match(coach, /consumeAuthenticatedAIRateLimit\("ai-coach", authenticated\.user\.id\)/);
+  assert.match(coach, /validSnapshot\(payload\.snapshot\)/, "the server rejects snapshots outside the versioned evidence contract");
+  assert.match(coach, /inFlightReports/, "rapid duplicate analysis requests are deduplicated server-side");
+  assert.match(coach, /authenticated\.user\.id, payload\.fingerprint/, "in-flight analysis identity is scoped to the authenticated user");
   assert.match(visual, /requireAuthenticatedUser/);
   assert.ok(visual.indexOf("requireAuthenticatedUser") < visual.indexOf("await request.text()"), "Visual Progress authenticates before parsing analysis input");
   assert.match(visual, /\.eq\("user_id", authenticated\.user\.id\)/);

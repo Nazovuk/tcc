@@ -19,7 +19,7 @@ test.describe("TCC visual regression", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await installBrowserFixture(page);
     await page.goto("/");
-    await page.getByRole("button", { name: "Progress" }).click();
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
     await expect(page).toHaveScreenshot("progress-desktop.png", { fullPage: true });
 
     await page.getByRole("tab", { name: "Body" }).click();

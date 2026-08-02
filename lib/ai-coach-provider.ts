@@ -1,4 +1,4 @@
-import { AICoachRequestPayload, AICoachReportContent, isAICoachReportContent } from "@/lib/ai-coach";
+import { AICoachRequestPayload, AICoachReportContent, createSafetyLimitedAICoachReportContent, isAICoachReportContent, providerReportIsSafeAndGrounded } from "@/lib/ai-coach";
 import { AIProviderError, generateAIRequest, generateStructuredJson, managedProviderStatus, resolveAIProvider } from "@/lib/ai-provider";
 import { AI_COACH_SYSTEM_PROMPT, buildAICoachPrompt } from "@/lib/ai/prompts/ai-coach";
 import type { AIImageInput } from "@/lib/ai/prompts/types";
@@ -15,18 +15,27 @@ export const AI_COACH_REPORT_SCHEMA = {
     "periodEnd",
     "overallStatus",
     "confidence",
+    "headline",
+    "executiveSummary",
+    "evidenceCoverage",
+    "keyFindings",
     "summary",
     "evidence",
     "progressAssessment",
     "trainingAssessment",
     "volumeAssessment",
     "bodyAssessment",
+    "adherenceAssessment",
+    "dataQuality",
     "photoAssessment",
     "recoveryLimitations",
     "recommendations",
     "keepUnchanged",
     "missingData",
-    "safetyNotes"
+    "safetyNotes",
+    "limitations",
+    "safetyFlags",
+    "nextReviewTrigger"
   ],
   properties: {
     periodStart: { type: "string" },
@@ -36,6 +45,30 @@ export const AI_COACH_REPORT_SCHEMA = {
       enum: ["Good progress", "Slow progress", "Stalled", "Possible recovery issue", "Insufficient data"]
     },
     confidence: { type: "string", enum: ["Low", "Moderate", "High"] },
+    headline: { type: "string", maxLength: 180 },
+    executiveSummary: { type: "string", maxLength: 900 },
+    evidenceCoverage: {
+      type: "object",
+      additionalProperties: false,
+      required: ["availableCategories", "excludedCategories", "missingCategories", "observationCount"],
+      properties: {
+        availableCategories: { type: "array", maxItems: 7, items: { type: "string", enum: ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"] } },
+        excludedCategories: { type: "array", maxItems: 7, items: { type: "string", enum: ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"] } },
+        missingCategories: { type: "array", maxItems: 7, items: { type: "string", enum: ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"] } },
+        observationCount: { type: "integer", minimum: 0 },
+        latestObservationDate: { type: "string" }
+      }
+    },
+    keyFindings: {
+      type: "array", maxItems: 5,
+      items: {
+        type: "object", additionalProperties: false,
+        required: ["id", "category", "title", "statement", "confidence", "evidenceIds", "signalIds"],
+        properties: {
+          id: { type: "string" }, category: { type: "string", enum: ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"] }, title: { type: "string" }, statement: { type: "string" }, confidence: { type: "string", enum: ["Low", "Moderate", "High"] }, evidenceIds: { type: "array", maxItems: 8, items: { type: "string" } }, signalIds: { type: "array", maxItems: 8, items: { type: "string" } }
+        }
+      }
+    },
     summary: { type: "string" },
     evidence: {
       type: "array",
@@ -43,14 +76,17 @@ export const AI_COACH_REPORT_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["kind", "statement", "source"],
+        required: ["id", "kind", "statement", "source", "evidenceIds", "signalIds"],
         properties: {
+          id: { type: "string" },
           kind: {
             type: "string",
             enum: ["Observed fact", "Calculated TCC metric", "Inference", "Missing evidence"]
           },
           statement: { type: "string" },
-          source: { type: "string" }
+          source: { type: "string" },
+          evidenceIds: { type: "array", maxItems: 8, items: { type: "string" } },
+          signalIds: { type: "array", maxItems: 8, items: { type: "string" } }
         }
       }
     },
@@ -58,6 +94,8 @@ export const AI_COACH_REPORT_SCHEMA = {
     trainingAssessment: { type: "string" },
     volumeAssessment: { type: "string" },
     bodyAssessment: { type: "string" },
+    adherenceAssessment: { type: "string" },
+    dataQuality: { type: "string" },
     photoAssessment: {
       type: "object",
       additionalProperties: false,
@@ -100,18 +138,30 @@ export const AI_COACH_REPORT_SCHEMA = {
         type: "object",
         additionalProperties: false,
         required: [
-          "recommendation",
+          "category", "title", "action", "recommendation",
           "reason",
           "evidenceUsed",
+          "evidenceIds", "signalIds",
           "priority",
+          "timeHorizon", "confidence", "requiresProfessionalReview", "programmeChangeSuggested", "programmeChangeApplied",
           "requiresUserConfirmation",
           "reviewOn"
         ],
         properties: {
+          category: { type: "string", enum: ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"] },
+          title: { type: "string" },
+          action: { type: "string" },
           recommendation: { type: "string" },
           reason: { type: "string" },
           evidenceUsed: { type: "array", maxItems: 8, items: { type: "string" } },
+          evidenceIds: { type: "array", maxItems: 8, items: { type: "string" } },
+          signalIds: { type: "array", maxItems: 8, items: { type: "string" } },
           priority: { type: "string", enum: ["Low", "Medium", "High"] },
+          timeHorizon: { type: "string", enum: ["today", "this-week", "next-review"] },
+          confidence: { type: "string", enum: ["Low", "Moderate", "High"] },
+          requiresProfessionalReview: { type: "boolean" },
+          programmeChangeSuggested: { type: "boolean" },
+          programmeChangeApplied: { type: "boolean", enum: [false] },
           requiresUserConfirmation: { type: "boolean" },
           reviewOn: { type: "string" }
         }
@@ -119,7 +169,10 @@ export const AI_COACH_REPORT_SCHEMA = {
     },
     keepUnchanged: { type: "array", maxItems: 8, items: { type: "string" } },
     missingData: { type: "array", maxItems: 10, items: { type: "string" } },
-    safetyNotes: { type: "array", maxItems: 8, items: { type: "string" } }
+    safetyNotes: { type: "array", maxItems: 8, items: { type: "string" } },
+    limitations: { type: "array", maxItems: 10, items: { type: "string" } },
+    safetyFlags: { type: "array", maxItems: 8, items: { type: "string" } },
+    nextReviewTrigger: { type: "string" }
   }
 } as const;
 
@@ -288,7 +341,10 @@ class UnifiedAICoachProvider implements AICoachProvider {
       const request = buildAICoachPrompt({ snapshot: payload.snapshot, images, responseSchema: AI_COACH_REPORT_SCHEMA as Record<string, unknown> });
       const result = await generateAIRequest({ resolution, request, fetchImplementation: this.fetchImplementation });
       if (!isAICoachReportContent(result)) throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider report did not match the required schema.");
-      return { ...result, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 1, schemaVersion: 2 };
+      const safeResult = providerReportIsSafeAndGrounded(result, payload.snapshot)
+        ? result
+        : createSafetyLimitedAICoachReportContent(payload.snapshot);
+      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 2, schemaVersion: 3 };
     } catch (error) {
       if (error instanceof AIProviderError) {
         const code = error.code === "invalid-response" ? "INVALID_PROVIDER_RESPONSE" : error.code === "timeout" ? "PROVIDER_TIMEOUT" : "PROVIDER_ERROR";
