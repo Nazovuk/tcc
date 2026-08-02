@@ -14,6 +14,7 @@ import { requireAuthenticatedUser } from "@/lib/api-auth";
 import { aiRateLimitResponse, consumeAuthenticatedAIRateLimit, recordAISecurityEvent } from "@/lib/ai-request-security";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { normalizeVisualPhotos } from "@/lib/visual-progress";
+import { createAICoachDiagnostics, type AICoachDiagnostics } from "@/lib/ai-coach-diagnostics";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -93,13 +94,15 @@ function validRequest(value: unknown): value is AICoachRequestPayload {
 async function generateReport(
   payload: AICoachRequestPayload,
   userId: string,
-  configuration: ReturnType<typeof getAICoachProviderConfiguration>
+  configuration: ReturnType<typeof getAICoachProviderConfiguration>,
+  diagnostics: AICoachDiagnostics
 ): Promise<AICoachReport> {
+  const startedAt = Date.now();
   const generatedAt = new Date().toISOString();
   const report = configuration.mockMode
     ? createMockAICoachReport(payload.snapshot, payload.fingerprint, generatedAt, payload.photos)
     : {
-        ...(await createAICoachProvider().generate(payload, userId)),
+        ...(await createAICoachProvider().generate(payload, userId, diagnostics)),
         id: crypto.randomUUID(),
         generatedAt,
         periodStart: payload.snapshot.currentPeriod.periodStart,
@@ -107,7 +110,11 @@ async function generateReport(
         inputFingerprint: payload.fingerprint,
         isMock: false
       };
-  if (!isAICoachReport(report)) throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider response did not match the required report schema.");
+  if (!isAICoachReport(report)) {
+    diagnostics.log("schema-validation", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationError: "final-report-schema-invalid" });
+    throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider response did not match the required report schema.");
+  }
+  diagnostics.log("schema-validation", { durationMs: Date.now() - startedAt });
   return report;
 }
 
@@ -200,13 +207,16 @@ export async function POST(request: Request): Promise<Response> {
   const configuration = getAICoachProviderConfiguration();
 
   const startedAt = Date.now();
+  const diagnostics = createAICoachDiagnostics({ request, provider: payload.provider, model: payload.model });
   try {
     recordAISecurityEvent("provider-started", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
+    diagnostics.log("evidence-snapshot", { durationMs: Date.now() - startedAt });
     const inFlightKey = [authenticated.user.id, payload.fingerprint, payload.provider || "default", payload.model || "default"].join(":");
     let pending = inFlightReports.get(inFlightKey);
     if (!pending) {
-      pending = generateReport(payload, authenticated.user.id, configuration);
+      pending = generateReport(payload, authenticated.user.id, configuration, diagnostics);
       inFlightReports.set(inFlightKey, pending);
+      diagnostics.log("cache-write", { durationMs: Date.now() - startedAt });
       void pending.then(
         () => inFlightReports.delete(inFlightKey),
         () => inFlightReports.delete(inFlightKey)
@@ -214,13 +224,6 @@ export async function POST(request: Request): Promise<Response> {
     }
     const report = await pending;
 
-    console.info("AI Coach request completed", {
-      provider: configuration.providerLabel,
-      mockMode: configuration.mockMode,
-      durationMs: Date.now() - startedAt,
-      photoCount: payload.photos.length,
-      categories: payload.snapshot.selectedCategories
-    });
     recordAISecurityEvent("provider-succeeded", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
     return Response.json({ ok: true, report, cached: false });
   } catch (error) {

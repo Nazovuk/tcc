@@ -2,6 +2,7 @@ import "server-only";
 
 import { GoogleGenAI } from "@google/genai";
 import { getStoredProviderCredential, type AIProviderName } from "@/lib/ai-provider-credentials";
+import type { AICoachDiagnostics } from "@/lib/ai-coach-diagnostics";
 import { DEFAULT_GEMINI_MODEL, modelDefinition, modelSupportsFeature, type AIModelFeature } from "@/lib/ai/model-registry";
 import type { AIRequestContract } from "@/lib/ai/prompts/types";
 export type { AIProviderName } from "@/lib/ai-provider-credentials";
@@ -114,11 +115,14 @@ export function providerErrorDiagnostic(error: unknown): AIProviderDiagnostic {
   return diagnostic;
 }
 
-export async function generateStructuredJson(input: { resolution: AIProviderResolution; system: string; prompt: string; schema: Record<string, unknown>; images?: AIProviderImage[]; fetchImplementation?: typeof fetch }): Promise<unknown> {
+export async function generateStructuredJson(input: { resolution: AIProviderResolution; system: string; prompt: string; schema: Record<string, unknown>; images?: AIProviderImage[]; fetchImplementation?: typeof fetch; diagnostics?: AICoachDiagnostics }): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = Date.now();
+  let stage: "provider-request" | "gemini-response" | "structured-parsing" = "provider-request";
   try {
     if (input.resolution.provider === "gemini") {
+      input.diagnostics?.log("provider-request", { durationMs: Date.now() - startedAt });
       const ai = new GoogleGenAI({ apiKey: input.resolution.apiKey });
       const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [{ text: input.prompt }];
       for (const image of input.images || []) parts.push({ inlineData: { mimeType: image.mimeType, data: image.bytes.toString("base64") } });
@@ -127,28 +131,46 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
         contents: [{ role: "user", parts }],
       config: { systemInstruction: input.system, responseMimeType: "application/json", responseJsonSchema: input.schema, maxOutputTokens: 3000, abortSignal: controller.signal }
       });
-      return parseJsonText(response.text || "");
+      stage = "gemini-response";
+      input.diagnostics?.log("gemini-response", { durationMs: Date.now() - startedAt });
+      stage = "structured-parsing";
+      const parsed = parseJsonText(response.text || "");
+      input.diagnostics?.log("structured-parsing", { durationMs: Date.now() - startedAt });
+      return parsed;
     }
     const fetcher = input.fetchImplementation || fetch;
+    input.diagnostics?.log("provider-request", { durationMs: Date.now() - startedAt });
     const response = await fetcher(`${(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "")}/responses`, {
       method: "POST", headers: { Authorization: `Bearer ${input.resolution.apiKey}`, "Content-Type": "application/json" }, signal: controller.signal,
       body: JSON.stringify({ model: input.resolution.model, store: false, max_output_tokens: 3000, input: [{ role: "system", content: [{ type: "input_text", text: input.system }] }, { role: "user", content: [{ type: "input_text", text: input.prompt }, ...(input.images || []).map((image) => ({ type: "input_image", image_url: `data:${image.mimeType};base64,${image.bytes.toString("base64")}`, detail: "low" }))] }], text: { format: { type: "json_schema", name: "tcc_structured_report", strict: true, schema: input.schema } } })
     });
     const raw = await response.text();
-    if (!response.ok) throw new AIProviderError("provider-error", `The AI provider returned HTTP ${response.status}.`);
+    stage = "gemini-response";
+    input.diagnostics?.log("gemini-response", { durationMs: Date.now() - startedAt, providerStatusCode: response.status });
+    if (!response.ok) throw new AIProviderError("provider-error", `The AI provider returned HTTP ${response.status}.`, { status: response.status });
+    stage = "structured-parsing";
     const parsed = parseJsonText(raw) as { output_text?: unknown; output?: Array<{ content?: Array<{ type?: string; text?: unknown }> }> };
     const output = typeof parsed.output_text === "string" ? parsed.output_text : parsed.output?.flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text;
     if (typeof output !== "string") throw new AIProviderError("invalid-response", "The AI provider returned no structured result.");
-    return parseJsonText(output);
+    const result = parseJsonText(output);
+    input.diagnostics?.log("structured-parsing", { durationMs: Date.now() - startedAt });
+    return result;
   } catch (error) {
+    const diagnostic = providerErrorDiagnostic(error);
+    input.diagnostics?.log(stage, {
+      durationMs: Date.now() - startedAt,
+      errorCategory: stage === "structured-parsing" ? "parsing" : "provider",
+      providerStatusCode: diagnostic.status,
+      providerErrorCode: diagnostic.code
+    });
     if (error instanceof AIProviderError) throw error;
-    if (error instanceof Error && error.name === "AbortError") throw new AIProviderError("timeout", "The AI provider timed out.");
-    throw new AIProviderError("provider-error", "The AI provider request failed.", providerErrorDiagnostic(error));
+    if (error instanceof Error && error.name === "AbortError") throw new AIProviderError("timeout", "The AI provider timed out.", diagnostic);
+    throw new AIProviderError("provider-error", "The AI provider request failed.", diagnostic);
   } finally { clearTimeout(timer); }
 }
 
-export function generateAIRequest(input: { resolution: AIProviderResolution; request: AIRequestContract; fetchImplementation?: typeof fetch }): Promise<unknown> {
-  return generateStructuredJson({ resolution: input.resolution, system: input.request.systemInstruction, prompt: input.request.userContent, schema: input.request.responseSchema, images: input.request.images, fetchImplementation: input.fetchImplementation });
+export function generateAIRequest(input: { resolution: AIProviderResolution; request: AIRequestContract; fetchImplementation?: typeof fetch; diagnostics?: AICoachDiagnostics }): Promise<unknown> {
+  return generateStructuredJson({ resolution: input.resolution, system: input.request.systemInstruction, prompt: input.request.userContent, schema: input.request.responseSchema, images: input.request.images, fetchImplementation: input.fetchImplementation, diagnostics: input.diagnostics });
 }
 
 export async function validateProviderCredential(provider: AIProviderName, apiKey: string, model: string): Promise<void> {

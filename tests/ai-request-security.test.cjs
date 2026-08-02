@@ -9,6 +9,7 @@ const {
 const aiCoachRoute = require("../app/api/ai-coach/route.ts");
 const visualProgressRoute = require("../app/api/visual-progress/analyse/route.ts");
 const aiProviderRoute = require("../app/api/ai-provider/route.ts");
+const diagnostics = require("../lib/ai-coach-diagnostics.ts");
 
 async function main() {
   let now = 0;
@@ -39,6 +40,24 @@ async function main() {
   const serializedEvent = JSON.stringify(events);
   assert.match(serializedEvent, /unauthenticated-attempt/);
   assert.doesNotMatch(serializedEvent, /secret-token|authorization/i, "security telemetry never includes request credentials");
+
+  const diagnosticEvents = [];
+  console.info = (...values) => diagnosticEvents.push(values);
+  try {
+    const diagnostic = diagnostics.createAICoachDiagnostics({
+      request: new Request("https://example.test/api/ai-coach", { headers: { "x-request-id": "request-123", authorization: "Bearer secret-token" } }),
+      provider: "gemini",
+      model: "gemini-3.6-flash"
+    });
+    diagnostic.log("provider-request", { durationMs: 12, errorCategory: "provider", providerStatusCode: 502, providerErrorCode: "UNAVAILABLE", validationError: "provider-report-schema-invalid" });
+  } finally {
+    console.info = originalInfo;
+  }
+  const serializedDiagnostics = JSON.stringify(diagnosticEvents);
+  assert.match(serializedDiagnostics, /provider-request/);
+  assert.match(serializedDiagnostics, /request-123/);
+  assert.match(serializedDiagnostics, /gemini-3\.6-flash/);
+  assert.doesNotMatch(serializedDiagnostics, /secret-token|authorization|prompt|evidence|report body/i, "AI Coach diagnostics never include credentials or user content");
 
   const anonymousCoach = await aiCoachRoute.POST(new Request("https://example.test/api/ai-coach", { method: "POST", body: "{}" }));
   assert.equal(anonymousCoach.status, 401, "anonymous requests cannot reach AI Coach provider resolution");
@@ -75,6 +94,11 @@ async function main() {
   assert.match(provider, /consumeAuthenticatedAIRateLimit\("provider-validation", current\.id\)/);
   assert.match(provider, /managedAIEligibility\(selected, current\.id/);
   assert.match(coach, /recordAISecurityEvent\("provider-started"/);
+  assert.match(coach, /createAICoachDiagnostics/);
+  assert.doesNotMatch(coach, /AI Coach request completed|photoCount:|categories:/, "legacy AI Coach completion logging does not expose selected-data metadata");
+  for (const stage of ["evidence-snapshot", "prompt-construction", "provider-request", "gemini-response", "structured-parsing", "schema-validation", "grounding-validation", "safety-validation", "cache-write"]) {
+    assert.match(`${coach}\n${fs.readFileSync("lib/ai-coach-provider.ts", "utf8")}\n${fs.readFileSync("lib/ai-provider.ts", "utf8")}`, new RegExp(`"${stage}"`), `AI Coach diagnostics include ${stage}`);
+  }
   assert.match(visual, /recordAISecurityEvent\("provider-succeeded"/);
   assert.match(provider, /recordAISecurityEvent\("provider-failed"/);
   assert.doesNotMatch(fs.readFileSync("lib/ai-request-security.ts", "utf8"), /console\.info\([^\n]*userId/, "security events do not log user identifiers");
