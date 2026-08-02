@@ -32,7 +32,7 @@ import {
 import { AICoachPreferences, AICoachReport, AppState, BodyMetric, ProgressPhotoView } from "@/lib/types";
 import { bodyCheckIns, checkInsAsLegacyMetrics } from "@/lib/body-checkins";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
-import { modelSupportsFeature, modelsForFeature } from "@/lib/ai/model-registry";
+import { modelDefinition, modelSupportsFeature, modelsForFeature } from "@/lib/ai/model-registry";
 import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION } from "@/lib/ai/prompts/ai-coach";
 
 type StateSetter = Dispatch<SetStateAction<AppState>>;
@@ -815,6 +815,11 @@ export function AICoachSettingsPanel({
   const [providerOpen, setProviderOpen] = useState(false);
   const [providerStatus, setProviderStatus] = useState<ProviderStatus | undefined>(providerStatusCache);
   const preferences = state.aiCoach.preferences;
+  const providerName = preferences.provider || "gemini";
+  const visualModelName = preferences.visualProgressModel || preferences.providerModel || "gemini-3.6-flash";
+  const coachModelName = preferences.aiCoachModel || preferences.providerModel || "gemini-3.6-flash";
+  const visualModelLabel = modelDefinition(providerName, visualModelName)?.displayName || visualModelName;
+  const coachModelLabel = modelDefinition(providerName, coachModelName)?.displayName || coachModelName;
 
   useEffect(() => {
     if (openProviderRequest) setProviderOpen(true);
@@ -899,7 +904,7 @@ export function AICoachSettingsPanel({
       </div>
       <p className="mt-4 px-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Provider</p>
       <div className="mt-2 rounded-md bg-night/60 p-3 text-xs text-white/55">
-        <button type="button" onClick={() => setProviderOpen(true)} className="tcc-focus flex min-h-12 w-full items-center justify-between gap-3 text-left"><span><span className="block text-sm font-semibold text-white">AI Provider</span><span className="mt-1 block">{state.aiCoach.preferences.provider === "gemini" ? "Gemini" : "OpenAI"} · {providerReadiness(state, providerStatus)}</span><span className="mt-1 block text-xs text-white/50">Visual: {state.aiCoach.preferences.visualProgressModel || state.aiCoach.preferences.providerModel || "Not set"} · Coach: {state.aiCoach.preferences.aiCoachModel || state.aiCoach.preferences.providerModel || "Not set"}</span>{providerReadiness(state, providerStatus) === "Not configured" ? <span className="mt-1 block text-xs text-white/50">Add a managed or personal API key.</span> : null}</span><span className="shrink-0 rounded-full bg-white/10 px-2 py-1 text-xs text-aqua">Configure</span></button>
+        <button type="button" onClick={() => setProviderOpen(true)} className="tcc-focus flex min-h-12 w-full items-center justify-between gap-3 text-left"><span><span className="block text-sm font-semibold text-white">AI Provider</span><span className="mt-1 block">{providerName === "gemini" ? "Google Gemini" : "OpenAI"} · {providerReadiness(state, providerStatus)}</span><span className="mt-1 block text-xs text-white/50">{preferences.providerMode === "byok" ? "Personal API key" : "TCC AI"}</span><span className="mt-1 block text-xs text-white/50">Visual Progress: {visualModelLabel} · AI Coach: {coachModelLabel}</span>{providerReadiness(state, providerStatus) === "Not configured" ? <span className="mt-1 block text-xs text-white/50">Add your personal API key</span> : null}</span><span className="shrink-0 rounded-full bg-white/10 px-2 py-1 text-xs text-aqua">Configure</span></button>
         <p className="mt-2 text-xs text-white/50">{state.aiCoach.preferences.providerMode === "byok" ? "Personal API key" : "TCC AI"} · {state.aiCoach.preferences.visualProgressModel || state.aiCoach.preferences.providerModel || "Gemini 3.6 Flash"}</p>
         {providerStatus?.managed?.[state.aiCoach.preferences.provider || "gemini"]?.available === false ? <p className="mt-2 rounded-md bg-white/5 p-3 text-xs text-white/60">TCC AI is not available. Use your own API key. TCC AI may be enabled later for selected demo users.</p> : null}
         <p className="mt-2">API keys are never stored in TCC state, browser storage, or backups.</p>

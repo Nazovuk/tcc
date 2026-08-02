@@ -47,6 +47,7 @@ import { clearCloudMutations } from "@/lib/cloud-sync";
 import { StrengthProgressDashboard } from "@/components/strength-progress-dashboard";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
+import { modelSupportsFeature } from "@/lib/ai/model-registry";
 import { bodyCheckIns, checkInsAsLegacyMetrics, normalizeBodyCheckIns } from "@/lib/body-checkins";
 import {
   localDateKey,
@@ -1983,7 +1984,13 @@ function SettingsScreen({
   openProviderRequest?: number;
 }) {
   const [dialog, setDialog] = useState<"profile" | "units" | "assessment" | "equipment" | "training" | "ai" | "backup" | "export" | "privacy" | null>(null);
+  const [aiProviderStatus, setAiProviderStatus] = useState<{ managed?: Record<string, { configured?: boolean; needsAttention?: boolean }>; personal?: Record<string, { configured?: boolean; needsAttention?: boolean }> }>();
   useEffect(() => { if (openProviderRequest) setDialog("ai"); }, [openProviderRequest]);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/ai-provider", { cache: "no-store" }).then((response) => response.ok ? response.json() : Promise.reject(new Error("provider-status"))).then((value) => { if (active) setAiProviderStatus(value); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [state.aiCoach.preferences.provider, state.aiCoach.preferences.providerMode, state.aiCoach.preferences.visualProgressModel, state.aiCoach.preferences.aiCoachModel]);
   const preferences = effectiveUnitPreferences(state);
   const profileComplete = Boolean(state.userProfile?.heightCm && state.userProfile.primaryGoal && state.userProfile.experienceLevel);
   const assessment = state.initialAssessment;
@@ -1991,8 +1998,15 @@ function SettingsScreen({
   const profileSummary = state.userProfile?.displayName || "Personal details and training preferences";
   const assessmentSummary = assessment ? `${assessment.bodyWeightKg} kg · ${assessment.waistCm} cm waist` : "No baseline recorded";
   const equipmentSummary = state.equipmentProfiles?.length ? `${state.equipmentProfiles.length} equipment profile${state.equipmentProfiles.length === 1 ? "" : "s"}` : "No equipment profiles";
-  const aiEnabled = state.aiCoach.preferences.enabled;
-  const aiStatus = aiEnabled && !state.aiCoach.provider.configured ? "Needs attention" : aiEnabled ? "On" : "Off";
+  const selectedProvider = state.aiCoach.preferences.provider || "gemini";
+  const selectedMode = state.aiCoach.preferences.providerMode || "managed";
+  const visualModel = state.aiCoach.preferences.visualProgressModel || state.aiCoach.preferences.providerModel || "gemini-3.6-flash";
+  const coachModel = state.aiCoach.preferences.aiCoachModel || state.aiCoach.preferences.providerModel || "gemini-3.6-flash";
+  const selectedCapability = (selectedMode === "byok" ? aiProviderStatus?.personal : aiProviderStatus?.managed)?.[selectedProvider];
+  const modelsReady = modelSupportsFeature(selectedProvider, visualModel, "visual-progress") && modelSupportsFeature(selectedProvider, coachModel, "ai-coach");
+  const aiEnabled = Boolean(state.aiCoach.preferences.enabled || state.aiCoach.preferences.visualProgressAIEnabled);
+  const aiStatus = !aiEnabled ? "Off" : !aiProviderStatus ? (state.aiCoach.provider.configured ? "Ready" : "Checking") : selectedCapability?.needsAttention || !modelsReady ? "Needs attention" : selectedCapability?.configured || state.aiCoach.provider.configured ? "Ready" : "Not configured";
+  const providerLabel = selectedProvider === "gemini" ? "Google Gemini" : "OpenAI";
   const saveProfile = (userProfile: NonNullable<AppState["userProfile"]>) => { setState((current) => ({ ...current, userProfile })); setDialog(null); };
   const saveUnits = (preferencesValue: Parameters<typeof writeUnitPreferences>[1]) => { setState((current) => writeUnitPreferences(current, preferencesValue)); setDialog(null); };
   const saveAssessment = (initialAssessment: NonNullable<AppState["initialAssessment"]>) => { setState((current) => ({ ...current, initialAssessment })); setDialog(null); };
@@ -2004,7 +2018,7 @@ function SettingsScreen({
     window.localStorage.removeItem(workoutCursorKey);
     window.location.reload();
   }
-  const badge = (value: string) => value === "On" ? <TccBadge tone="success">On</TccBadge> : value === "Needs attention" ? <TccBadge tone="attention">Needs attention</TccBadge> : value === "Complete" || value === "Configured" || value === "Available" ? <TccBadge tone="active">{value}</TccBadge> : <TccBadge tone="neutral">{value}</TccBadge>;
+  const badge = (value: string) => value === "On" || value === "Ready" ? <TccBadge tone="success">{value}</TccBadge> : value === "Needs attention" ? <TccBadge tone="attention">Needs attention</TccBadge> : value === "Complete" || value === "Configured" || value === "Available" ? <TccBadge tone="active">{value}</TccBadge> : <TccBadge tone="neutral">{value}</TccBadge>;
   return <section className="space-y-4 pt-4">
     <h2 className="text-2xl font-bold">Settings</h2>
     <AccountSettingsPanel compact state={state} onHydrate={setState} onExportBackup={exportBackup} />
@@ -2017,7 +2031,7 @@ function SettingsScreen({
       <SettingsRow icon={<Info size={17} />} title="Photo guidance" summary="Show the setup guide before camera capture" status={state.settings.photoGuidanceDismissed ? "Hidden" : "Shown"} onClick={() => updateSetting("photoGuidanceDismissed", !state.settings.photoGuidanceDismissed)} badge={badge} />
     </SettingsGroup>
     <SettingsGroup title="Intelligence & Privacy">
-      <SettingsRow icon={<HeartPulse size={17} />} title="AI Coach" summary="Optional coaching analysis" status={aiStatus} onClick={() => setDialog("ai")} badge={badge} />
+      <SettingsRow icon={<HeartPulse size={17} />} title="AI Coach" summary={`${providerLabel} · ${aiStatus}`} status={aiStatus} onClick={() => setDialog("ai")} badge={badge} />
     </SettingsGroup>
     <SettingsGroup title="Data Management">
       <SettingsRow icon={<DatabaseBackup size={17} />} title="Backup & Restore" summary={backupAt ? `Last backup ${new Date(backupAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "Create or restore a backup"} status={backupAt ? "Available" : "Not set"} onClick={() => setDialog("backup")} badge={badge} />
