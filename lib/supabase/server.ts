@@ -4,9 +4,9 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { requireSupabaseCapability } from "./config";
 
-export function createSupabaseServerClient() {
+export async function createSupabaseServerClient() {
   const capability = requireSupabaseCapability();
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
 
   return createServerClient(capability.url, capability.publishableKey, {
     cookies: {

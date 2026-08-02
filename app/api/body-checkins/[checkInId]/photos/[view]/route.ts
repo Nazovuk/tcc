@@ -12,7 +12,7 @@ import {
 } from "@/lib/visual-photo-storage";
 import type { ProgressPhotoView, VisualCheckInPhoto } from "@/lib/types";
 
-type RouteContext = { params: { checkInId: string; view: string } };
+type RouteContext = { params: Promise<{ checkInId: string; view: string }> };
 type CreateCheckInInput = { date?: string; bodyWeightKg?: string; waistCm?: string };
 
 function safeError(code: string, message: string, status: number) {
@@ -20,12 +20,13 @@ function safeError(code: string, message: string, status: number) {
 }
 
 async function ownedCheckIn(context: RouteContext, createInput?: CreateCheckInInput) {
-  if (!isVisualPhotoView(context.params.view) || !/^[A-Za-z0-9_-]{1,128}$/.test(context.params.checkInId)) return { error: safeError("invalid-request", "That photo request is not valid.", 400) };
-  const auth = createSupabaseServerClient();
+  const params = await context.params;
+  if (!isVisualPhotoView(params.view) || !/^[A-Za-z0-9_-]{1,128}$/.test(params.checkInId)) return { error: safeError("invalid-request", "That photo request is not valid.", 400) };
+  const auth = await createSupabaseServerClient();
   const { data: { user }, error: authError } = await auth.auth.getUser();
   if (authError || !user) return { error: safeError("not-authenticated", "Sign in to manage private progress photos.", 401) };
   const admin = createSupabaseAdminClient();
-  const { data, error } = await admin.from("body_measurements").select("client_id, local_date, photo_metadata").eq("user_id", user.id).eq("client_id", context.params.checkInId).maybeSingle();
+  const { data, error } = await admin.from("body_measurements").select("client_id, local_date, photo_metadata").eq("user_id", user.id).eq("client_id", params.checkInId).maybeSingle();
   if (error) return { error: safeError("check-in-lookup-failed", "The check-in could not be verified.", 500) };
   if (!data && createInput) {
     const date = createInput.date || "";
@@ -35,9 +36,9 @@ async function ownedCheckIn(context: RouteContext, createInput?: CreateCheckInIn
       return { error: safeError("invalid-check-in", "The measurement must be saved with the photo.", 400) };
     }
     const created = await admin.from("body_measurements").insert({
-      id: context.params.checkInId,
+      id: params.checkInId,
       user_id: user.id,
-      client_id: context.params.checkInId,
+      client_id: params.checkInId,
       source: "manual_tcc",
       measured_at: `${date}T12:00:00.000Z`,
       local_date: date,
@@ -47,10 +48,10 @@ async function ownedCheckIn(context: RouteContext, createInput?: CreateCheckInIn
       photo_metadata: null
     }).select("client_id, local_date, photo_metadata").maybeSingle();
     if (created.error || !created.data) return { error: safeError("check-in-create-failed", "The check-in could not be prepared for private photo storage.", 500) };
-    return { admin, user, data: created.data, view: context.params.view as ProgressPhotoView, createdCheckIn: true };
+    return { admin, user, data: created.data, view: params.view as ProgressPhotoView, createdCheckIn: true };
   }
   if (!data) return { error: safeError("check-in-not-owned", "That check-in is not available for this account.", 404) };
-  return { admin, user, data, view: context.params.view as ProgressPhotoView, createdCheckIn: false };
+  return { admin, user, data, view: params.view as ProgressPhotoView, createdCheckIn: false };
 }
 
 function visualPhotosFromMetadata(value: unknown, checkInId: string, date: string) {

@@ -9,7 +9,7 @@ const SERVER_THROTTLE_MS = 30_000;
 
 export async function POST() {
   if (!getSupabaseCapability().configured || !isGoogleHealthConnectionConfigured()) return NextResponse.json({ error: "Google Health server configuration is incomplete." }, { status: 503 });
-  const { data: { user }, error } = await createSupabaseServerClient().auth.getUser();
+  const { data: { user }, error } = await (await createSupabaseServerClient()).auth.getUser();
   if (error || !user) return NextResponse.json({ error: "Sign in to TCC before syncing Google Health." }, { status: 401 });
   const now = Date.now();
   const previous = recentRequests.get(user.id) || 0;

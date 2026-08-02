@@ -22,7 +22,7 @@ export function unauthenticatedResponse(): Response {
  */
 export async function requireAuthenticatedUser(): Promise<AuthenticationResult> {
   try {
-    const { data, error } = await createSupabaseServerClient().auth.getUser();
+    const { data, error } = await (await createSupabaseServerClient()).auth.getUser();
     if (error || !data.user) return { ok: false, response: unauthenticatedResponse() };
     return { ok: true, user: { id: data.user.id } };
   } catch {

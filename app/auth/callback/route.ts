@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
   if (!code) return redirectWithStatus(request, next, "missing-code");
 
   try {
-    const supabase = createSupabaseServerClient();
+    const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (error || !data.user) return redirectWithStatus(request, next, "error");
 

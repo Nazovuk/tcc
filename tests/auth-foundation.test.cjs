@@ -66,10 +66,13 @@ assert.match(deleteRoute, /admin\.auth\.admin\.deleteUser/, "only the server-sid
 assert.match(deleteRoute, /MAX_ATTEMPTS/, "deletion route has basic rate limiting");
 const config = fs.readFileSync("lib/supabase/config.ts", "utf8");
 const admin = fs.readFileSync("lib/supabase/admin.ts", "utf8");
+const server = fs.readFileSync("lib/supabase/server.ts", "utf8");
 assert.doesNotMatch(config, /SUPABASE_SERVICE_ROLE_KEY/, "the browser-imported configuration module never reads the service role key");
 assert.match(admin, /import "server-only"/, "service role access stays in a server-only module");
 assert.match(admin, /SUPABASE_SERVICE_ROLE_KEY/, "only the admin module reads the service role key");
 assert.doesNotMatch(fs.readFileSync("components/account-settings.tsx", "utf8"), /SUPABASE_SERVICE_ROLE_KEY/, "the account UI never exposes the service role key");
+assert.match(server, /export async function createSupabaseServerClient/, "the server client follows Next 15's async request API contract");
+assert.match(server, /const cookieStore = await cookies\(\)/, "the server client waits for request cookies before creating the authenticated Supabase client");
 
 const page = fs.readFileSync("app/page.tsx", "utf8");
 const persistence = fs.readFileSync("lib/app-state-persistence.ts", "utf8");

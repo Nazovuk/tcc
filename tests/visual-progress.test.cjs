@@ -45,6 +45,8 @@ assert.doesNotMatch(migration, /storage\.objects/i, "unrelated Storage objects p
 assert.match(route, /export async function POST/);
 assert.match(route, /export async function GET/);
 assert.match(route, /export async function DELETE/);
+assert.match(route, /params: Promise<\{ checkInId: string; view: string \}>/, "private photo routes use Next 15's async dynamic route parameters");
+assert.match(route, /const params = await context\.params/, "private photo routes resolve parameters before ownership checks");
 assert.match(route, /createSignedUrl/);
 assert.match(route, /createSupabaseAdminClient/);
 assert.match(route, /createSupabaseServerClient/);

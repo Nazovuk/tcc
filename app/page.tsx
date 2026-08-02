@@ -21,7 +21,7 @@ import {
   X
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AICoachTodayCard } from "@/components/ai-coach";
 import { TodayHealthSummary } from "@/components/today-health-summary";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
@@ -172,6 +172,16 @@ const emptyState: AppState = {
   doneSuccessCount: 0
 };
 
+function subscribeToLocalDate() {
+  return () => undefined;
+}
+
+function serverRenderDate() {
+  if (typeof document === "undefined") return localDateKey();
+  const value = document.documentElement.dataset.tccInitialDate;
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : localDateKey();
+}
+
 export default function Home() {
   const [state, setState] = useState<AppState>(emptyState);
   const [cloudIsolated, setCloudIsolated] = useState(false);
@@ -183,8 +193,9 @@ export default function Home() {
   const [aiProviderRequest, setAiProviderRequest] = useState<number>();
   const [activeIndex, setActiveIndex] = useState(0);
   const [mediaExercise, setMediaExercise] = useState<Exercise | null>(null);
-  const [todayIso, setTodayIso] = useState(() => localDateKey());
-  const [viewedDateIso, setViewedDateIso] = useState(() => localDateKey());
+  const initialDate = useSyncExternalStore(subscribeToLocalDate, localDateKey, serverRenderDate);
+  const [todayIso, setTodayIso] = useState(initialDate);
+  const [viewedDateIso, setViewedDateIso] = useState(initialDate);
   const [pendingResult, setPendingResult] = useState<ResultStatus | null>(null);
   const [workoutResultNotice, setWorkoutResultNotice] = useState<{ exerciseName: string; status: ResultStatus; advanced: boolean }>();
   const resultInFlightRef = useRef(false);
@@ -195,7 +206,7 @@ export default function Home() {
     exerciseId: string;
   }>();
   const [metricDraft, setMetricDraft] = useState<MetricDraft>({
-    date: latestSundayIso(),
+    date: latestSundayIso(parseLocalDate(initialDate)),
     weightKg: "88",
     waistCm: "94",
     neckCm: "40",
@@ -211,6 +222,7 @@ export default function Home() {
   });
   const [checkInNotice, setCheckInNotice] = useState<CheckInNotice>();
   const [backupReminderOpen, setBackupReminderOpen] = useState(false);
+  const initialDateRef = useRef(initialDate);
   const hydratePersistedState = useCallback((next: AppState) => {
     setState(next);
     setBackupReminderOpen(backupReminderDue(next));
@@ -235,6 +247,17 @@ export default function Home() {
   useEffect(() => () => {
     if (resultNoticeTimeoutRef.current) window.clearTimeout(resultNoticeTimeoutRef.current);
   }, []);
+
+  useEffect(() => {
+    const previousDate = initialDateRef.current;
+    if (previousDate === initialDate) return;
+    initialDateRef.current = initialDate;
+    setTodayIso(initialDate);
+    setViewedDateIso((current) => current === previousDate ? initialDate : current);
+    setMetricDraft((current) => current.date === latestSundayIso(parseLocalDate(previousDate))
+      ? { ...current, date: latestSundayIso(parseLocalDate(initialDate)) }
+      : current);
+  }, [initialDate]);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {

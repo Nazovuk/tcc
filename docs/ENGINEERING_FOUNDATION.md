@@ -11,6 +11,7 @@ npm run lint
 git diff --check
 npm run migrations:check
 npm run secrets:check
+npm audit --omit=dev --audit-level=high
 npm run build
 ```
 
@@ -18,7 +19,7 @@ npm run build
 
 ## CI and merge requirements
 
-GitHub Actions runs the same checks with `npm ci`, Node 20, npm cache, no production secrets, and cancellation of superseded runs. Configure GitHub branch protection for `main` manually:
+GitHub Actions runs the same checks with `npm ci`, Node 22, npm cache, no production secrets, and cancellation of superseded runs. The production-only audit gate is `npm audit --omit=dev --audit-level=high`; it blocks actionable high-severity production dependencies and does not suppress advisories broadly. Configure GitHub branch protection for `main` manually:
 
 - require the `Quality / quality` status check before merging;
 - require a current branch and at least one approving review;
@@ -56,17 +57,10 @@ Only explicitly browser-safe configuration may use the `NEXT_PUBLIC_` prefix. Su
 
 `npm run secrets:check` rejects tracked environment files other than `.env.example`, checks that `.env.local` is ignored, searches tracked files for common credential literal patterns, and rejects sensitive server configuration names with a `NEXT_PUBLIC_` prefix. It is a lightweight guard, not a replacement for GitHub/Vercel secret scanning or incident response.
 
-## Next.js upgrade plan
+## Runtime dependency security
 
-Current runtime: Next 14.2.35, React 18.3.1, App Router, Supabase SSR cookies, route handlers, middleware, and a custom service worker.
+Current runtime: Next 15.5.21 (Maintenance LTS), React 18.3.1, App Router, Supabase SSR cookies, route handlers, middleware, and a custom service worker. Next 15.5.21 supports React 18.2+ through its published peer range, so this security maintenance update does not force an unrelated React migration.
 
-Recommended target: **Next 15 latest with React 19**, as a dedicated staged upgrade. Do not jump directly to Next 16 in the first upgrade because Next 15 changes React requirements and makes dynamic request APIs asynchronous. The official [Next 15 guide](https://nextjs.org/docs/app/guides/upgrading/version-15) identifies `cookies`, `headers`, route `params`, and `searchParams` as the primary migration surface; TCC currently uses synchronous `cookies()` in `lib/supabase/server.ts` and should resolve that first.
+Next pins older PostCSS and optionally installs Sharp. TCC overrides only those nested production paths to PostCSS 8.5.25 and Sharp 0.35.0, the versions required to clear their respective production audit advisories. Both are verified by `npm ls` and the production audit gate. Do not remove these overrides unless a later supported Next release absorbs equivalent or newer fixes.
 
-Suggested sequence:
-
-1. Create an isolated upgrade branch; update Next, React, React DOM, types, and `eslint-config-next` together with the official codemod.
-2. Convert request-dependent APIs and audit middleware, Supabase SSR, callbacks, route handlers, PWA/service-worker registration, auth redirects, and dynamic caching.
-3. Run the full quality suite plus desktop/mobile browser sign-in, Cloud Sync, Google Health, private media, AI, backup/restore, and PWA QA; compare bundle output and Vercel runtime logs.
-4. Roll back by redeploying the previous locked commit if any auth, PWA, caching, or route regression appears.
-
-Expected complexity is medium-high because authentication and route handlers are security-sensitive. No known source blocker was found, but React 19 compatibility and synchronous dynamic API migration must be validated. Expected bundle impact is neutral to modestly positive; measure it rather than assuming.
+Any future Next major upgrade remains a dedicated change: audit dynamic request APIs, middleware, Supabase SSR, callbacks, route handlers, PWA behaviour, auth redirects, caching, and Vercel runtime logs before release. Use the official [Next 15 guide](https://nextjs.org/docs/app/guides/upgrading/version-15) and retain the full quality suite as the release gate.

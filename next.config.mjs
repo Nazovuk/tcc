@@ -1,6 +1,9 @@
+import { fileURLToPath } from "node:url";
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
 const supabaseOrigin = supabaseUrl ? new URL(supabaseUrl).origin : "";
 const supabaseWebSocketOrigin = supabaseOrigin ? supabaseOrigin.replace(/^https:/, "wss:") : "";
+const outputFileTracingRoot = fileURLToPath(new URL(".", import.meta.url));
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -31,6 +34,7 @@ const securityHeaders = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  outputFileTracingRoot,
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },

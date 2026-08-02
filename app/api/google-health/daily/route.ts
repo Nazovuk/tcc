@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   const date = request.nextUrl.searchParams.get("date") || "";
   if (!DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) return NextResponse.json({ error: "A valid date is required." }, { status: 400 });
   if (!getSupabaseCapability().configured || !isGoogleHealthConnectionConfigured()) return NextResponse.json({ error: "Google Health server configuration is incomplete." }, { status: 503 });
-  const { data: { user }, error } = await createSupabaseServerClient().auth.getUser();
+  const { data: { user }, error } = await (await createSupabaseServerClient()).auth.getUser();
   if (error || !user) return NextResponse.json({ error: "Sign in to TCC before viewing Google Health." }, { status: 401 });
   try {
     const [connection, snapshot, weights] = await Promise.all([readGoogleHealthConnection(user.id), readGoogleHealthSnapshot(user.id, date), readGoogleHealthWeightSamples(user.id, "1970-01-01", date)]);

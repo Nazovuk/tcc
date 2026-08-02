@@ -20,8 +20,9 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const initialDate = new Date().toISOString().slice(0, 10);
   return (
-    <html lang="en">
+    <html lang="en" data-tcc-initial-date={initialDate}>
       <body>{children}</body>
     </html>
   );

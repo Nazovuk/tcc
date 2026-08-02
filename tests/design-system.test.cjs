@@ -10,6 +10,7 @@ const measurements = fs.readFileSync("components/measurement-history.tsx", "utf8
 const account = fs.readFileSync("components/account-settings.tsx", "utf8");
 const googleHealthSettings = fs.readFileSync("components/google-health-settings.tsx", "utf8");
 const page = fs.readFileSync("app/page.tsx", "utf8");
+const layout = fs.readFileSync("app/layout.tsx", "utf8");
 
 for (const token of ["--tcc-bg-app", "--tcc-bg-surface", "--tcc-accent-primary", "--tcc-accent-active", "--tcc-focus", "--tcc-space-4", "--tcc-radius-card"]) assert.match(css, new RegExp(token), `semantic token ${token} is defined`);
 for (const role of ["tcc-btn-primary", "tcc-btn-secondary", "tcc-btn-danger", "tcc-input", "tcc-metric", "tcc-badge", "tcc-tabs", "tcc-notice", "tcc-skeleton"]) assert.match(css, new RegExp(`\\.${role}`), `${role} has a shared style role`);
@@ -45,6 +46,9 @@ assert.match(googleHealthSettings, /test-connection/, "Google Health verificatio
 assert.doesNotMatch(googleHealthSettings, /Test connection/, "Google Health does not expose a manual diagnostic button");
 for (const label of ["Personal Settings", "Intelligence & Privacy", "Data Management", "Profile", "Units", "Initial Assessment", "Equipment", "AI Coach", "Backup & Restore", "Data Export", "Privacy & Deletion"]) assert.match(page, new RegExp(label.replace(/[&]/g, "\\&")), `${label} remains represented in Settings`);
 assert.match(page, /function SettingsRow/, "Settings uses reusable summary rows");
+assert.match(layout, /data-tcc-initial-date=\{initialDate\}/, "the app shell publishes its server-rendered date for deterministic hydration");
+assert.match(page, /useSyncExternalStore\(subscribeToLocalDate, localDateKey, serverRenderDate\)/, "the client hydrates against the server date before reconciling to device-local today");
+assert.match(page, /setViewedDateIso\(\(current\) => current === previousDate \? initialDate : current\)/, "the date picker updates to device-local today only when the user has not selected another date");
 assert.match(page, /tcc-reading-width/, "reading-focused screens retain a deliberate readable measure");
 assert.match(page, /tcc-dashboard-width/, "Body uses a wider responsive dashboard canvas");
 assert.match(page, /lg:max-w-6xl xl:max-w-7xl/, "the app shell releases dense screens from phone-width desktop constraints");

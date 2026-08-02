@@ -8,7 +8,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function POST() {
   if (!getSupabaseCapability().configured || !isGoogleHealthConnectionConfigured()) return NextResponse.json({ success: false, httpStatus: 503, checkedAt: new Date().toISOString(), reconnectRequired: false, error: { code: "configuration-error", message: "Google Health server configuration is incomplete." } }, { status: 503 });
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error || !user) return NextResponse.json({ success: false, httpStatus: 401, checkedAt: new Date().toISOString(), reconnectRequired: false, error: { code: "not-authenticated", message: "Sign in to TCC before testing Google Health." } }, { status: 401 });
   try {

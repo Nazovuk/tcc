@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   if (!DATE.test(from) || !DATE.test(to) || from > to) return NextResponse.json({ error: "A valid weight date range is required." }, { status: 400 });
   if (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 90 * 86_400_000) return NextResponse.json({ error: "Weight history can be requested for up to 90 days." }, { status: 400 });
   if (!getSupabaseCapability().configured || !isGoogleHealthConnectionConfigured()) return NextResponse.json({ connected: false, state: "configuration-error", observations: [] }, { headers: { "cache-control": "no-store" } });
-  const { data: { user }, error } = await createSupabaseServerClient().auth.getUser();
+  const { data: { user }, error } = await (await createSupabaseServerClient()).auth.getUser();
   if (error || !user) return NextResponse.json({ error: "Sign in to TCC before viewing Google Health weight." }, { status: 401 });
   try {
     const connection = await readGoogleHealthConnection(user.id);

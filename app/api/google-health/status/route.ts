@@ -6,7 +6,7 @@ import { latestGoogleHealthSyncAt } from "@/lib/google-health/snapshots";
 
 export async function GET() {
   if (!getSupabaseCapability().configured) return NextResponse.json({ error: "Supabase authentication is not configured." }, { status: 503 });
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error || !user) return NextResponse.json({ error: "You must sign in to view Google Health connection status." }, { status: 401 });
   if (!isGoogleHealthConnectionConfigured()) return NextResponse.json(publicGoogleHealthConnectionStatus(null), { headers: { "cache-control": "no-store" } });

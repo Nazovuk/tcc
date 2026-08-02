@@ -76,6 +76,10 @@ assert.match(bodyUi, /tcc-google-health-sync/, "Body Progress refetches after Go
 const todayUi = require("node:fs").readFileSync("components/today-health-summary.tsx", "utf8");
 assert.match(todayUi, /measuredAt/, "Today weight displays the observed timestamp");
 assert.match(todayUi, /Updated \$\{clockTime/, "Today uses compact locale-aware Updated metadata");
+assert.match(todayUi, /const \[canUseLocalTime, setCanUseLocalTime\] = useState\(false\)/, "Today Health holds timezone-sensitive metadata until after hydration");
+assert.match(todayUi, /useEffect\(\(\) => \{ setCanUseLocalTime\(true\); \}, \[\]\)/, "Today Health enables local-time rendering only after hydration");
+assert.match(todayUi, /clockTime\(snapshot\?\.syncedAt \|\| null, canUseLocalTime\)/, "Today Health summary uses the hydration-safe time formatter");
+assert.match(todayUi, /fullTime\(tileWeight\.measuredAt, canUseLocalTime\)/, "Today Health detail timestamps use the hydration-safe time formatter");
 assert.match(todayUi, /Measured weight/, "Today exposes measured weight in expanded details");
 assert.match(todayUi, /latestUnifiedWeight/, "Today resolves the latest unified weight at or before the selected date");
 assert.match(todayUi, /Last measured/, "Today labels an older fallback weight clearly");
