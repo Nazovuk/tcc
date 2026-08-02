@@ -70,7 +70,7 @@ function session(date, status = "done") {
   const normalized = normalizeAICoachState();
   assert.equal(normalized.preferences.enabled, false, "AI must be disabled by default");
   assert.equal(normalized.preferences.providerMode, "byok", "new AI configurations default to a personal API key");
-  assert.deepEqual(aiCoachPrimaryAction(normalized), { kind: "enable", label: "Enable in Settings" });
+  assert.deepEqual(aiCoachPrimaryAction(normalized, "not-configured"), { kind: "enable", label: "Enable in Settings" });
   assert.equal(normalized.preferences.includeProgressPhotos, false, "photo sharing must default off");
   assert.equal(normalized.reports.length, 0);
 }
@@ -176,23 +176,23 @@ function session(date, status = "done") {
   assert.equal(isAICoachReport({ ...report, overallStatus: "Amazing" }), false);
   assert.equal(isAICoachReport({ ...report, bodyFatPercentage: 18 }), false);
 
-  assert.equal(decideAICoachRun(current.aiCoach, fingerprint, report.periodStart, report.periodEnd).kind, "disabled");
+  assert.equal(decideAICoachRun(current.aiCoach, fingerprint, report.periodStart, report.periodEnd, false, "not-configured").kind, "disabled");
   const enabled = {
     ...current.aiCoach,
     preferences: { ...current.aiCoach.preferences, enabled: true }
   };
-  assert.equal(decideAICoachRun(enabled, fingerprint, report.periodStart, report.periodEnd).kind, "not-configured");
-  assert.deepEqual(aiCoachPrimaryAction(enabled), { kind: "configure", label: "Open Settings" });
+  assert.equal(decideAICoachRun(enabled, fingerprint, report.periodStart, report.periodEnd, false, "not-configured").kind, "not-configured");
+  assert.deepEqual(aiCoachPrimaryAction(enabled, "not-configured"), { kind: "configure", label: "Open Settings" });
   const configured = { ...enabled, provider: { ...enabled.provider, configured: true } };
-  assert.equal(decideAICoachRun(configured, fingerprint, report.periodStart, report.periodEnd).kind, "consent-required");
-  assert.deepEqual(aiCoachPrimaryAction(configured), { kind: "run", label: "Run analysis" });
+  assert.equal(decideAICoachRun(configured, fingerprint, report.periodStart, report.periodEnd, false, "ready").kind, "consent-required");
+  assert.deepEqual(aiCoachPrimaryAction(configured, "ready"), { kind: "run", label: "Run analysis" });
   const samePeriod = {
     ...configured,
     reports: [{ ...report, inputFingerprint: "tcc-deadbeef" }]
   };
-  assert.equal(decideAICoachRun(samePeriod, fingerprint, report.periodStart, report.periodEnd).kind, "confirm-regeneration");
-  assert.equal(decideAICoachRun({ ...configured, reports: [report] }, fingerprint, report.periodStart, report.periodEnd).kind, "cached");
-  assert.equal(decideAICoachRun({ ...configured, reports: [report] }, fingerprint, report.periodStart, report.periodEnd, true).kind, "confirm-regeneration", "Analyse again intentionally bypasses cache reuse");
+  assert.equal(decideAICoachRun(samePeriod, fingerprint, report.periodStart, report.periodEnd, false, "ready").kind, "confirm-regeneration");
+  assert.equal(decideAICoachRun({ ...configured, reports: [report] }, fingerprint, report.periodStart, report.periodEnd, false, "ready").kind, "cached");
+  assert.equal(decideAICoachRun({ ...configured, reports: [report] }, fingerprint, report.periodStart, report.periodEnd, true, "ready").kind, "confirm-regeneration", "Analyse again intentionally bypasses cache reuse");
 
   const unsupported = {
     ...report,

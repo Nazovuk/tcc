@@ -140,10 +140,15 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByText("Google Gemini · Ready")).toBeVisible();
     await page.getByRole("button", { name: "Progress", exact: true }).click();
 
-    await expect(page.getByText("AI connection not configured. Add a personal API key in Settings.")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Run analysis" })).toBeVisible();
+    await expect(page.getByText("In-app AI analysis requires a separately configured AI API connection.")).toHaveCount(0);
+    await expect(page.getByText("Set up AI Coach in Settings to run an analysis.")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Run analysis" })).toBeEnabled();
     await page.getByRole("button", { name: "Run analysis" }).click();
     await expect(page.getByRole("heading", { name: "Review AI data sharing" })).toBeVisible();
+    const analysisRequest = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/ai-coach" && request.method() === "POST");
+    await page.getByRole("button", { name: "Consent and send" }).click();
+    const request = await analysisRequest;
+    expect(JSON.parse(request.postData() || "{}").consent).toBe(true);
   });
 
   test("AI Coach keeps its default state concise while preserving data sharing disclosure", async ({ page }) => {

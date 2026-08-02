@@ -198,13 +198,6 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const configuration = getAICoachProviderConfiguration();
-  if (!configuration.configured) {
-    return errorResponse(
-      "NOT_CONFIGURED",
-      "In-app AI analysis requires a separately configured AI API connection.",
-      503
-    );
-  }
 
   const startedAt = Date.now();
   try {
@@ -233,7 +226,11 @@ export async function POST(request: Request): Promise<Response> {
   } catch (error) {
     recordAISecurityEvent("provider-failed", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
     if (error instanceof AICoachProviderError) {
-      return errorResponse(error.code, error.message, error.code === "PROVIDER_TIMEOUT" ? 504 : 502);
+      return errorResponse(
+        error.code,
+        error.message,
+        error.code === "NOT_CONFIGURED" ? 503 : error.code === "PROVIDER_TIMEOUT" ? 504 : 502
+      );
     }
     return errorResponse("PROVIDER_ERROR", "AI analysis failed. Your previous valid report is still available.", 502);
   }

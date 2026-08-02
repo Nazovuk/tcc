@@ -634,7 +634,7 @@ export type AICoachRunDecision =
   | { kind: "confirm-regeneration" }
   | { kind: "consent-required" };
 
-export function aiCoachPrimaryAction(state: AICoachState, readiness: AIProviderReadinessState = state.provider.configured ? "ready" : "not-configured"): {
+export function aiCoachPrimaryAction(state: AICoachState, readiness: AIProviderReadinessState): {
   kind: "enable" | "checking" | "configure" | "run";
   label: string;
 } {
@@ -649,8 +649,8 @@ export function decideAICoachRun(
   fingerprint: string,
   periodStart: string,
   periodEnd: string,
-  forceRefresh = false,
-  readiness: AIProviderReadinessState = state.provider.configured ? "ready" : "not-configured"
+  forceRefresh: boolean,
+  readiness: AIProviderReadinessState
 ): AICoachRunDecision {
   if (!state.preferences.enabled) return { kind: "disabled" };
   if (readiness !== "ready") return { kind: "not-configured" };

@@ -40,15 +40,22 @@ type StateSetter = Dispatch<SetStateAction<AppState>>;
 let providerStatusCache: ProviderStatus | undefined;
 let providerStatusRequest: Promise<ProviderStatus> | undefined;
 
-function loadProviderStatus(): Promise<ProviderStatus> {
-  if (providerStatusCache) return Promise.resolve(providerStatusCache);
-  if (!providerStatusRequest) {
-    providerStatusRequest = fetch("/api/ai-provider", { cache: "no-store" })
-      .then((response) => response.ok ? response.json() as Promise<ProviderStatus> : Promise.reject(new Error("provider-status")))
-      .then((value) => { providerStatusCache = value; return value; })
-      .finally(() => { providerStatusRequest = undefined; });
-  }
-  return providerStatusRequest;
+function loadProviderStatus(forceRefresh = false): Promise<ProviderStatus> {
+  if (forceRefresh) providerStatusCache = undefined;
+  if (!forceRefresh && providerStatusCache) return Promise.resolve(providerStatusCache);
+  if (!forceRefresh && providerStatusRequest) return providerStatusRequest;
+
+  const request = fetch("/api/ai-provider", { cache: "no-store" })
+    .then((response) => response.ok ? response.json() as Promise<ProviderStatus> : Promise.reject(new Error("provider-status")))
+    .then((value) => {
+      if (providerStatusRequest === request) providerStatusCache = value;
+      return value;
+    })
+    .finally(() => {
+      if (providerStatusRequest === request) providerStatusRequest = undefined;
+    });
+  providerStatusRequest = request;
+  return request;
 }
 
 function addDays(value: string, days: number): string {
@@ -170,6 +177,17 @@ export function AICoachProgressPanel({
     };
   }, []);
 
+  function refreshProviderReadiness() {
+    setProviderStatus(undefined);
+    setProviderStatusFailed(false);
+    void loadProviderStatus(true)
+      .then((nextStatus) => {
+        setProviderStatus(nextStatus);
+        setProviderStatusFailed(false);
+      })
+      .catch(() => setProviderStatusFailed(true));
+  }
+
   function beginAnalysis(forceRefresh = false) {
     setError("");
     setNotice("");
@@ -232,6 +250,10 @@ export function AICoachProgressPanel({
       });
       const result = (await response.json()) as AICoachApiResponse;
       if (!result.ok) {
+        if (result.code === "NOT_CONFIGURED") {
+          refreshProviderReadiness();
+          return;
+        }
         setError(result.message);
         return;
       }

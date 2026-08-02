@@ -178,7 +178,7 @@ export const AI_COACH_REPORT_SCHEMA = {
 
 export class AICoachProviderError extends Error {
   constructor(
-    public readonly code: "PROVIDER_TIMEOUT" | "PROVIDER_ERROR" | "INVALID_PROVIDER_RESPONSE",
+    public readonly code: "NOT_CONFIGURED" | "PROVIDER_TIMEOUT" | "PROVIDER_ERROR" | "INVALID_PROVIDER_RESPONSE",
     message: string
   ) {
     super(message);
@@ -333,7 +333,7 @@ class UnifiedAICoachProvider implements AICoachProvider {
   async generate(payload: AICoachRequestPayload, userId?: string): Promise<AICoachReportContent> {
     try {
       const resolution = await resolveAIProvider(userId, payload.provider, payload.providerMode, payload.model, "ai-coach");
-      if (!resolution) throw new AICoachProviderError("PROVIDER_ERROR", "The AI provider is not configured.");
+      if (!resolution) throw new AICoachProviderError("NOT_CONFIGURED", "AI Coach is not configured.");
       const images = payload.photos.map((photo) => {
         const match = photo.dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
         return match ? { mimeType: match[1] as "image/jpeg" | "image/png" | "image/webp", bytes: Buffer.from(match[2], "base64") } : undefined;
