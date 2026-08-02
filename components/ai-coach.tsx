@@ -5,7 +5,6 @@ import {
   Check,
   ChevronDown,
   Clock3,
-  Info,
   RefreshCcw,
   ShieldCheck,
   Trash2,
@@ -81,18 +80,6 @@ function statusTone(status: AICoachReport["overallStatus"]): string {
   return "border-ember/30 bg-ember/10 text-ember";
 }
 
-function changeSincePreviousReport(report: AICoachReport | undefined, reports: AICoachReport[]): string | undefined {
-  if (!report) return undefined;
-  const previous = reports
-    .filter((item) => item.id !== report.id && item.generatedAt < report.generatedAt)
-    .sort((left, right) => right.generatedAt.localeCompare(left.generatedAt))
-    .at(0);
-  if (!previous) return undefined;
-  return previous.overallStatus === report.overallStatus
-    ? `Status is unchanged since the previous report: ${report.overallStatus}.`
-    : `Status changed from ${previous.overallStatus} to ${report.overallStatus} since the previous report.`;
-}
-
 export function AICoachTodayCard({
   report,
   onOpen
@@ -165,7 +152,7 @@ export function AICoachProgressPanel({
       latest.periodStart === snapshot.currentPeriod.periodStart &&
       latest.periodEnd === snapshot.currentPeriod.periodEnd
   );
-  const reportChange = changeSincePreviousReport(latest, state.aiCoach.reports);
+  const hasComparablePhotos = preferences.includeProgressPhotos && photoSelection.photos.length > 1 && photoSelection.matchedViews.length > 0;
 
   useEffect(() => {
     let active = true;
@@ -199,7 +186,7 @@ export function AICoachProgressPanel({
       return;
     }
     if (decision.kind === "not-configured") {
-      setError("In-app AI analysis requires a separately configured AI API connection.");
+      setError("Set up AI Coach in Settings before running an analysis.");
       return;
     }
     if (decision.kind === "cached") {
@@ -300,74 +287,32 @@ export function AICoachProgressPanel({
             <BrainCircuit size={19} className="text-aqua" />
             <h3 className="font-bold text-aqua">AI Coach</h3>
           </div>
-          <p className="mt-1 text-xs text-white/55">
-            User-triggered weekly analysis. Core TCC features work without AI.
-          </p>
+          <p className="mt-1 text-sm text-white/60">{latest ? `Last analysis ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(latest.generatedAt))}` : "No report yet"}</p>
         </div>
-        {state.aiCoach.provider.mockMode ? (
-          <span className="rounded-md border border-ember/30 bg-ember/10 px-2 py-1 text-xs font-bold text-ember">
-            MOCK
-          </span>
-        ) : null}
+        <span className={`rounded-full px-2 py-1 text-xs font-bold ${readiness === "ready" ? "bg-moss/15 text-moss" : "bg-white/10 text-white/65"}`}>{state.aiCoach.provider.mockMode ? "Mock" : providerReadinessLabel(readiness)}</span>
       </div>
 
       {!preferences.enabled ? (
         <div className="mt-4 rounded-md bg-night/60 p-3 text-sm text-white/65">
-          AI Coach is disabled. You can enable it and choose data categories in Settings.
+          AI Coach is off. Turn it on in Settings when you want a weekly review.
         </div>
       ) : null}
       {preferences.enabled && readiness === "checking" ? (
         <div className="mt-4 rounded-md bg-night/60 p-3 text-sm text-white/65">
-          Checking your configured AI provider.
+          Checking AI Coach.
         </div>
       ) : null}
       {preferences.enabled && readiness !== "checking" && readiness !== "ready" ? (
         <div className="mt-4 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember">
           {readiness === "not-configured"
-            ? "AI connection not configured. Add a personal API key in Settings."
+            ? "Set up AI Coach in Settings to run an analysis."
             : readiness === "managed-unavailable"
-              ? "TCC AI is unavailable for this account. Use a personal API key in Settings."
+              ? "AI Coach is unavailable for this account. Add a personal API key in Settings."
               : readiness === "needs-attention"
-                ? "The selected AI provider or model needs attention in Settings."
-                : "AI provider status is unavailable. Try Settings again."}
+                ? "AI Coach needs attention in Settings."
+                : "AI Coach status is unavailable. Try again from Settings."}
         </div>
       ) : null}
-      {canonicalMetrics.length < 2 ? (
-        <div className="mt-3 flex gap-2 rounded-md bg-night/50 p-3 text-xs text-white/60">
-          <Info size={16} className="shrink-0 text-aqua" />
-          Fewer than two check-ins are available. The coach can still review training, but body-trend confidence will be limited.
-        </div>
-      ) : null}
-
-      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-        {[
-          ["Measurements", preferences.includeBodyMeasurements],
-          ["Workouts", preferences.includeWorkoutHistory],
-          ["Volume Audit", preferences.includeWeeklyVolumeAudit],
-          ["Check-in notes", preferences.includeCheckInNotes],
-          ["Photos", preferences.includeProgressPhotos]
-        ].map(([label, included]) => (
-          <div key={String(label)} className="flex items-center justify-between gap-2 rounded-md bg-night/50 px-3 py-2">
-            <span>{label}</span>
-            <span className={included ? "text-moss" : "text-white/40"}>{included ? "Included" : "Excluded"}</span>
-          </div>
-        ))}
-      </div>
-
-      {preferences.includeProgressPhotos ? (
-        <PhotoSelectionControls
-          state={state}
-          mode={photoMode}
-          setMode={setPhotoMode}
-          baselineCheckInId={baselineCheckInId}
-          setBaselineCheckInId={setBaselineCheckInId}
-          comparability={photoSelection.comparability}
-          matchedViews={photoSelection.matchedViews}
-          limitations={photoSelection.limitations}
-        />
-      ) : (
-        <p className="mt-3 rounded-md bg-night/45 p-3 text-xs text-white/50">Photos excluded.</p>
-      )}
 
       {latest ? (
         <div className="mt-4 space-y-3">
@@ -382,14 +327,13 @@ export function AICoachProgressPanel({
               {latest.isMock ? <span className="text-xs font-bold">MOCK</span> : null}
             </div>
             <p className="mt-3 text-sm text-white/80">{latest.executiveSummary || latest.summary}</p>
-            {latest.inputFingerprint === fingerprint ? <p className="mt-2 text-xs font-semibold text-aqua">Cached report · selected evidence unchanged</p> : null}
+            {latest.inputFingerprint === fingerprint ? <p className="mt-2 text-xs font-semibold text-aqua">Current selected data</p> : null}
             {stale ? <p className="mt-2 text-xs font-semibold text-ember">Based on older selected data.</p> : null}
           </div>
-          {reportChange ? <p className="rounded-md bg-night/50 p-3 text-xs text-white/60">{reportChange}</p> : null}
           <div>
-            <p className="text-xs uppercase tracking-[0.14em] text-white/45">Top actions</p>
+            <p className="text-xs uppercase tracking-[0.14em] text-white/45">Next steps</p>
             <div className="mt-2 space-y-2">
-              {latest.recommendations.slice(0, 3).map((item) => (
+              {latest.recommendations.slice(0, 2).map((item) => (
                 <div key={`${item.priority}-${item.recommendation}`} className="rounded-md bg-night/60 p-3">
                   <div className="flex items-start justify-between gap-2">
                   <p className="text-sm font-semibold text-white">{item.title || item.recommendation}</p>
@@ -400,51 +344,25 @@ export function AICoachProgressPanel({
               ))}
             </div>
           </div>
-          <div className="rounded-md bg-night/50 p-3 text-xs text-white/60">
-            <p className="font-semibold text-white/75">Evidence coverage</p>
-            <p className="mt-1">{latest.evidenceCoverage ? `${latest.evidenceCoverage.observationCount} bounded observations` : latest.evidence.slice(0, 3).map((item) => item.source).join(", ") || "No evidence listed"}</p>
-            {latest.limitations?.length || latest.missingData.length ? <p className="mt-2">Limitations: {(latest.limitations || latest.missingData).join(", ")}</p> : null}
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowFullReport(true)}
-            className="h-11 w-full rounded-lg bg-white/[0.08] text-sm font-bold text-white"
-          >
-            Open full report
-          </button>
         </div>
       ) : (
         <div className="mt-4 rounded-md bg-night/50 p-3 text-sm text-white/60">
-          No weekly AI report has been generated.
+          Run an analysis for a concise review of your recent training and selected check-ins.
         </div>
       )}
+
+      {preferences.enabled ? <details className="mt-3 rounded-md bg-night/45 p-3 text-sm text-white/60"><summary className="cursor-pointer font-semibold text-aqua">Data used for this analysis</summary><div className="mt-3 space-y-2"><div className="grid grid-cols-2 gap-2 text-xs">{[["Body measurements", preferences.includeBodyMeasurements], ["Workout history", preferences.includeWorkoutHistory], ["Weekly volume", preferences.includeWeeklyVolumeAudit], ["Check-in notes", preferences.includeCheckInNotes], ["Progress photos", preferences.includeProgressPhotos]].map(([label, included]) => <div key={String(label)} className="flex items-center justify-between gap-2 rounded-md bg-night/50 px-3 py-2"><span>{label}</span><span className={included ? "text-moss" : "text-white/40"}>{included ? "Included" : "Excluded"}</span></div>)}</div>{preferences.includeProgressPhotos ? hasComparablePhotos ? <PhotoSelectionControls state={state} mode={photoMode} setMode={setPhotoMode} baselineCheckInId={baselineCheckInId} setBaselineCheckInId={setBaselineCheckInId} comparability={photoSelection.comparability} matchedViews={photoSelection.matchedViews} limitations={photoSelection.limitations} /> : <p className="rounded-md bg-night/50 p-3 text-xs">No comparable progress photos are available yet.</p> : null}</div></details> : null}
 
       {error ? <p className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember">{error}</p> : null}
       {notice ? <p className="mt-3 rounded-md border border-moss/25 bg-moss/10 p-3 text-sm text-moss">{notice}</p> : null}
 
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={primaryAction.kind === "run" ? () => beginAnalysis(Boolean(latest)) : primaryAction.kind === "checking" ? undefined : onOpenSettings}
-          disabled={loading || primaryAction.kind === "checking"}
-          className="flex h-12 items-center justify-center gap-2 rounded-lg bg-aqua font-bold text-night disabled:opacity-45"
-        >
-          {loading ? <Clock3 size={17} className="animate-pulse" /> : <RefreshCcw size={17} />}
-          {loading ? "Analysing" : primaryAction.kind === "run" && latest ? "Analyse again" : primaryAction.label}
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowHistory((value) => !value)}
-          className="h-12 rounded-lg bg-white/[0.08] font-bold text-white"
-        >
-          Report history
-        </button>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {latest ? <button type="button" onClick={() => setShowFullReport(true)} className="flex h-12 flex-1 items-center justify-center rounded-lg bg-aqua px-4 font-bold text-night">View report</button> : primaryAction.kind !== "checking" ? <button type="button" onClick={primaryAction.kind === "run" ? () => beginAnalysis(false) : onOpenSettings} disabled={loading} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-aqua px-4 font-bold text-night disabled:opacity-45">{loading ? <Clock3 size={17} className="animate-pulse" /> : <RefreshCcw size={17} />}{loading ? "Analysing" : primaryAction.label}</button> : null}
+        {latest && readiness === "ready" ? <button type="button" onClick={() => beginAnalysis(true)} disabled={loading} className="h-12 rounded-lg bg-white/[0.08] px-4 text-sm font-bold text-white disabled:opacity-45">Analyse again</button> : null}
       </div>
 
-      {showHistory ? (
-        <div className="mt-3 space-y-2">
-          {state.aiCoach.reports.length ? (
-            [...state.aiCoach.reports]
+      {state.aiCoach.reports.length > 1 ? <details className="mt-3 rounded-md bg-night/45 p-3 text-sm text-white/60" open={showHistory} onToggle={(event) => setShowHistory(event.currentTarget.open)}><summary className="cursor-pointer font-semibold text-aqua">Report history</summary><div className="mt-3 space-y-2">
+            {[...state.aiCoach.reports]
               .sort((a, b) => b.generatedAt.localeCompare(a.generatedAt))
               .map((report) => (
                 <div key={report.id} className="flex items-center justify-between gap-3 rounded-md bg-night/60 p-3">
@@ -468,12 +386,7 @@ export function AICoachProgressPanel({
                     <Trash2 size={16} />
                   </button>
                 </div>
-              ))
-          ) : (
-            <p className="rounded-md bg-night/50 p-3 text-sm text-white/55">No stored report history.</p>
-          )}
-        </div>
-      ) : null}
+              ))}</div></details> : null}
 
       {showConsent ? (
         <ConsentDialog
@@ -696,7 +609,6 @@ function FullReportDialog({
                 <div key={item.id} className="rounded-md bg-white/[0.05] p-3">
                   <div className="flex items-start justify-between gap-2"><p className="text-sm font-bold">{item.title}</p><span className="text-xs text-aqua">{item.confidence}</span></div>
                   <p className="mt-2 text-sm text-white/70">{item.statement}</p>
-                  <p className="mt-2 text-xs text-white/45">Evidence: {[...item.evidenceIds, ...item.signalIds].join(", ")}</p>
                 </div>
               ))}
             </ReportSection>
@@ -774,7 +686,7 @@ function FullReportDialog({
                 </div>
                 <p className="mt-2 text-sm text-white/65">{item.action || item.reason}</p>
                 <p className="mt-2 text-xs text-white/45">Why: {item.reason}</p>
-                <p className="mt-2 text-xs text-white/45">Evidence: {item.evidenceIds?.length || item.signalIds?.length ? [...(item.evidenceIds || []), ...(item.signalIds || [])].join(", ") : item.evidenceUsed.join(", ")}</p>
+                {item.evidenceUsed.length ? <p className="mt-2 text-xs text-white/45">Based on: {item.evidenceUsed.join(", ")}</p> : null}
                 <p className="mt-1 text-xs text-white/45">
                   Review {item.reviewOn}{item.requiresUserConfirmation ? " · confirmation required" : ""}
                 </p>

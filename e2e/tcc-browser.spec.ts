@@ -146,6 +146,34 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByRole("heading", { name: "Review AI data sharing" })).toBeVisible();
   });
 
+  test("AI Coach keeps its default state concise while preserving data sharing disclosure", async ({ page }) => {
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+
+    await expect(page.getByText("No report yet")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run analysis" })).toHaveCount(1);
+    await expect(page.getByText("Report history", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Body measurements", { exact: true })).toBeHidden();
+    await page.getByText("Data used for this analysis", { exact: true }).click();
+    await expect(page.getByText("Body measurements", { exact: true })).toBeVisible();
+    await expect(page.getByText("Set up AI Coach in Settings before running an analysis.")).toHaveCount(0);
+  });
+
+  test("Body hides comparison controls until progress photos can be compared", async ({ page }) => {
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Body", exact: true }).click();
+
+    const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
+    await expect(visualProgress.getByText("No progress photos yet")).toBeVisible();
+    await expect(visualProgress.getByRole("button", { name: "Manage progress photos" })).toHaveCount(1);
+    await expect(visualProgress.getByRole("button", { name: "Latest" })).toHaveCount(0);
+    await expect(visualProgress.getByRole("button", { name: "Previous" })).toHaveCount(0);
+    await expect(visualProgress.getByRole("button", { name: "Baseline" })).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("AI Coach entry renders the evidence-grounded report without calling a live provider", async ({ page }) => {
     await installBrowserFixture(page, establishedStateWithCoachReport());
     await page.goto("/");
@@ -153,9 +181,9 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     await expect(page.getByRole("heading", { name: "Progress" })).toBeVisible();
     await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toBeVisible();
-    await page.getByRole("button", { name: "Open full report" }).click();
+    await page.getByRole("button", { name: "View report" }).click();
     await expect(page.getByText("Key findings")).toBeVisible();
-    await expect(page.getByText("Evidence coverage")).toBeVisible();
+    await expect(page.getByText("Evidence", { exact: true })).toBeVisible();
     await expect(page.getByText("Data quality")).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });

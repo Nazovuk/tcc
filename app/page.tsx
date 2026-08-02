@@ -44,7 +44,6 @@ import {
   nextProgrammedWorkout,
   parseLocalDate,
   resultNeedsConfirmation,
-  shouldShowCheckInReminder,
   templateForDate,
   viewingDateMode,
   weekSessionSummary,
@@ -285,7 +284,6 @@ export default function Home() {
   const isViewedDeloaded = isAutomaticDeloadActive(activeProgress, viewedDateIso);
   const canonicalCheckIns = bodyCheckIns(state);
   const displayMetrics = checkInsAsLegacyMetrics(canonicalCheckIns);
-  const checkInMissing = shouldShowCheckInReminder(displayMetrics, today);
   const lastAction = viewedSession?.results.at(-1);
   const canUndoLastAction = Boolean(
     lastAction &&
@@ -663,7 +661,6 @@ export default function Home() {
 
       {activeTab === "today" && (
         <section className="tcc-reading-width space-y-4 pt-4 pb-40">
-          {checkInMissing && <CheckInReminder />}
           <TodayHealthSummary state={state} date={viewedDateIso} isFuture={viewedMode === "future"} />
           <AICoachTodayCard report={currentCoachReport} onOpen={() => setActiveTab("dashboard")} />
           {!viewedTemplate ? (
@@ -842,15 +839,6 @@ function WaistMilestoneCard({ latest, start, state }: { latest?: BodyMetric; sta
     </div>
   );
 }
-
-function CheckInReminder() {
-  return (
-    <div className="rounded-lg border border-ember/30 bg-ember/10 p-3 text-sm text-orange-100">
-      Sunday check-in missing for this week. Add waist, weight, and progress photos when possible.
-    </div>
-  );
-}
-
 
 function BackupReminderSheet({ onExport, onSnooze, onClose }: { onExport: () => void; onSnooze: () => void; onClose: () => void }) {
   return (

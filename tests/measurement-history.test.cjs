@@ -15,8 +15,7 @@ assert.match(history, /setOpenPreviousId\(event\.currentTarget\.open \? measurem
 assert.match(history, /Show older measurements/, "long histories reveal additional measurements in batches");
 assert.match(history, /Show fewer/, "long histories can return to the compact view");
 assert.match(history, /Math\.min\(previousMeasurements\.length, count \+ initialPreviousCount\)/, "each reveal adds five previous measurements");
-assert.match(history, /IntersectionObserver/, "Back to latest appears only after the latest card leaves view");
-assert.match(history, /prefers-reduced-motion: reduce/, "Back to latest respects reduced-motion preferences");
+assert.doesNotMatch(history, /Back to latest|IntersectionObserver/, "Body does not introduce a one-off floating navigation control");
 assert.match(history, /aria-expanded=\{openPreviousId === measurement\.id\}/, "disclosure state is exposed accessibly");
 assert.match(history, /Photo metadata/, "expanded details retain photo metadata");
 assert.match(history, /Body weight/, "required body weight renders");
