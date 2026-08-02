@@ -31,6 +31,9 @@ import {
 } from "@/lib/photo-analysis";
 import { AICoachPreferences, AICoachReport, AppState, BodyMetric, ProgressPhotoView } from "@/lib/types";
 import { bodyCheckIns, checkInsAsLegacyMetrics } from "@/lib/body-checkins";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
+import { modelsForFeature } from "@/lib/ai/model-registry";
+import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION } from "@/lib/ai/prompts/ai-coach";
 
 type StateSetter = Dispatch<SetStateAction<AppState>>;
 
@@ -121,8 +124,8 @@ export function AICoachProgressPanel({
     [baselineCheckInId, canonicalMetrics, photoMode, preferences.includeProgressPhotos]
   );
   const fingerprint = useMemo(
-    () => fingerprintCoachInput(snapshot, photoFingerprintDescriptors(photoSelection)),
-    [photoSelection, snapshot]
+    () => fingerprintCoachInput(snapshot, [...photoFingerprintDescriptors(photoSelection), { provider: preferences.provider || "gemini", model: preferences.aiCoachModel || preferences.providerModel || "gemini-3.6-flash", promptId: AI_COACH_PROMPT_ID, promptVersion: AI_COACH_PROMPT_VERSION, schemaVersion: 2 }]),
+    [photoSelection, snapshot, preferences.aiCoachModel, preferences.provider, preferences.providerModel]
   );
   const storedLatest = latestAICoachReport(state.aiCoach);
   const latest = transientReport || storedLatest;
@@ -212,6 +215,9 @@ export function AICoachProgressPanel({
         body: JSON.stringify({
           consent: true,
           fingerprint,
+          provider: preferences.provider,
+          providerMode: preferences.providerMode,
+          model: preferences.aiCoachModel || preferences.providerModel,
           snapshot,
           photos
         })
@@ -766,13 +772,20 @@ function ReportListSection({ title, items }: { title: string; items: string[] })
 
 export function AICoachSettingsPanel({
   state,
-  setState
+  setState,
+  openProviderRequest
 }: {
   state: AppState;
   setState: StateSetter;
+  openProviderRequest?: number;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [providerOpen, setProviderOpen] = useState(false);
   const preferences = state.aiCoach.preferences;
+
+  useEffect(() => {
+    if (openProviderRequest) setProviderOpen(true);
+  }, [openProviderRequest]);
 
   function updatePreference<K extends keyof AICoachPreferences>(key: K, value: AICoachPreferences[K]) {
     setState((current) => ({
@@ -798,6 +811,7 @@ export function AICoachSettingsPanel({
         Selected information is sent to the configured AI provider only when you run an analysis and confirm consent.
       </p>
       <div className="mt-4 space-y-2">
+        <p className="px-1 pt-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Features</p>
         <PreferenceToggle
           label="AI Coach"
           description="Enable optional in-app analysis"
@@ -810,6 +824,7 @@ export function AICoachSettingsPanel({
           checked={Boolean(preferences.visualProgressAIEnabled)}
           onChange={(value) => updatePreference("visualProgressAIEnabled", value)}
         />
+        <p className="px-1 pt-3 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Shared Data &amp; Permissions</p>
         <PreferenceToggle
           label="Body measurements"
           checked={preferences.includeBodyMeasurements}
@@ -836,21 +851,19 @@ export function AICoachSettingsPanel({
           checked={preferences.includeProgressPhotos}
           onChange={(value) => updatePreference("includeProgressPhotos", value)}
         />
+        <p className="px-1 pt-3 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Privacy &amp; History</p>
         <PreferenceToggle
           label="Retain AI report history"
           checked={preferences.retainAnalysisHistory}
           onChange={(value) => updatePreference("retainAnalysisHistory", value)}
         />
       </div>
-      <div className="mt-4 rounded-md bg-night/60 p-3 text-xs text-white/55">
-        <p>Provider: {state.aiCoach.provider.providerLabel}</p>
-        <p className="mt-1">
-          {state.aiCoach.provider.configured
-            ? "Server-side API connection detected."
-            : "No server-side API connection detected."}
-        </p>
+      <p className="mt-4 px-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Provider</p>
+      <div className="mt-2 rounded-md bg-night/60 p-3 text-xs text-white/55">
+        <button type="button" onClick={() => setProviderOpen(true)} className="tcc-focus flex min-h-12 w-full items-center justify-between gap-3 text-left"><span><span className="block text-sm font-semibold text-white">AI Provider</span><span className="mt-1 block">{state.aiCoach.preferences.provider === "gemini" ? "Gemini" : "OpenAI"} · {state.aiCoach.preferences.providerMode === "byok" ? "Use my API key" : "App-managed"}</span></span><span className="shrink-0 rounded-full bg-white/10 px-2 py-1 text-xs text-aqua">Configure</span></button>
         <p className="mt-2">API keys are never stored in TCC state, browser storage, or backups.</p>
       </div>
+      {providerOpen ? <AIProviderDialog state={state} setState={setState} onClose={() => setProviderOpen(false)} /> : null}
       <button
         type="button"
         onClick={() => {
@@ -874,6 +887,48 @@ export function AICoachSettingsPanel({
       ) : null}
     </div>
   );
+}
+
+function AIProviderDialog({ state, setState, onClose }: { state: AppState; setState: StateSetter; onClose: () => void }) {
+  const [provider, setProvider] = useState<"gemini" | "openai">(state.aiCoach.preferences.provider || "gemini");
+  const [mode, setMode] = useState<"managed" | "byok">(state.aiCoach.preferences.providerMode || "managed");
+  const [model, setModel] = useState(state.aiCoach.preferences.providerModel || (provider === "gemini" ? "gemini-3.6-flash" : "gpt-4.1-mini"));
+  const [visualModel, setVisualModel] = useState(state.aiCoach.preferences.visualProgressModel || model);
+  const [coachModel, setCoachModel] = useState(state.aiCoach.preferences.aiCoachModel || model);
+  const [apiKey, setApiKey] = useState("");
+  const [status, setStatus] = useState<{ masked?: string; configured?: boolean; needsAttention?: boolean }>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    fetch("/api/ai-provider", { cache: "no-store" }).then((response) => response.json() as Promise<{ personal?: Record<string, { masked?: string; configured?: boolean; needsAttention?: boolean }> }>).then((value) => setStatus(value.personal?.[provider] || { configured: false })).catch(() => setStatus({ needsAttention: true }));
+  }, [provider]);
+
+  useEffect(() => {
+    if (provider === "gemini" && (visualModel === "gemini-2.5-flash" || coachModel === "gemini-2.5-flash")) setMessage("This saved model is deprecated. Choose Gemini 3.6 Flash and save to migrate it.");
+  }, [coachModel, model, provider, visualModel]);
+
+  async function save() {
+    setBusy(true); setMessage("");
+    try {
+      const response = await fetch("/api/ai-provider", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, mode, model: visualModel, visualModel, coachModel, apiKey: mode === "byok" ? apiKey : undefined }) });
+      const result = await response.json() as { ok?: boolean; message?: string; masked?: string };
+      if (!response.ok || !result.ok) { setMessage(result.message || "Your selected AI provider needs attention."); return; }
+      setState((current) => ({ ...current, aiCoach: { ...current.aiCoach, preferences: { ...current.aiCoach.preferences, provider, providerMode: mode, providerModel: visualModel, visualProgressModel: visualModel, aiCoachModel: coachModel }, provider: { ...current.aiCoach.provider, configured: true, providerLabel: provider === "gemini" ? "Google Gemini" : "OpenAI" } } }));
+      setApiKey(""); setStatus({ configured: true, masked: result.masked }); setMessage("AI provider saved securely.");
+    } catch { setMessage("Your selected AI provider needs attention."); } finally { setBusy(false); }
+  }
+
+  async function remove() {
+    setBusy(true); setMessage("");
+    try { await fetch("/api/ai-provider", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider }) }); setApiKey(""); setStatus({ configured: false }); setMessage("Personal provider key removed."); }
+    catch { setMessage("The provider key could not be removed."); } finally { setBusy(false); }
+  }
+
+  const visualModelOptions = modelsForFeature(provider, "visual-progress");
+  const coachModelOptions = modelsForFeature(provider, "ai-coach");
+  const deprecated = provider === "gemini" && (visualModel === "gemini-2.5-flash" || coachModel === "gemini-2.5-flash");
+  return <ResponsiveDialog title="AI Provider" description="Choose a supported server-side provider for AI Coach and Visual Progress AI." onClose={onClose} footer={<div className="flex gap-2"><button type="button" onClick={onClose} className="h-11 flex-1 rounded-md bg-white/10 font-bold">Cancel</button><button type="button" disabled={busy} onClick={() => void save()} className="h-11 flex-1 rounded-md bg-aqua font-bold text-night">{busy ? "Saving..." : "Save"}</button></div>}><div className="space-y-3 text-sm"><label className="block"><span className="text-white/60">Provider</span><select value={provider} onChange={(event) => { const next = event.target.value === "openai" ? "openai" : "gemini"; const nextModel = next === "gemini" ? "gemini-3.6-flash" : "gpt-4.1-mini"; setProvider(next); setModel(nextModel); setVisualModel(nextModel); setCoachModel(nextModel); }} className="mt-1 h-11 w-full rounded-md bg-night px-3"><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option></select></label><label className="block"><span className="text-white/60">AI service</span><select value={mode} onChange={(event) => setMode(event.target.value === "byok" ? "byok" : "managed")} className="mt-1 h-11 w-full rounded-md bg-night px-3"><option value="managed">Use TCC-managed AI</option><option value="byok">Use my own API key</option></select></label><label className="block"><span className="text-white/60">Visual Progress model</span><select value={visualModel} onChange={(event) => { setVisualModel(event.target.value); setModel(event.target.value); }} className="mt-1 h-11 w-full rounded-md bg-night px-3">{visualModelOptions.map((item) => <option key={item.modelId} value={item.modelId}>{item.displayName}{item.recommended ? " · Recommended" : ""}</option>)}{visualModel === "gemini-2.5-flash" ? <option value="gemini-2.5-flash">Gemini 2.5 Flash · Deprecated</option> : null}</select></label><label className="block"><span className="text-white/60">AI Coach model</span><select value={coachModel} onChange={(event) => setCoachModel(event.target.value)} className="mt-1 h-11 w-full rounded-md bg-night px-3">{coachModelOptions.map((item) => <option key={item.modelId} value={item.modelId}>{item.displayName}{item.recommended ? " · Recommended" : ""}</option>)}{coachModel === "gemini-2.5-flash" ? <option value="gemini-2.5-flash">Gemini 2.5 Flash · Deprecated</option> : null}</select></label>{deprecated ? <button type="button" onClick={() => { setModel("gemini-3.6-flash"); setVisualModel("gemini-3.6-flash"); setCoachModel("gemini-3.6-flash"); }} className="h-10 w-full rounded-md bg-ember/10 text-left text-sm font-semibold text-ember">Use recommended Gemini 3.6 Flash</button> : null}{mode === "byok" ? <label className="block"><span className="text-white/60">New API key</span><input type="password" autoComplete="new-password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={status?.masked || "Enter a new key"} className="mt-1 h-11 w-full rounded-md bg-night px-3" /></label> : null}{status?.masked ? <p className="rounded-md bg-night/60 p-3 text-white/65">{status.masked}</p> : null}<p className="rounded-md bg-night/60 p-3 text-xs text-white/60">Keys are encrypted on the server and never returned, backed up or synced. Gemini Free Tier may allow Google to use submitted content to improve its products; review your provider terms before sending photos.</p>{message ? <p role="status" className={`${deprecated ? "text-ember" : "text-moss"}`}>{message}</p> : null}{mode === "byok" && status?.configured ? <button type="button" disabled={busy} onClick={() => void remove()} className="h-10 w-full rounded-md bg-ember/10 text-sm font-bold text-ember">Remove key</button> : null}</div></ResponsiveDialog>;
 }
 
 function PreferenceToggle({

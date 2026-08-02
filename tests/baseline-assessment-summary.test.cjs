@@ -14,7 +14,7 @@ assert.match(summary, /preferences\.measurementUnit === "in"/, "circumference di
 assert.match(summary, /No baseline assessment recorded\./, "empty state is explicit");
 assert.match(summary, />Add Baseline</, "empty state offers the existing editor action");
 assert.match(summary, />Edit Baseline</, "saved baseline offers the existing editor action");
-assert.match(page, /onOpenInitialAssessment=\{\(\) => setActiveTab\("settings"\)\}/, "baseline actions open the existing Settings editor");
+assert.match(page, /onOpenInitialAssessment=\{\(\) => setInitialAssessmentDialogOpen\(true\)\}/, "baseline actions open the Initial Assessment dialog directly");
 assert.match(page, /<BaselineAssessmentSummary state=\{state\} onOpenEditor=\{onOpenInitialAssessment\}/, "Body view passes state read-only into the baseline summary");
 
 console.log("baseline assessment summary tests passed");

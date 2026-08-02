@@ -9,6 +9,7 @@ import {
   createAICoachProvider,
   getAICoachProviderConfiguration
 } from "@/lib/ai-coach-provider";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -41,6 +42,9 @@ function validRequest(value: unknown): value is AICoachRequestPayload {
   if (!value || typeof value !== "object") return false;
   const payload = value as AICoachRequestPayload;
   if (payload.consent !== true || !/^tcc-[a-f0-9]{8}$/.test(payload.fingerprint)) return false;
+  if (payload.provider !== undefined && payload.provider !== "gemini" && payload.provider !== "openai") return false;
+  if (payload.providerMode !== undefined && payload.providerMode !== "managed" && payload.providerMode !== "byok") return false;
+  if (payload.model !== undefined && (typeof payload.model !== "string" || payload.model.length > 120)) return false;
   if (!payload.snapshot || typeof payload.snapshot !== "object") return false;
   if (!Array.isArray(payload.photos) || payload.photos.length > MAX_PHOTOS || !payload.photos.every(validPhoto)) return false;
   if (JSON.stringify(payload.snapshot).length > MAX_SNAPSHOT_BYTES) return false;
@@ -104,11 +108,13 @@ export async function POST(request: Request): Promise<Response> {
 
   const startedAt = Date.now();
   try {
+    let userId: string | undefined;
+    try { userId = (await createSupabaseServerClient().auth.getUser()).data.user?.id; } catch { userId = undefined; }
     const generatedAt = new Date().toISOString();
     const report = configuration.mockMode
       ? createMockAICoachReport(payload.snapshot, payload.fingerprint, generatedAt, payload.photos)
       : {
-          ...(await createAICoachProvider().generate(payload)),
+          ...(await createAICoachProvider().generate(payload, userId)),
           id: crypto.randomUUID(),
           generatedAt,
           periodStart: payload.snapshot.currentPeriod.periodStart,

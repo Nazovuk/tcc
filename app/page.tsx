@@ -172,6 +172,8 @@ export default function Home() {
   const [programmeView, setProgrammeView] = useState<ProgrammeManagementView>("plan");
   const [programmeEntryId, setProgrammeEntryId] = useState<string>();
   const [programmeNotice, setProgrammeNotice] = useState<string>();
+  const [initialAssessmentDialogOpen, setInitialAssessmentDialogOpen] = useState(false);
+  const [aiProviderRequest, setAiProviderRequest] = useState<number>();
   const [activeIndex, setActiveIndex] = useState(0);
   const [mediaExercise, setMediaExercise] = useState<Exercise | null>(null);
   const [todayIso, setTodayIso] = useState(() => localDateKey());
@@ -715,10 +717,11 @@ export default function Home() {
           addMetric={addMetric}
           checkInNotice={checkInNotice}
           deleteMetric={deleteMetric}
-          onOpenInitialAssessment={() => setActiveTab("settings")}
+          onOpenInitialAssessment={() => setInitialAssessmentDialogOpen(true)}
           onSaveBodyMeasurement={(measurement) => setState((current) => ({ ...current, bodyMeasurements: [...(Array.isArray(current.bodyMeasurements) ? current.bodyMeasurements : []).filter((item) => item.id !== measurement.id), measurement], metrics: [] }))}
           onSetPhotoGuidance={(dismissed) => setState((current) => ({ ...current, settings: { ...current.settings, photoGuidanceDismissed: dismissed } }))}
           onSetVisualBaseline={(checkInId) => setState((current) => ({ ...current, visualProgress: { baselineCheckInId: checkInId }, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
+          onConfigureProvider={() => { setActiveTab("settings"); setAiProviderRequest(Date.now()); }}
           onSaveGoal={(bodyGoal) => setState((current) => ({ ...current, bodyGoal, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
         />
       )}
@@ -731,8 +734,10 @@ export default function Home() {
           normalizeBackup={normalizeState}
           replaceBackup={replaceRestoredBackup}
           setState={setState}
+          openProviderRequest={aiProviderRequest}
         />
       )}
+      {initialAssessmentDialogOpen ? <ResponsiveDialog title="Initial Assessment" description="Record your starting measurements. This is separate from dated check-ins." onClose={() => setInitialAssessmentDialogOpen(false)}><InitialAssessmentEditor state={state} onSave={(initialAssessment) => { setState((current) => ({ ...current, initialAssessment })); setInitialAssessmentDialogOpen(false); }} /></ResponsiveDialog> : null}
 
       {mediaExercise && (
         <ExerciseMediaModal
@@ -1659,6 +1664,7 @@ function MetricsScreen({
   onSaveBodyMeasurement
   ,onSetPhotoGuidance
   ,onSetVisualBaseline
+  ,onConfigureProvider
   ,onSaveGoal
 }: {
   state: AppState;
@@ -1671,6 +1677,7 @@ function MetricsScreen({
   onSaveBodyMeasurement: (measurement: BodyMeasurement) => void;
   onSetPhotoGuidance: (dismissed: boolean) => void;
   onSetVisualBaseline: (checkInId: string | null) => void;
+  onConfigureProvider: () => void;
   onSaveGoal: (goal: BodyGoal) => void;
 }) {
   const [validationMessage, setValidationMessage] = useState("");
@@ -1770,7 +1777,7 @@ function MetricsScreen({
       </div>
       <div className="space-y-4">
         <BodyWeightProgress state={state} today={localDateKey()} onSaveGoal={onSaveGoal} />
-        <VisualProgressPanel state={state} onSetBaseline={onSetVisualBaseline} />
+        <VisualProgressPanel state={state} onSetBaseline={onSetVisualBaseline} onAddPhotoCheckIn={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onConfigureProvider={onConfigureProvider} />
         <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
         <MeasurementHistory state={state} onAddMeasurement={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onOpenMeasurement={(measurement) => { setCheckInMessage(undefined); setEditingMeasurement(measurement); setMeasurementEditorOpen(true); }} showAddAction={false} />
       </div>
@@ -1963,7 +1970,8 @@ function SettingsScreen({
   exportBackup,
   normalizeBackup,
   replaceBackup,
-  setState
+  setState,
+  openProviderRequest
 }: {
   state: AppState;
   updateSetting: <K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) => void;
@@ -1972,8 +1980,10 @@ function SettingsScreen({
   normalizeBackup: (value: Partial<AppState>) => AppState;
   replaceBackup: (value: AppState) => boolean;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
+  openProviderRequest?: number;
 }) {
   const [dialog, setDialog] = useState<"profile" | "units" | "assessment" | "equipment" | "training" | "ai" | "backup" | "export" | "privacy" | null>(null);
+  useEffect(() => { if (openProviderRequest) setDialog("ai"); }, [openProviderRequest]);
   const preferences = effectiveUnitPreferences(state);
   const profileComplete = Boolean(state.userProfile?.heightCm && state.userProfile.primaryGoal && state.userProfile.experienceLevel);
   const assessment = state.initialAssessment;
@@ -2019,7 +2029,7 @@ function SettingsScreen({
     {dialog === "assessment" ? <ResponsiveDialog title="Initial Assessment" description="Record your starting measurements. This is separate from dated check-ins." onClose={() => setDialog(null)}><InitialAssessmentEditor state={state} onSave={saveAssessment} /></ResponsiveDialog> : null}
     {dialog === "equipment" ? <ResponsiveDialog title="Equipment environments" description="Create reusable profiles for your gym, home or travel equipment." onClose={() => setDialog(null)}><EquipmentProfilesList profiles={state.equipmentProfiles || []} programmeReferenceCount={(profileId) => ({ programmes: state.programmes.filter((programme) => programme.equipmentProfileId === profileId).length, workoutDays: state.programmes.reduce((count, programme) => count + programme.templates.filter((template) => template.equipmentProfileId === profileId).length, 0) })} onSave={(profile) => setState((current) => ({ ...current, equipmentProfiles: [...(current.equipmentProfiles || []).filter((item) => item.id !== profile.id), profile] }))} onDelete={(profileId) => setState((current) => ({ ...current, equipmentProfiles: (current.equipmentProfiles || []).filter((profile) => profile.id !== profileId) }))} /></ResponsiveDialog> : null}
     {dialog === "training" ? <ResponsiveDialog title="Training preferences" description="Adjust the defaults used by workout summaries." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><SettingNumber label="Bodyweight kg" value={state.settings.bodyweightKg} onChange={(value) => updateSetting("bodyweightKg", value)} /><SettingNumber label="Height cm" value={state.settings.heightCm} onChange={(value) => updateSetting("heightCm", value)} /><SettingNumber label="Treadmill incline" value={state.settings.treadmillIncline} onChange={(value) => updateSetting("treadmillIncline", value)} /><SettingNumber label="Leg press jump kg" value={state.settings.legPressIncrementKg} onChange={(value) => updateSetting("legPressIncrementKg", value)} /></div><button type="button" onClick={() => updateSetting("showCalories", !state.settings.showCalories)} className={`flex h-11 w-full items-center justify-between rounded-md px-3 font-bold ${state.settings.showCalories ? "bg-moss text-night" : "bg-white/[0.08] text-white"}`}>Show estimated calories<ChevronRight size={18} /></button></div></ResponsiveDialog> : null}
-    {dialog === "ai" ? <ResponsiveDialog title="AI Coach" description="Control AI analysis and shared information." onClose={() => setDialog(null)}><AICoachSettingsPanel state={state} setState={setState} /></ResponsiveDialog> : null}
+    {dialog === "ai" ? <ResponsiveDialog title="AI Coach" description="Control AI analysis and shared information." onClose={() => setDialog(null)}><AICoachSettingsPanel state={state} setState={setState} openProviderRequest={openProviderRequest} /></ResponsiveDialog> : null}
     {dialog === "backup" ? <ResponsiveDialog title="Backup & Restore" description="Create or restore a protected copy of your TCC data." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><button type="button" onClick={exportBackup} className="flex h-11 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><Download size={16} />Export JSON</button><button type="button" onClick={() => download("body-metrics.csv", exportCsv(checkInsAsLegacyMetrics(bodyCheckIns(state))), "text/csv")} className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><Download size={16} />Export CSV</button></div><BackupRestorePanel state={state} normalize={normalizeBackup} onReplace={replaceBackup} /></div></ResponsiveDialog> : null}
     {dialog === "export" ? <ResponsiveDialog title="Data Export" description="Select data for external review. TCC does not analyse this export." onClose={() => setDialog(null)}><ExternalCoachExportPanel state={state} /></ResponsiveDialog> : null}
     {dialog === "privacy" ? <ResponsiveDialog title="Privacy & Deletion" description="Review privacy information and manage local or cloud data." onClose={() => setDialog(null)}><div className="space-y-3"><div className="flex flex-wrap gap-3 text-sm text-aqua"><a href="/privacy" className="underline">Privacy</a><a href="/terms" className="underline">Terms</a><a href="/deletion" className="underline">Deletion instructions</a></div><p className="rounded-md bg-night/55 p-3 text-sm text-white/65">Local TCC data and cloud account data are managed separately. Google Health connection controls remain in Accounts &amp; Connections.</p><p className="rounded-md border border-white/10 bg-night/55 p-3 text-sm text-white/65"><span className="font-semibold text-white">Progress photos</span><br />Stored privately in your TCC account and excluded from backups. No AI provider receives them in this sprint.</p><button type="button" onClick={() => void clearLocalDeviceData()} className="h-11 w-full rounded-md border border-ember/35 bg-ember/10 font-bold text-ember">Clear local device data</button></div></ResponsiveDialog> : null}

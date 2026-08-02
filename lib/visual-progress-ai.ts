@@ -1,10 +1,12 @@
 import "server-only";
 
 import type { ProgressPhotoView } from "@/lib/types";
+import { generateAIRequest, resolveAIProvider, AIProviderError, type AIProviderImage, type AIProviderName } from "@/lib/ai-provider";
+import { buildVisualProgressPrompt, VISUAL_PROGRESS_PROMPT_ID, VISUAL_PROGRESS_PROMPT_VERSION } from "@/lib/ai/prompts/visual-progress";
 
 export const VISUAL_PROGRESS_AI_SCHEMA_VERSION = 1;
-export const VISUAL_PROGRESS_AI_PROVIDER = "OpenAI API";
-export const VISUAL_PROGRESS_AI_MODEL = process.env.AI_COACH_MODEL || "gpt-4.1-mini";
+export const VISUAL_PROGRESS_AI_PROMPT_ID = VISUAL_PROGRESS_PROMPT_ID;
+export const VISUAL_PROGRESS_AI_PROMPT_VERSION = VISUAL_PROGRESS_PROMPT_VERSION;
 
 export type VisualProgressConfidence = "low" | "moderate" | "high";
 export type VisualProgressDirection = "improved" | "stable" | "attention" | "unclear";
@@ -47,7 +49,8 @@ export interface VisualProgressContext {
 export interface VisualProgressProviderPhoto {
   view: ProgressPhotoView;
   role: "baseline" | "comparison";
-  dataUrl: string;
+  mimeType: AIProviderImage["mimeType"];
+  bytes: Buffer;
 }
 
 const observationSchema = {
@@ -83,14 +86,7 @@ export const VISUAL_PROGRESS_REPORT_SCHEMA = {
   }
 } as const;
 
-const SYSTEM_PROMPT = `You are TCC Visual Progress AI. Return only the requested JSON schema.
-Comment only on visible, cautious differences between matched progress photos. Account for lighting, camera angle, distance, pose, clothing and framing differences. Never infer identity, face, ethnicity, age, sensitive traits, medical conditions, injury, hormones or diagnosis. Never state an exact body-fat percentage, centimetre, kilogram, muscle-mass value or other measurement from photos. Recorded numeric context is supplied only as context and must not be re-measured. Use low confidence whenever evidence is ambiguous. Avoid body-shaming language. Recommendations must be short, practical and compatible with the existing programme. Include limitations and safetyFlags whenever uncertainty or safety context matters.`;
-
-export class VisualProgressProviderError extends Error {
-  constructor(public readonly code: "not-configured" | "timeout" | "provider-error" | "invalid-response", message: string) {
-    super(message);
-  }
-}
+export { AIProviderError as VisualProgressProviderError };
 
 function isPhotoView(value: unknown): value is ProgressPhotoView {
   return value === "front" || value === "side" || value === "back";
@@ -141,34 +137,12 @@ export function normalizeVisualProgressReport(value: unknown, allowedViews: Prog
   };
 }
 
-function responseText(value: unknown): string | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const response = value as { output_text?: unknown; output?: Array<{ content?: Array<{ type?: string; text?: unknown }> }> };
-  if (typeof response.output_text === "string") return response.output_text;
-  for (const item of response.output || []) for (const content of item.content || []) if (content.type === "output_text" && typeof content.text === "string") return content.text;
-  return undefined;
-}
-
-export async function generateVisualProgressReport(input: { context: VisualProgressContext; photos: VisualProgressProviderPhoto[]; allowedViews: ProgressPhotoView[] }, fetchImplementation: typeof fetch = fetch): Promise<VisualProgressReport> {
-  const apiKey = process.env.AI_COACH_API_KEY?.trim();
-  if (!apiKey) throw new VisualProgressProviderError("not-configured", "AI analysis is not configured.");
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25_000);
-  const baseUrl = (process.env.AI_COACH_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
-  const userContent: Array<Record<string, unknown>> = [{ type: "input_text", text: `Compare the matched photos and use this precomputed context without inventing missing values:\n${JSON.stringify(input.context)}` }];
-  input.photos.forEach((photo) => userContent.push({ type: "input_text", text: `${photo.role} ${photo.view} photo` }, { type: "input_image", image_url: photo.dataUrl, detail: "low" }));
-  try {
-    const response = await fetchImplementation(`${baseUrl}/responses`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, signal: controller.signal, body: JSON.stringify({ model: VISUAL_PROGRESS_AI_MODEL, store: false, max_output_tokens: 2600, input: [{ role: "system", content: [{ type: "input_text", text: SYSTEM_PROMPT }] }, { role: "user", content: userContent }], text: { format: { type: "json_schema", name: "tcc_visual_progress_report", description: "Cautious visual progress comparison.", strict: true, schema: VISUAL_PROGRESS_REPORT_SCHEMA } } }) });
-    const raw = await response.text();
-    if (!response.ok) throw new VisualProgressProviderError("provider-error", `The AI provider returned HTTP ${response.status}.`);
-    let parsed: unknown;
-    try { parsed = JSON.parse(responseText(JSON.parse(raw)) || ""); } catch { throw new VisualProgressProviderError("invalid-response", "The AI provider returned invalid JSON."); }
-    const report = normalizeVisualProgressReport(parsed, input.allowedViews);
-    if (!report) throw new VisualProgressProviderError("invalid-response", "The AI provider response did not match the safe report schema.");
-    return report;
-  } catch (error) {
-    if (error instanceof VisualProgressProviderError) throw error;
-    if (error instanceof Error && error.name === "AbortError") throw new VisualProgressProviderError("timeout", "The AI provider timed out.");
-    throw new VisualProgressProviderError("provider-error", "The AI provider request failed.");
-  } finally { clearTimeout(timeout); }
+export async function generateVisualProgressReport(input: { userId?: string; provider?: AIProviderName; providerMode?: "managed" | "byok"; model?: string; context: VisualProgressContext; photos: VisualProgressProviderPhoto[]; allowedViews: ProgressPhotoView[] }, fetchImplementation?: typeof fetch): Promise<{ report: VisualProgressReport; provider: AIProviderName; model: string; promptId: string; promptVersion: number; schemaVersion: number }> {
+  const resolution = await resolveAIProvider(input.userId, input.provider, input.providerMode, input.model, "visual-progress");
+  if (!resolution) throw new AIProviderError("not-configured", "The selected AI provider needs attention.");
+  const request = buildVisualProgressPrompt({ context: input.context, allowedViews: input.allowedViews, images: input.photos.map((photo) => ({ mimeType: photo.mimeType, bytes: photo.bytes })), responseSchema: VISUAL_PROGRESS_REPORT_SCHEMA as Record<string, unknown> });
+  const parsed = await generateAIRequest({ resolution, request, fetchImplementation });
+  const report = normalizeVisualProgressReport(parsed, input.allowedViews);
+  if (!report) throw new AIProviderError("invalid-response", "The AI provider response did not match the safe report schema.");
+  return { report, provider: resolution.provider, model: resolution.model, promptId: request.promptId, promptVersion: request.promptVersion, schemaVersion: VISUAL_PROGRESS_AI_SCHEMA_VERSION };
 }

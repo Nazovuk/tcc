@@ -323,10 +323,20 @@ export interface AICoachReport {
   safetyNotes: string[];
   inputFingerprint: string;
   isMock: boolean;
+  provider?: "gemini" | "openai";
+  model?: string;
+  promptId?: string;
+  promptVersion?: number;
+  schemaVersion?: number;
 }
 
 export interface AICoachPreferences {
   enabled: boolean;
+  provider?: "gemini" | "openai";
+  providerMode?: "managed" | "byok";
+  providerModel?: string;
+  visualProgressModel?: string;
+  aiCoachModel?: string;
   /** Separate opt-in for the Visual Progress photo-analysis flow. */
   visualProgressAIEnabled?: boolean;
   includeBodyMeasurements: boolean;

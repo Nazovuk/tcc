@@ -3,7 +3,10 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { normalizeVisualPhotos } from "@/lib/visual-progress";
 import { VISUAL_PHOTO_BUCKET } from "@/lib/visual-photo-storage";
-import { generateVisualProgressReport, VISUAL_PROGRESS_AI_PROVIDER, VISUAL_PROGRESS_AI_SCHEMA_VERSION, VISUAL_PROGRESS_AI_MODEL, VisualProgressProviderError, type VisualProgressContext } from "@/lib/visual-progress-ai";
+import { generateVisualProgressReport, VISUAL_PROGRESS_AI_SCHEMA_VERSION, VisualProgressProviderError, type VisualProgressContext } from "@/lib/visual-progress-ai";
+import { VISUAL_PROGRESS_PROMPT_ID, VISUAL_PROGRESS_PROMPT_VERSION } from "@/lib/ai/prompts/visual-progress";
+import { resolveAIProvider } from "@/lib/ai-provider";
+import type { AIProviderName } from "@/lib/ai-provider-credentials";
 import type { ProgressPhotoView, VisualCheckInPhoto } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -42,10 +45,6 @@ function safeContext(value: unknown): Partial<VisualProgressContext> {
   };
 }
 
-function imageDataUrl(bytes: ArrayBuffer, mimeType: string): string {
-  return `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
-}
-
 export async function POST(request: NextRequest) {
   if (Number(request.headers.get("content-length") || "0") > MAX_REQUEST_BYTES) return errorResponse("invalid-request", "The analysis request is too large.", 413);
   let input: Record<string, unknown>;
@@ -76,11 +75,22 @@ export async function POST(request: NextRequest) {
   if (!matchedViews.length) return errorResponse("insufficient-photo-pairs", "At least one matching photo angle is required.", 400);
   const force = input.force === true;
   const retainReportHistory = input.retainReportHistory === true;
+  const selectedProvider: AIProviderName | undefined = input.provider === "gemini" || input.provider === "openai" ? input.provider : undefined;
+  const providerMode = input.providerMode === "byok" ? "byok" : "managed";
+  const selectedModel = typeof input.model === "string" ? input.model : undefined;
+  let targetProvider: Awaited<ReturnType<typeof resolveAIProvider>>;
+  try {
+    targetProvider = await resolveAIProvider(user.id, selectedProvider, providerMode, selectedModel, "visual-progress");
+  } catch (error) {
+    if (error instanceof VisualProgressProviderError) return errorResponse(error.code, error.message, 400);
+    return errorResponse("provider-error", "The selected AI provider configuration needs attention.", 400);
+  }
+  if (!targetProvider) return errorResponse("not-configured", "The selected AI provider needs attention.", 503);
   if (retainReportHistory && !force) {
-    const existing = await admin.from("visual_progress_ai_reports").select("id, baseline_check_in_id, comparison_check_in_id, analysed_views, provider, model, schema_version, structured_report, created_at").eq("user_id", user.id).eq("baseline_check_in_id", baselineId).eq("comparison_check_in_id", comparisonId).eq("schema_version", VISUAL_PROGRESS_AI_SCHEMA_VERSION).maybeSingle();
+    const existing = await admin.from("visual_progress_ai_reports").select("id, baseline_check_in_id, comparison_check_in_id, analysed_views, provider, model, prompt_id, prompt_version, schema_version, structured_report, created_at").eq("user_id", user.id).eq("baseline_check_in_id", baselineId).eq("comparison_check_in_id", comparisonId).eq("analysed_views", matchedViews).eq("provider", targetProvider.provider).eq("model", targetProvider.model).eq("prompt_id", VISUAL_PROGRESS_PROMPT_ID).eq("prompt_version", VISUAL_PROGRESS_PROMPT_VERSION).eq("schema_version", VISUAL_PROGRESS_AI_SCHEMA_VERSION).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (existing.data && !existing.error) return NextResponse.json({ ok: true, cached: true, stored: true, report: existing.data.structured_report, metadata: existing.data }, { headers: { "cache-control": "no-store" } });
   }
-  const photos: Array<{ view: ProgressPhotoView; role: "baseline" | "comparison"; dataUrl: string }> = [];
+  const photos: Array<{ view: ProgressPhotoView; role: "baseline" | "comparison"; mimeType: "image/jpeg" | "image/png" | "image/webp"; bytes: Buffer }> = [];
   const startedAt = Date.now();
   try {
     for (const view of matchedViews) {
@@ -88,7 +98,7 @@ export async function POST(request: NextRequest) {
         if (!photo || !photo.storagePath.startsWith(`${user.id}/`)) return errorResponse("photo-unavailable", "A selected private photo could not be verified.", 403);
         const downloaded = await admin.storage.from(VISUAL_PHOTO_BUCKET).download(photo.storagePath);
         if (downloaded.error || !downloaded.data) return errorResponse("photo-unavailable", "A selected private photo could not be read.", 502);
-        photos.push({ view, role, dataUrl: imageDataUrl(await downloaded.data.arrayBuffer(), photo.mimeType) });
+        photos.push({ view, role, mimeType: photo.mimeType, bytes: Buffer.from(await downloaded.data.arrayBuffer()) });
       }
     }
     const supplied = safeContext(input.context);
@@ -101,14 +111,15 @@ export async function POST(request: NextRequest) {
       comparison: { ...comparisonContext, date: String(comparisonRow.local_date), weightKg: finiteOptional(comparisonRow.weight_kg) || comparisonContext.weightKg, waistCm: finiteOptional(comparisonRow.waist_cm) || comparisonContext.waistCm, chestCm: finiteOptional(comparisonRow.chest_cm) || comparisonContext.chestCm, neckCm: finiteOptional(comparisonRow.neck_cm) || comparisonContext.neckCm, thighCm: finiteOptional(comparisonRow.thigh_cm) || comparisonContext.thighCm },
       elapsedDays
     };
-    const report = await generateVisualProgressReport({ context, photos, allowedViews: matchedViews });
+    const generated = await generateVisualProgressReport({ userId: user.id, provider: targetProvider.provider, providerMode: targetProvider.source === "personal" ? "byok" : "managed", model: targetProvider.model, context, photos, allowedViews: matchedViews });
+    const report = generated.report;
     let stored = false;
     if (retainReportHistory) {
-      const saved = await admin.from("visual_progress_ai_reports").insert({ user_id: user.id, baseline_check_in_id: baselineId, comparison_check_in_id: comparisonId, analysed_views: matchedViews, provider: VISUAL_PROGRESS_AI_PROVIDER, model: VISUAL_PROGRESS_AI_MODEL, schema_version: VISUAL_PROGRESS_AI_SCHEMA_VERSION, structured_report: report }).select("id, created_at").maybeSingle();
+      const saved = await admin.from("visual_progress_ai_reports").insert({ user_id: user.id, baseline_check_in_id: baselineId, comparison_check_in_id: comparisonId, analysed_views: matchedViews, provider: generated.provider, model: generated.model, prompt_id: generated.promptId, prompt_version: generated.promptVersion, schema_version: VISUAL_PROGRESS_AI_SCHEMA_VERSION, structured_report: report }).select("id, created_at").maybeSingle();
       stored = !saved.error;
     }
-    console.info("Visual Progress AI analysis completed", { provider: VISUAL_PROGRESS_AI_PROVIDER, model: VISUAL_PROGRESS_AI_MODEL, durationMs: Date.now() - startedAt, photoCount: photos.length, views: matchedViews.length, stored });
-    return NextResponse.json({ ok: true, cached: false, stored, report, metadata: { provider: VISUAL_PROGRESS_AI_PROVIDER, model: VISUAL_PROGRESS_AI_MODEL, analysedViews: matchedViews, schemaVersion: VISUAL_PROGRESS_AI_SCHEMA_VERSION } }, { headers: { "cache-control": "no-store" } });
+    console.info("Visual Progress AI analysis completed", { provider: generated.provider, model: generated.model, durationMs: Date.now() - startedAt, photoCount: photos.length, views: matchedViews.length, stored });
+    return NextResponse.json({ ok: true, cached: false, stored, report, metadata: { provider: generated.provider, model: generated.model, promptId: generated.promptId, promptVersion: generated.promptVersion, analysedViews: matchedViews, schemaVersion: VISUAL_PROGRESS_AI_SCHEMA_VERSION } }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     if (error instanceof VisualProgressProviderError) return errorResponse(error.code, error.message, error.code === "timeout" ? 504 : error.code === "not-configured" ? 503 : 502);
     return errorResponse("analysis-failed", "Visual progress analysis failed. Your check-ins were not changed.", 502);
@@ -123,7 +134,7 @@ export async function GET(request: NextRequest) {
   const { data: { user }, error: authError } = await auth.auth.getUser();
   if (authError || !user) return errorResponse("not-authenticated", "Sign in before loading a Visual Progress report.", 401);
   const admin = createSupabaseAdminClient();
-  const result = await admin.from("visual_progress_ai_reports").select("id, baseline_check_in_id, comparison_check_in_id, analysed_views, provider, model, schema_version, structured_report, created_at").eq("user_id", user.id).eq("baseline_check_in_id", baselineId).eq("comparison_check_in_id", comparisonId).eq("schema_version", VISUAL_PROGRESS_AI_SCHEMA_VERSION).maybeSingle();
+  const result = await admin.from("visual_progress_ai_reports").select("id, baseline_check_in_id, comparison_check_in_id, analysed_views, provider, model, prompt_id, prompt_version, schema_version, structured_report, created_at").eq("user_id", user.id).eq("baseline_check_in_id", baselineId).eq("comparison_check_in_id", comparisonId).eq("schema_version", VISUAL_PROGRESS_AI_SCHEMA_VERSION).maybeSingle();
   if (result.error) return errorResponse("report-unavailable", "The saved Visual Progress report could not be loaded.", 500);
   if (!result.data) return NextResponse.json({ ok: true, report: null }, { headers: { "cache-control": "no-store" } });
   return NextResponse.json({ ok: true, report: result.data.structured_report, metadata: result.data }, { headers: { "cache-control": "no-store" } });

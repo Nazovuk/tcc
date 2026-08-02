@@ -21,6 +21,11 @@ export const AI_COACH_MAX_REPORT_HISTORY = 26;
 export const defaultAICoachState: AICoachState = {
   preferences: {
     enabled: false,
+    provider: "gemini",
+    providerMode: "managed",
+    providerModel: "gemini-3.6-flash",
+    visualProgressModel: "gemini-3.6-flash",
+    aiCoachModel: "gemini-3.6-flash",
     visualProgressAIEnabled: false,
     includeBodyMeasurements: true,
     includeWorkoutHistory: true,
@@ -133,6 +138,9 @@ export interface AICoachSnapshot {
 export interface AICoachRequestPayload {
   consent: true;
   fingerprint: string;
+  provider?: "gemini" | "openai";
+  providerMode?: "managed" | "byok";
+  model?: string;
   snapshot: AICoachSnapshot;
   photos: Array<{
     dataUrl: string;
@@ -399,6 +407,11 @@ export function normalizeAICoachState(value?: Partial<AICoachState>): AICoachSta
   return {
     preferences: {
       ...preferences,
+      provider: value?.preferences?.provider === "openai" ? "openai" : "gemini",
+      providerMode: value?.preferences?.providerMode === "byok" ? "byok" : "managed",
+      providerModel: typeof value?.preferences?.providerModel === "string" && value.preferences.providerModel.trim() ? value.preferences.providerModel.trim().slice(0, 120) : (value?.preferences?.provider === "openai" ? "gpt-4.1-mini" : "gemini-3.6-flash"),
+      visualProgressModel: typeof value?.preferences?.visualProgressModel === "string" && value.preferences.visualProgressModel.trim() ? value.preferences.visualProgressModel.trim().slice(0, 120) : (typeof value?.preferences?.providerModel === "string" && value.preferences.providerModel.trim() ? value.preferences.providerModel.trim().slice(0, 120) : (value?.preferences?.provider === "openai" ? "gpt-4.1-mini" : "gemini-3.6-flash")),
+      aiCoachModel: typeof value?.preferences?.aiCoachModel === "string" && value.preferences.aiCoachModel.trim() ? value.preferences.aiCoachModel.trim().slice(0, 120) : (typeof value?.preferences?.providerModel === "string" && value.preferences.providerModel.trim() ? value.preferences.providerModel.trim().slice(0, 120) : (value?.preferences?.provider === "openai" ? "gpt-4.1-mini" : "gemini-3.6-flash")),
       visualProgressAIEnabled: value?.preferences?.visualProgressAIEnabled ?? false,
       includeProgressPhotos: value?.preferences?.includeProgressPhotos ?? false
     },

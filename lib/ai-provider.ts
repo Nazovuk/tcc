@@ -1,0 +1,105 @@
+import "server-only";
+
+import { GoogleGenAI } from "@google/genai";
+import { getStoredProviderCredential, type AIProviderName } from "@/lib/ai-provider-credentials";
+import { DEFAULT_GEMINI_MODEL, modelDefinition, modelSupportsFeature, type AIModelFeature } from "@/lib/ai/model-registry";
+import type { AIRequestContract } from "@/lib/ai/prompts/types";
+export type { AIProviderName } from "@/lib/ai-provider-credentials";
+
+export type AIProviderErrorCode = "not-configured" | "timeout" | "provider-error" | "invalid-response" | "unsupported-model";
+
+export class AIProviderError extends Error {
+  constructor(public readonly code: AIProviderErrorCode, message: string) {
+    super(message);
+  }
+}
+
+export type AIProviderImage = { mimeType: "image/jpeg" | "image/png" | "image/webp"; bytes: Buffer };
+export type AIProviderResolution = { provider: AIProviderName; model: string; apiKey: string; source: "personal" | "managed" };
+
+const timeoutMs = 25_000;
+
+function modelFor(provider: AIProviderName, feature: AIModelFeature = "ai-coach"): string {
+  if (provider === "gemini") {
+    const featureModel = feature === "visual-progress" ? process.env.GEMINI_VISUAL_MODEL : process.env.GEMINI_COACH_MODEL;
+    return featureModel?.trim() || process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  }
+  return process.env.OPENAI_MODEL?.trim() || process.env.AI_COACH_MODEL?.trim() || "gpt-4.1-mini";
+}
+
+function managed(provider: AIProviderName): string | undefined {
+  const key = provider === "gemini" ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY || process.env.AI_COACH_API_KEY;
+  return key?.trim() || undefined;
+}
+
+export function managedProviderStatus() {
+  const preferred = (process.env.AI_PROVIDER || process.env.AI_COACH_PROVIDER || "gemini").trim().toLowerCase() === "openai" ? "openai" : "gemini";
+  return {
+    preferred: preferred as AIProviderName,
+    gemini: { configured: Boolean(managed("gemini")), model: modelFor("gemini"), visualModel: modelFor("gemini", "visual-progress"), coachModel: modelFor("gemini", "ai-coach") },
+    openai: { configured: Boolean(managed("openai")), model: modelFor("openai") }
+  };
+}
+
+export async function resolveAIProvider(userId?: string, requested?: AIProviderName, mode?: "managed" | "byok", model?: string, feature: AIModelFeature = "ai-coach"): Promise<AIProviderResolution | undefined> {
+  const selected = requested || managedProviderStatus().preferred;
+  if (userId && mode !== "managed") {
+    const personal = await getStoredProviderCredential(userId, selected);
+    if (personal) {
+      const selectedModel = model || personal.model;
+      if (modelDefinition(selected, selectedModel) && !modelSupportsFeature(selected, selectedModel, feature)) throw new AIProviderError("unsupported-model", "This model does not support the selected TCC feature.");
+      return { provider: selected, model: selectedModel, apiKey: personal.apiKey, source: "personal" };
+    }
+  }
+  const key = managed(selected);
+  if (!key) return undefined;
+  const selectedModel = model || modelFor(selected, feature);
+  if (modelDefinition(selected, selectedModel) && !modelSupportsFeature(selected, selectedModel, feature)) throw new AIProviderError("unsupported-model", "This model does not support the selected TCC feature.");
+  return { provider: selected, model: selectedModel, apiKey: key, source: "managed" };
+}
+
+function parseJsonText(text: string): unknown {
+  try { return JSON.parse(text); } catch { throw new AIProviderError("invalid-response", "The AI provider returned invalid JSON."); }
+}
+
+export async function generateStructuredJson(input: { resolution: AIProviderResolution; system: string; prompt: string; schema: Record<string, unknown>; images?: AIProviderImage[]; fetchImplementation?: typeof fetch }): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    if (input.resolution.provider === "gemini") {
+      const ai = new GoogleGenAI({ apiKey: input.resolution.apiKey });
+      const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [{ text: input.prompt }];
+      for (const image of input.images || []) parts.push({ inlineData: { mimeType: image.mimeType, data: image.bytes.toString("base64") } });
+      const response = await ai.models.generateContent({
+        model: input.resolution.model,
+        contents: [{ role: "user", parts }],
+      config: { systemInstruction: input.system, responseMimeType: "application/json", responseJsonSchema: input.schema, maxOutputTokens: 3000, abortSignal: controller.signal }
+      });
+      return parseJsonText(response.text || "");
+    }
+    const fetcher = input.fetchImplementation || fetch;
+    const response = await fetcher(`${(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "")}/responses`, {
+      method: "POST", headers: { Authorization: `Bearer ${input.resolution.apiKey}`, "Content-Type": "application/json" }, signal: controller.signal,
+      body: JSON.stringify({ model: input.resolution.model, store: false, max_output_tokens: 3000, input: [{ role: "system", content: [{ type: "input_text", text: input.system }] }, { role: "user", content: [{ type: "input_text", text: input.prompt }, ...(input.images || []).map((image) => ({ type: "input_image", image_url: `data:${image.mimeType};base64,${image.bytes.toString("base64")}`, detail: "low" }))] }], text: { format: { type: "json_schema", name: "tcc_structured_report", strict: true, schema: input.schema } } })
+    });
+    const raw = await response.text();
+    if (!response.ok) throw new AIProviderError("provider-error", `The AI provider returned HTTP ${response.status}.`);
+    const parsed = parseJsonText(raw) as { output_text?: unknown; output?: Array<{ content?: Array<{ type?: string; text?: unknown }> }> };
+    const output = typeof parsed.output_text === "string" ? parsed.output_text : parsed.output?.flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text;
+    if (typeof output !== "string") throw new AIProviderError("invalid-response", "The AI provider returned no structured result.");
+    return parseJsonText(output);
+  } catch (error) {
+    if (error instanceof AIProviderError) throw error;
+    if (error instanceof Error && error.name === "AbortError") throw new AIProviderError("timeout", "The AI provider timed out.");
+    throw new AIProviderError("provider-error", "The AI provider request failed.");
+  } finally { clearTimeout(timer); }
+}
+
+export function generateAIRequest(input: { resolution: AIProviderResolution; request: AIRequestContract; fetchImplementation?: typeof fetch }): Promise<unknown> {
+  return generateStructuredJson({ resolution: input.resolution, system: input.request.systemInstruction, prompt: input.request.userContent, schema: input.request.responseSchema, images: input.request.images, fetchImplementation: input.fetchImplementation });
+}
+
+export async function validateProviderCredential(provider: AIProviderName, apiKey: string, model: string): Promise<void> {
+  const resolution: AIProviderResolution = { provider, apiKey, model, source: "personal" };
+  await generateStructuredJson({ resolution, system: "Return JSON only.", prompt: "Return {\"ok\":true}.", schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false } });
+}

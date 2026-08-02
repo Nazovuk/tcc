@@ -7,34 +7,44 @@ TCC keeps workouts, progression, check-ins, photos and reports in the existing b
 1. The browser builds a small, consent-filtered snapshot from selected TCC categories.
 2. The user reviews those categories and explicitly confirms the request.
 3. `POST /api/ai-coach` enforces request, snapshot, photo and response limits.
-4. `lib/ai-coach-provider.ts` calls the configured provider from the server.
+4. `lib/ai-coach-provider.ts` calls the common Gemini/OpenAI adapter from the server.
 5. The route validates the structured report before returning it.
 6. The browser stores the valid report only when report-history retention is enabled.
 
 The browser never receives the API key. The key is not written to local storage, JSON backups, exported summaries or provider payloads.
 
-The provider adapter currently supports the OpenAI Responses API. The UI and stored report depend on the TCC report schema rather than the provider's native response shape, so another adapter can be added without changing report rendering.
+The common provider adapter supports Google Gemini through the official Google Gen AI SDK and OpenAI through the Responses API. Gemini currently uses `generateContent` because the required text, image-input and structured-JSON behavior is already supported there; transport selection is centralized in the adapter. The UI and stored report depend on the TCC report schema rather than either provider's native response shape.
+
+Model choices are controlled by the client-safe registry in `lib/ai/model-registry.ts`. `gemini-3.6-flash` is the recommended default for both features. `gemini-3.5-flash-lite` supports image input and structured output and is approved for both features as a faster, lower-cost option. `gemini-2.5-flash` remains readable for old saved configurations but is deprecated and is never the new default.
+
+Managed model resolution is feature-specific: Visual Progress uses `GEMINI_VISUAL_MODEL`, then `GEMINI_MODEL`, then the registry default; AI Coach uses `GEMINI_COACH_MODEL`, then `GEMINI_MODEL`, then the registry default. Personal credentials remain shared per provider, while each feature can select a compatible model.
 
 ## Environment Variables
 
 Configure these only in the local server environment or Vercel project settings:
 
 ```text
-AI_COACH_PROVIDER=openai
-AI_COACH_API_KEY=your-separately-issued-api-key
-AI_COACH_MODEL=gpt-4.1-mini
+AI_PROVIDER=gemini
+GEMINI_API_KEY=your-separately-issued-gemini-api-key
+GEMINI_MODEL=gemini-3.6-flash
+GEMINI_VISUAL_MODEL=gemini-3.6-flash
+GEMINI_COACH_MODEL=gemini-3.6-flash
+OPENAI_API_KEY=your-separately-issued-openai-api-key
+OPENAI_MODEL=gpt-4.1-mini
+AI_PROVIDER_ENCRYPTION_KEY=base64-encoded-32-byte-server-key
 ```
 
 Optional:
 
 ```text
-AI_COACH_BASE_URL=https://api.openai.com/v1
 AI_COACH_MOCK_MODE=true
 ```
 
 `AI_COACH_MOCK_MODE=true` is honoured only outside production. Mock reports are visibly labelled and are never presented as real provider analysis.
 
-An API key and API billing are separate from a ChatGPT subscription. TCC does not store or configure that key in its browser UI.
+Legacy `AI_COACH_API_KEY` and `AI_COACH_MODEL` remain accepted as OpenAI-only compatibility aliases. Do not use `NEXT_PUBLIC_` for any provider key. A server administrator may configure a managed provider, or a signed-in user may choose `Use my API key` in Settings. User keys are encrypted server-side and the browser sees only masked status.
+
+The AI request boundary is: TCC evidence -> feature Prompt Builder -> provider-neutral request contract -> provider adapter -> structured response validator -> TCC normaliser. Prompt IDs and integer versions live in `lib/ai/prompts/registry.ts`; versions change only when supplied instructions or context materially change. Report schema versions change only when the persisted report shape changes.
 
 ## Consent Model
 
@@ -70,6 +80,10 @@ Depending on consent, the snapshot can contain:
 TCC does not send the complete application state, backups, API credentials or unselected categories.
 
 There is no Google Health integration in this package. Sleep, HRV, resting heart rate and imported steps are explicitly described as unavailable and are never fabricated.
+
+Gemini Free Tier disclosure: before a photo analysis request, TCC tells the user that the selected Gemini API tier may allow Google to use submitted content to improve its products. The user must explicitly accept that provider's terms for that request.
+
+Retained Visual Progress reports also record provider, model, prompt ID/version, schema version and analysed views. Existing rows without those fields are displayed as `Legacy prompt version`. Cache reuse requires matching provider, model, prompt and schema provenance; `Analyse again` bypasses the cache. Model names, lifecycle and Free Tier availability are external Google/OpenAI controls and may change.
 
 ## Report Schema
 
@@ -178,7 +192,7 @@ The controlled system prompt requires the provider to:
 
 ## Local Setup
 
-1. Add the environment variables to `.env.local`. This file is ignored by Git.
+1. Add the server-only environment variables to `.env.local`. This file is ignored by Git.
 2. Start the existing Next.js development server.
 3. Open Settings and enable AI Coach.
 4. Select the permitted categories.
@@ -188,7 +202,7 @@ For cost-free UI testing, set `AI_COACH_MOCK_MODE=true` in local development and
 
 ## Deployment Setup
 
-Add `AI_COACH_PROVIDER`, `AI_COACH_API_KEY` and `AI_COACH_MODEL` to the existing Vercel project's server-side environment settings, then redeploy through the normal Git integration. Do not prefix these variables with `NEXT_PUBLIC_`.
+Add `AI_PROVIDER`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL` and `AI_PROVIDER_ENCRYPTION_KEY` to the existing Vercel project's server-side environment settings as needed, then redeploy through the normal Git integration. Do not prefix these variables with `NEXT_PUBLIC_`. Apply the AI credentials migration before enabling BYOK or account deletion against the new table.
 
 No deployment is performed as part of Package 2.
 
