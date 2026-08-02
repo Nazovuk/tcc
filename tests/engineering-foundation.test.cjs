@@ -1,0 +1,84 @@
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
+const eslintConfig = fs.readFileSync(".eslintrc.cjs", "utf8");
+const eslintIgnore = fs.readFileSync(".eslintignore", "utf8");
+const workflow = fs.readFileSync(".github/workflows/quality.yml", "utf8");
+const nextConfig = fs.readFileSync("next.config.mjs", "utf8");
+const layout = fs.readFileSync("app/layout.tsx", "utf8");
+const loading = fs.readFileSync("app/loading.tsx", "utf8");
+const errorBoundary = fs.readFileSync("app/error.tsx", "utf8");
+const globalError = fs.readFileSync("app/global-error.tsx", "utf8");
+const notFound = fs.readFileSync("app/not-found.tsx", "utf8");
+const migrationCheck = fs.readFileSync("scripts/check-migrations.cjs", "utf8");
+const secretCheck = fs.readFileSync("scripts/check-secret-safety.cjs", "utf8");
+const engineeringDoc = fs.readFileSync("docs/ENGINEERING_FOUNDATION.md", "utf8");
+
+const lintCommand = "eslint app components lib middleware.ts --ext .js,.jsx,.ts,.tsx --max-warnings=0";
+assert.equal(packageJson.scripts.lint, lintCommand, "lint remains non-interactive, targets application sources, and fails on warnings");
+assert.equal(packageJson.scripts.build, "next build", "production builds use the normal Next compiler");
+assert.match(eslintConfig, /@babel\/eslint-parser/);
+assert.match(eslintConfig, /@babel\/preset-typescript/);
+assert.match(eslintConfig, /react-hooks\/rules-of-hooks/);
+assert.doesNotMatch(eslintConfig, /next\/core-web-vitals/);
+assert.match(eslintIgnore, /\.next\//);
+assert.match(eslintIgnore, /node_modules\//);
+assert.equal(fs.existsSync(".babelrc"), false, "ESLint-only Babel settings are not exposed as an application Babel config");
+assert.equal(fs.existsSync("babel.config.js"), false, "ESLint-only Babel settings are not exposed as an application Babel config");
+assert.doesNotMatch(nextConfig, /babel|compiler/i, "Next keeps its default compiler configuration");
+
+const eslintBin = path.join(path.dirname(require.resolve("eslint/package.json")), "bin/eslint.js");
+const configCheck = spawnSync(process.execPath, [eslintBin, "--print-config", "app/api/account/delete/route.ts"], {
+  cwd: process.cwd(),
+  encoding: "utf8",
+  timeout: 10000
+});
+assert.equal(configCheck.status, 0, `ESLint config loads within 10 seconds: ${configCheck.stderr || configCheck.error || ""}`);
+
+const lintCheck = spawnSync(process.execPath, [eslintBin, "app", "components", "lib", "middleware.ts", "--ext", ".js,.jsx,.ts,.tsx", "--max-warnings=0"], {
+  cwd: process.cwd(),
+  encoding: "utf8",
+  timeout: 30000
+});
+assert.equal(lintCheck.status, 0, `ESLint completes within 30 seconds: ${lintCheck.stderr || lintCheck.error || ""}`);
+
+for (const required of ["npm ci", "npm test", "tsc --noEmit", "npm run lint", "git diff --check", "npm run migrations:check", "npm run secrets:check", "npm run build", "npm audit --omit=dev"]) {
+  assert.match(workflow, new RegExp(required.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `CI includes ${required}`);
+}
+assert.match(workflow, /cache: npm/);
+assert.match(workflow, /cancel-in-progress: true/);
+assert.match(workflow, /timeout-minutes: 15/);
+assert.doesNotMatch(workflow, /secrets\./i, "CI quality checks do not require production secrets");
+
+assert.match(loading, /aria-busy="true"/);
+assert.match(loading, /aria-live="polite"/);
+assert.match(errorBoundary, /"use client"/);
+assert.match(errorBoundary, /Try again/);
+assert.match(errorBoundary, /Go to dashboard/);
+assert.doesNotMatch(errorBoundary, /error\.message|error\.stack|console\.error/, "recoverable UI never leaks error details");
+assert.match(globalError, /<html lang="en">/);
+assert.match(globalError, /<body/);
+assert.match(globalError, /Try again/);
+assert.doesNotMatch(globalError, /@\/|AppState|error\.message|error\.stack/);
+assert.match(notFound, /Go to dashboard/);
+
+for (const header of ["Content-Security-Policy-Report-Only", "X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options", "Strict-Transport-Security", "Permissions-Policy"]) {
+  assert.match(nextConfig, new RegExp(header));
+}
+assert.match(nextConfig, /camera=\(self\)/);
+assert.match(nextConfig, /source: "\/sw\.js"/);
+assert.doesNotMatch(layout, /maximumScale|userScalable/, "viewport leaves browser and pinch zoom enabled");
+
+assert.match(migrationCheck, /MIGRATION_BASE_REF/);
+assert.match(migrationCheck, /Duplicate migration timestamp/);
+assert.match(migrationCheck, /Historical migration changes are not allowed/);
+assert.match(secretCheck, /NEXT_PUBLIC_/);
+assert.match(secretCheck, /\.env\.local/);
+assert.match(engineeringDoc, /immutable/);
+assert.match(engineeringDoc, /direct ESLint CLI/);
+assert.match(engineeringDoc, /Next 15/);
+
+console.log("engineering foundation tests passed");

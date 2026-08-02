@@ -7,8 +7,10 @@
     "dev:phone": "next dev -H 0.0.0.0",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "test": "node tests/date-context.test.cjs && node tests/progression-engine.test.cjs && node tests/history-continuity.test.cjs && node tests/workout-flow.test.cjs && node tests/backup-reminders.test.cjs && node tests/backup-restore.test.cjs && node tests/transformation-summary.test.cjs && node tests/mobile-layout.test.cjs && node tests/media-coverage.test.cjs && node tests/volume-audit.test.cjs && node tests/strength-progress.test.cjs && node tests/progress-experience.test.cjs && node tests/programme-hub.test.cjs && node tests/programme-foundation.test.cjs && node tests/programme-library.test.cjs && node tests/profile-editor.test.cjs && node tests/profile-avatar.test.cjs && node tests/equipment-profiles.test.cjs && node tests/initial-assessment.test.cjs && node tests/baseline-assessment-summary.test.cjs && node tests/measurement-entry-editor.test.cjs && node tests/measurement-history.test.cjs && node tests/body-overview-layout.test.cjs && node tests/body-checkins.test.cjs && node tests/visual-progress.test.cjs && node tests/visual-progress-ai.test.cjs && node tests/ai-request-security.test.cjs && node tests/ai-provider.test.cjs && node tests/ai-coach.test.cjs && node tests/photo-analysis.test.cjs && node tests/external-coach-export.test.cjs && node tests/auth-foundation.test.cjs && node tests/cloud-sync.test.cjs && node tests/phase-c-sync.test.cjs && node tests/body-lifecycle.test.cjs && node tests/google-health-proof.test.cjs && node tests/google-health-connection.test.cjs && node tests/google-health-weight.test.cjs && node tests/design-system.test.cjs"
+    "lint": "eslint app components lib middleware.ts --ext .js,.jsx,.ts,.tsx --max-warnings=0",
+    "migrations:check": "node scripts/check-migrations.cjs",
+    "secrets:check": "node scripts/check-secret-safety.cjs",
+    "test": "node tests/date-context.test.cjs && node tests/progression-engine.test.cjs && node tests/history-continuity.test.cjs && node tests/workout-flow.test.cjs && node tests/backup-reminders.test.cjs && node tests/backup-restore.test.cjs && node tests/transformation-summary.test.cjs && node tests/mobile-layout.test.cjs && node tests/media-coverage.test.cjs && node tests/volume-audit.test.cjs && node tests/strength-progress.test.cjs && node tests/progress-experience.test.cjs && node tests/programme-hub.test.cjs && node tests/programme-foundation.test.cjs && node tests/programme-library.test.cjs && node tests/profile-editor.test.cjs && node tests/profile-avatar.test.cjs && node tests/equipment-profiles.test.cjs && node tests/initial-assessment.test.cjs && node tests/baseline-assessment-summary.test.cjs && node tests/measurement-entry-editor.test.cjs && node tests/measurement-history.test.cjs && node tests/body-overview-layout.test.cjs && node tests/body-checkins.test.cjs && node tests/visual-progress.test.cjs && node tests/visual-progress-ai.test.cjs && node tests/ai-request-security.test.cjs && node tests/ai-provider.test.cjs && node tests/ai-coach.test.cjs && node tests/photo-analysis.test.cjs && node tests/external-coach-export.test.cjs && node tests/auth-foundation.test.cjs && node tests/cloud-sync.test.cjs && node tests/phase-c-sync.test.cjs && node tests/body-lifecycle.test.cjs && node tests/google-health-proof.test.cjs && node tests/google-health-connection.test.cjs && node tests/google-health-weight.test.cjs && node tests/design-system.test.cjs && node tests/engineering-foundation.test.cjs"
   },
   "dependencies": {
     "@google/genai": "^2.15.0",
@@ -20,14 +22,17 @@
     "lucide-react": "^0.468.0",
     "next": "^14.2.3",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "typescript": "^5.4.5"
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@babel/eslint-parser": "^7.28.5",
+    "@babel/preset-react": "^7.27.1",
+    "@babel/preset-typescript": "^7.27.1",
     "autoprefixer": "^10.4.19",
     "eslint": "^8.57.0",
-    "eslint-config-next": "^14.2.3",
+    "eslint-plugin-react-hooks": "^4.6.2",
     "postcss": "^8.4.38",
-    "tailwindcss": "^3.4.3"
+    "tailwindcss": "^3.4.3",
+    "typescript": "^5.4.5"
   }
 }

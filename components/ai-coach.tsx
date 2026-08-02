@@ -719,7 +719,6 @@ function FullReportDialog({
                     <div key={`${photo.checkInId}-${photo.view}-${photo.role}-${index}`}>
                       <div className="aspect-[3/4] overflow-hidden rounded-md bg-night/70">
                         {source ? (
-                          // eslint-disable-next-line @next/next/no-img-element
                           <img src={source} alt={`${photo.role} ${photo.view} progress`} className="h-full w-full object-cover" />
                         ) : (
                           <div className="flex h-full items-center justify-center text-xs text-white/40">Unavailable</div>

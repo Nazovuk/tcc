@@ -99,6 +99,17 @@ body {
 
 @keyframes tcc-pulse { 50% { opacity: .55; } }
 
+.tcc-loading-indicator {
+  width: 2rem;
+  height: 2rem;
+  border: 2px solid rgba(85, 214, 190, .24);
+  border-top-color: var(--tcc-accent-primary);
+  border-radius: 9999px;
+  animation: tcc-spin .8s linear infinite;
+}
+
+@keyframes tcc-spin { to { transform: rotate(360deg); } }
+
 button,
 input,
 select,
@@ -171,6 +182,10 @@ details[open] > .advanced-checkin-summary .advanced-checkin-chevron {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
   .advanced-checkin-chevron {
     transition: none;
+  }
+  .tcc-loading-indicator {
+    animation: none;
+    border-top-color: var(--tcc-accent-primary);
   }
 }
 

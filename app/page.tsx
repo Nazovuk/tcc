@@ -1889,7 +1889,6 @@ function MetricsScreen({
                 ].map(([label, photo]) => (
                   <div key={label} className="aspect-[3/4] overflow-hidden rounded-md bg-night/70">
                     {photo ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={photo} alt={`${label} progress`} className="h-full w-full object-cover" />
                     ) : (
                       <div className="flex h-full items-center justify-center text-xs text-white/40">{label}</div>
@@ -1911,7 +1910,6 @@ function PhotoInput({ label, value, onChange }: { label: string; value: string; 
   return (
     <label className="relative flex aspect-[3/4] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-white/20 bg-white/[0.04] text-sm text-white/50">
       {value ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={value} alt={`${label} check-in`} className="h-full w-full object-cover" />
       ) : (
         <span>{label} photo</span>

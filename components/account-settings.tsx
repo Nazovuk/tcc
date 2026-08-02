@@ -196,7 +196,6 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
         <div className="mt-3 space-y-3">
           <div className="flex items-center gap-3 rounded-md bg-night/55 p-3">
             {typeof user.user_metadata?.avatar_url === "string" ? (
-              // eslint-disable-next-line @next/next/no-img-element
               <img src={user.user_metadata.avatar_url} alt="" className="h-9 w-9 rounded-full object-cover" />
             ) : <div className="flex h-9 w-9 items-center justify-center rounded-full bg-aqua/15 font-bold text-aqua">{userLabel(user).slice(0, 1).toUpperCase()}</div>}
             <div className="min-w-0"><p className="truncate font-semibold text-white">{userLabel(user)}</p><p className="truncate text-xs text-white/55">{user.email}</p></div>

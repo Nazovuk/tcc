@@ -1,6 +1,7 @@
 import { AICoachRequestPayload, AICoachReportContent, isAICoachReportContent } from "@/lib/ai-coach";
 import { AIProviderError, generateAIRequest, generateStructuredJson, managedProviderStatus, resolveAIProvider } from "@/lib/ai-provider";
 import { AI_COACH_SYSTEM_PROMPT, buildAICoachPrompt } from "@/lib/ai/prompts/ai-coach";
+import type { AIImageInput } from "@/lib/ai/prompts/types";
 export { AI_COACH_SYSTEM_PROMPT } from "@/lib/ai/prompts/ai-coach";
 
 const PROVIDER_TIMEOUT_MS = 25_000;
@@ -283,7 +284,7 @@ class UnifiedAICoachProvider implements AICoachProvider {
       const images = payload.photos.map((photo) => {
         const match = photo.dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
         return match ? { mimeType: match[1] as "image/jpeg" | "image/png" | "image/webp", bytes: Buffer.from(match[2], "base64") } : undefined;
-      }).filter((photo) => photo !== undefined);
+      }).filter((photo): photo is AIImageInput => photo !== undefined);
       const request = buildAICoachPrompt({ snapshot: payload.snapshot, images, responseSchema: AI_COACH_REPORT_SCHEMA as Record<string, unknown> });
       const result = await generateAIRequest({ resolution, request, fetchImplementation: this.fetchImplementation });
       if (!isAICoachReportContent(result)) throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider report did not match the required schema.");
