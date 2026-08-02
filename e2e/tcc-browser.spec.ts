@@ -87,6 +87,42 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("desktop screens share one aligned shell and centered dock", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installBrowserFixture(page);
+    await page.goto("/");
+
+    const shell = page.locator("main.app-shell");
+    const header = page.locator("header.app-header");
+    const shellBox = await shell.boundingBox();
+    const headerBox = await header.boundingBox();
+    const dockBox = await page.getByRole("navigation").boundingBox();
+    expect(shellBox).not.toBeNull();
+    expect(headerBox).not.toBeNull();
+    expect(dockBox).not.toBeNull();
+    expect(Math.abs((shellBox!.x + shellBox!.width / 2) - (dockBox!.x + dockBox!.width / 2))).toBeLessThanOrEqual(1);
+
+    for (const [tab, selector] of [["Today", ".tcc-reading-width"], ["Plan", ".tcc-dashboard-width"], ["Progress", ".tcc-dashboard-width"], ["Body", ".tcc-dashboard-width"], ["Settings", ".tcc-reading-width"]] as const) {
+      await page.getByRole("button", { name: tab, exact: true }).click();
+      const contentBox = await page.locator(selector).first().boundingBox();
+      expect(contentBox).not.toBeNull();
+      expect(Math.abs(contentBox!.x - headerBox!.x)).toBeLessThanOrEqual(1);
+      expect(contentBox!.width).toBeLessThanOrEqual(shellBox!.width + 1);
+    }
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test("a ready personal provider opens consent without a false configuration warning", async ({ page }) => {
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+
+    await expect(page.getByText("AI connection not configured. Add a personal API key in Settings.")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Run analysis" })).toBeVisible();
+    await page.getByRole("button", { name: "Run analysis" }).click();
+    await expect(page.getByRole("heading", { name: "Review AI data sharing" })).toBeVisible();
+  });
+
   test("AI Coach entry renders the evidence-grounded report without calling a live provider", async ({ page }) => {
     await installBrowserFixture(page, establishedStateWithCoachReport());
     await page.goto("/");

@@ -34,7 +34,8 @@
   --tcc-control-large: 3.25rem;
   --tcc-content-max: 42rem;
   --tcc-content-reading: 48rem;
-  --tcc-content-dashboard: 80rem;
+  --tcc-content-shell: 72rem;
+  --tcc-content-dashboard: var(--tcc-content-shell);
   --tcc-shadow-card: 0 12px 32px rgba(0, 0, 0, 0.14);
   background: var(--tcc-bg-app);
 }
@@ -131,6 +132,10 @@ textarea {
 
 /* viewport-fit=cover is deliberate: the shell owns the device insets once. */
 .app-shell {
+  width: 100%;
+  max-width: var(--tcc-content-shell);
+  margin-right: auto;
+  margin-left: auto;
   min-height: 100svh;
   min-height: 100dvh;
   padding-top: max(1rem, env(safe-area-inset-top, 0px));
@@ -141,16 +146,12 @@ textarea {
 
 .tcc-reading-width {
   width: 100%;
-  max-width: var(--tcc-content-reading);
-  margin-right: auto;
-  margin-left: auto;
+  max-width: min(var(--tcc-content-reading), var(--tcc-content-shell));
 }
 
 .tcc-dashboard-width {
   width: 100%;
   max-width: var(--tcc-content-dashboard);
-  margin-right: auto;
-  margin-left: auto;
 }
 
 .app-header {

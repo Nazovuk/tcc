@@ -51,7 +51,9 @@ assert.match(page, /useSyncExternalStore\(subscribeToLocalDate, localDateKey, se
 assert.match(page, /setViewedDateIso\(\(current\) => current === previousDate \? initialDate : current\)/, "the date picker updates to device-local today only when the user has not selected another date");
 assert.match(page, /tcc-reading-width/, "reading-focused screens retain a deliberate readable measure");
 assert.match(page, /tcc-dashboard-width/, "Body uses a wider responsive dashboard canvas");
-assert.match(page, /lg:max-w-6xl xl:max-w-7xl/, "the app shell releases dense screens from phone-width desktop constraints");
+assert.match(css, /--tcc-content-shell:\s*72rem/, "the app shell has one shared desktop width");
+assert.match(css, /\.app-shell[\s\S]*max-width:\s*var\(--tcc-content-shell\)/, "the shared shell releases every screen from phone-width desktop constraints");
+assert.doesNotMatch(page, /shellWidth/, "screen tabs cannot select conflicting desktop shell widths");
 assert.match(page, /ResponsiveDialog title="Profile"/, "Profile uses a dialog");
 assert.match(page, /ResponsiveDialog title="Backup & Restore"/, "Backup uses a dialog");
 assert.equal((page.match(/<ProfileEditor profile=/g) || []).length, 1, "Profile form has one dialog-owned mount");

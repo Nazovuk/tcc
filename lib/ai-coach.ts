@@ -1,6 +1,7 @@
 import { attemptedWorkingWeight, completedWorkingWeight, localWeekBounds, volumeAudit } from "@/lib/training";
 import { checkInsAsLegacyMetrics, bodyCheckIns } from "@/lib/body-checkins";
 import { unifiedWeightTimeline } from "@/lib/body-timeline";
+import type { AIProviderReadinessState } from "@/lib/ai-provider-readiness";
 import {
   AICoachConfidence,
   AICoachEvidence,
@@ -633,12 +634,13 @@ export type AICoachRunDecision =
   | { kind: "confirm-regeneration" }
   | { kind: "consent-required" };
 
-export function aiCoachPrimaryAction(state: AICoachState): {
-  kind: "enable" | "configure" | "run";
+export function aiCoachPrimaryAction(state: AICoachState, readiness: AIProviderReadinessState = state.provider.configured ? "ready" : "not-configured"): {
+  kind: "enable" | "checking" | "configure" | "run";
   label: string;
 } {
   if (!state.preferences.enabled) return { kind: "enable", label: "Enable in Settings" };
-  if (!state.provider.configured) return { kind: "configure", label: "Open Settings" };
+  if (readiness === "checking") return { kind: "checking", label: "Checking AI connection" };
+  if (readiness !== "ready") return { kind: "configure", label: "Open Settings" };
   return { kind: "run", label: "Run analysis" };
 }
 
@@ -647,10 +649,11 @@ export function decideAICoachRun(
   fingerprint: string,
   periodStart: string,
   periodEnd: string,
-  forceRefresh = false
+  forceRefresh = false,
+  readiness: AIProviderReadinessState = state.provider.configured ? "ready" : "not-configured"
 ): AICoachRunDecision {
   if (!state.preferences.enabled) return { kind: "disabled" };
-  if (!state.provider.configured) return { kind: "not-configured" };
+  if (readiness !== "ready") return { kind: "not-configured" };
   const cached = reportForFingerprint(state, fingerprint);
   if (cached && !forceRefresh) return { kind: "cached", report: cached };
   if (state.reports.some((report) => report.periodStart === periodStart && report.periodEnd === periodEnd)) {

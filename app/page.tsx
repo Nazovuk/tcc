@@ -612,12 +612,8 @@ export default function Home() {
     setLastRecordedContext(undefined);
   }
 
-  const shellWidth = activeTab === "dashboard" || activeTab === "metrics" || activeTab === "calendar"
-    ? "lg:max-w-6xl xl:max-w-7xl"
-    : "lg:max-w-4xl";
-
   return (
-    <main className={`app-shell mx-auto flex w-full max-w-md flex-col text-chalk sm:max-w-lg ${shellWidth}`}>
+    <main className="app-shell flex w-full flex-col text-chalk">
       {hasHydratedLocalState ? <CloudSyncController state={state} onHydrate={hydratePersistedState} onAccountIsolation={isolateCloudAccount} /> : null}
       <GoogleHealthAutoSync selectedDate={viewedDateIso} />
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
@@ -790,7 +786,7 @@ export default function Home() {
         />
       )}
 
-      <nav className="app-bottom-nav fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-white/10 bg-night/95 pb-2 pt-2 backdrop-blur sm:max-w-lg lg:inset-x-auto lg:w-auto lg:max-w-none lg:px-2">
+      <nav className="app-bottom-nav fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-white/10 bg-night/95 pb-2 pt-2 backdrop-blur sm:max-w-lg lg:left-1/2 lg:right-auto lg:mx-0 lg:w-auto lg:max-w-none lg:-translate-x-1/2 lg:px-2">
         <div className="grid grid-cols-5 gap-1 safe-bottom">
           {tabs.map((tab) => {
             const Icon = tab.icon;

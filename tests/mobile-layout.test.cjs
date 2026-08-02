@@ -22,7 +22,11 @@ assert.match(page, /whitespace-nowrap rounded-lg border border-moss/, "days-left
 assert.doesNotMatch(page, /min-h-screen/, "page does not rely on legacy 100vh utility");
 assert.match(css, /\.tcc-reading-width/, "reading layouts have a stable readable width");
 assert.match(css, /\.tcc-dashboard-width/, "dashboard layouts can use tablet and desktop space intentionally");
+assert.match(css, /--tcc-content-shell:\s*72rem/, "desktop screens share one canonical shell width");
+assert.match(css, /\.app-shell[\s\S]*max-width:\s*var\(--tcc-content-shell\)/, "header and all screens inherit the canonical shell");
+assert.match(css, /\.tcc-reading-width[\s\S]*max-width:\s*min\(var\(--tcc-content-reading\), var\(--tcc-content-shell\)\)/, "reading flows remain intentionally narrow inside the shared shell");
 assert.match(css, /@media \(min-width: 1024px\)[\s\S]*\.app-bottom-nav/, "desktop navigation receives its own compact dock treatment");
-assert.match(page, /lg:inset-x-auto lg:w-auto/, "desktop navigation is no longer stretched across the viewport");
+assert.match(page, /lg:left-1\/2[\s\S]*lg:-translate-x-1\/2/, "desktop dock remains centred on the canonical shell");
+assert.doesNotMatch(page, /shellWidth/, "screens no longer select unrelated shell widths by tab");
 
 console.log("mobile layout tests passed");

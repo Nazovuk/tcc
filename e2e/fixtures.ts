@@ -116,14 +116,30 @@ const dailyHealth = {
 };
 
 export async function installBrowserFixture(page: Page, state: unknown = establishedState) {
-  await page.addInitScript(({ storageKey, storedState }) => {
+  await page.addInitScript(({ storageKey, storedState, providerStatus }) => {
     window.localStorage.setItem(storageKey, JSON.stringify(storedState));
-  }, { storageKey: appStateStorageKey, storedState: state });
+
+    const browserFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const requestUrl = typeof input === "string" ? input : input instanceof Request ? input.url : input.toString();
+      const url = new URL(requestUrl, window.location.origin);
+      if (url.pathname === "/api/ai-provider" && (!init?.method || init.method === "GET")) {
+        return new Response(JSON.stringify(providerStatus), {
+          status: 200,
+          headers: { "content-type": "application/json" }
+        });
+      }
+      return browserFetch(input, init);
+    };
+  }, {
+    storageKey: appStateStorageKey,
+    storedState: state,
+    providerStatus: { ok: true, personal: { gemini: { configured: true, needsAttention: false } }, managed: { gemini: { configured: false, needsAttention: false, available: false } } }
+  });
 
   await page.route("**/api/google-health/daily?*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(dailyHealth) }));
   await page.route("**/api/google-health/weights?*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ observations: dailyHealth.weights }) }));
   await page.route("**/api/google-health/status", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ state: "connected", lastHealthSyncAt: dailyHealth.snapshot.syncedAt }) }));
-  await page.route("**/api/ai-provider*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ personal: { gemini: { configured: true, needsAttention: false } }, managed: { gemini: { configured: false, needsAttention: false } } }) }));
   await page.route("**/api/ai-coach*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ configured: true, providerLabel: "Google Gemini", mockMode: false }) }));
 }
 
