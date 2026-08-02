@@ -8,5 +8,9 @@ Thumbs.db
 .DS_Store
 .vercel
 tsconfig.tsbuildinfo
+playwright-report/
+test-results/
+blob-report/
+output/playwright/
 
 .git.disconnected-local/

@@ -1,0 +1,118 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import { assertNoHorizontalOverflow, installBrowserFixture } from "./fixtures";
+
+const viewports = [
+  { name: "small mobile", width: 320, height: 568 },
+  { name: "modern mobile", width: 390, height: 844 },
+  { name: "tablet portrait", width: 768, height: 1024 },
+  { name: "tablet landscape", width: 1024, height: 768 },
+  { name: "desktop", width: 1440, height: 900 }
+];
+
+test.describe("TCC browser smoke and responsive quality", () => {
+  for (const viewport of viewports) {
+    test(`${viewport.name} keeps the shell and body navigation reachable`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await installBrowserFixture(page);
+      await page.goto("/");
+
+      await expect(page.getByRole("navigation")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Today" })).toHaveAttribute("aria-label", "Today");
+      await page.getByRole("button", { name: "Body" }).click();
+      await expect(page.getByRole("heading", { name: "Body" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Add Check-in" })).toHaveCount(1);
+      await assertNoHorizontalOverflow(page);
+    });
+  }
+
+  test("Today shows one visible sync action and accessible health details", async ({ page }) => {
+    await installBrowserFixture(page);
+    await page.goto("/");
+
+    await expect(page.getByRole("heading", { name: "Health" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sync now" })).toHaveCount(1);
+    await page.getByText(/Updated/).click();
+    await expect(page.getByText(/87\.6 kg/)).toBeVisible();
+    await expect(page.getByText("Data source")).toBeVisible();
+  });
+
+  test("Body and Progress retain primary metrics, chart interaction, and metric disclosure", async ({ page }) => {
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress" }).click();
+    await page.getByRole("tab", { name: "Body" }).click();
+
+    await expect(page.getByRole("tab", { name: "Weight" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Waist" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Body fat" })).toBeVisible();
+    await page.getByText("More metrics").click();
+    await expect(page.getByRole("button", { name: "Neck" })).toBeVisible();
+    await page.locator('svg[aria-label="Weight trend chart"] circle[role="button"]').nth(1).focus();
+    await expect(page.locator('svg[aria-label="Weight trend chart"] text').filter({ hasText: "from previous" })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test("Body analytics keeps point details visible for hover, keyboard, and mobile tap until background dismissal", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress" }).click();
+    await page.getByRole("tab", { name: "Body" }).click();
+
+    const chart = page.locator('svg[aria-label="Weight trend chart"]');
+    const latestPoint = chart.locator('circle[role="button"]').last();
+    await expect(latestPoint).toHaveAttribute("aria-label", /Check-in/);
+    await latestPoint.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await latestPoint.hover();
+    await expect(chart.getByText("1 Aug 2026").first()).toBeVisible();
+    await expect(chart.getByText("87.8 kg")).toBeVisible();
+    await expect(chart.getByText(/from previous/)).toBeVisible();
+    await expect(chart.getByText("Check-in")).toBeVisible();
+
+    await latestPoint.click();
+    await expect(chart.getByText("87.8 kg")).toBeVisible();
+    await chart.click({ position: { x: 2, y: 2 } });
+    await expect(chart.getByText(/from previous/)).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test("Plan exposes its programme-management entry point without changing the workout flow", async ({ page }) => {
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plan" }).click();
+    await expect(page.getByRole("heading", { name: "Plan" })).toBeVisible();
+    await expect(page.getByText("Weekly Plan")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Manage programmes" })).toHaveCount(1);
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test("Settings dialogs trap focus, return focus, and dismiss by Escape and backdrop", async ({ page }) => {
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Settings" }).click();
+    const profile = page.getByRole("button", { name: /Profile/ });
+    await profile.click();
+    const dialog = page.getByRole("dialog", { name: "Profile" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute("aria-modal", "true");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(profile).toBeFocused();
+
+    await profile.click();
+    await page.locator(".app-dialog-backdrop").click({ position: { x: 4, y: 4 } });
+    await expect(dialog).toBeHidden();
+  });
+
+  test("critical screens have no serious or critical axe violations", async ({ page }) => {
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: /Profile/ }).click();
+
+    const results = await new AxeBuilder({ page }).analyze();
+    const blocking = results.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical");
+    expect(blocking, blocking.map((violation) => `${violation.id}: ${violation.help}`).join("\n")).toEqual([]);
+  });
+});

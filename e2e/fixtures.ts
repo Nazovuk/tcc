@@ -1,0 +1,101 @@
+import type { Page } from "@playwright/test";
+
+export const appStateStorageKey = "tcc-state-v1";
+
+const exercise = {
+  id: "e2e-bench-press",
+  name: "Bench Press",
+  muscleGroup: "chest",
+  type: "compound",
+  targetWeightKg: 70,
+  targetSets: 3,
+  targetReps: "6-8",
+  targetRir: 2,
+  restSeconds: 120,
+  durationMinutes: 8,
+  met: 5,
+  note: "Synthetic browser-test exercise.",
+  alternatives: [],
+  loadProgression: true,
+  progressionRule: { kind: "double-progression", incrementKg: 2.5 }
+};
+
+const templates = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map((day) => ({
+  id: `e2e-${day}`,
+  day,
+  title: `${day.slice(0, 1).toUpperCase()}${day.slice(1)} Strength`,
+  focus: "Synthetic browser-test programme",
+  exercises: [{ ...exercise, id: `${exercise.id}-${day}` }]
+}));
+
+export const establishedState = {
+  schemaVersion: 7,
+  templates,
+  sessions: [
+    {
+      id: "e2e-session-one",
+      templateId: "e2e-monday",
+      date: "2026-07-27",
+      readiness: { sleep: "good", energy: "normal", jointPain: false },
+      completed: true,
+      results: [{
+        exerciseId: "e2e-bench-press-monday",
+        exerciseName: "Bench Press",
+        status: "done",
+        completedAt: "2026-07-27T08:00:00.000Z",
+        targetWeightKg: 70,
+        attemptedWeightKg: 70,
+        completedWeightKg: 70,
+        nextWeightKg: 72.5,
+        calories: 120
+      }]
+    }
+  ],
+  metrics: [],
+  bodyMeasurements: [
+    { id: "check-in-one", date: "2026-06-01", bodyWeightKg: 90, waistCm: 95, bodyFatPct: 24, createdAt: "2026-06-01T08:00:00.000Z", updatedAt: "2026-06-01T08:00:00.000Z" },
+    { id: "check-in-two", date: "2026-07-01", bodyWeightKg: 88.5, waistCm: 92.5, bodyFatPct: 22.5, chestCm: 104, leftUpperArmCm: 35, rightUpperArmCm: 35.5, createdAt: "2026-07-01T08:00:00.000Z", updatedAt: "2026-07-01T08:00:00.000Z" },
+    { id: "check-in-three", date: "2026-08-01", bodyWeightKg: 87.8, waistCm: 90.5, bodyFatPct: 21.5, neckCm: 39, chestCm: 103, leftThighCm: 59, rightThighCm: 59.5, createdAt: "2026-08-01T08:00:00.000Z", updatedAt: "2026-08-01T08:00:00.000Z" }
+  ],
+  initialAssessment: { id: "assessment-one", bodyWeightKg: 91, waistCm: 97, bodyFatPct: 25, measurementDate: "2026-05-15", createdAt: "2026-05-15T08:00:00.000Z", updatedAt: "2026-05-15T08:00:00.000Z" },
+  bodyGoal: { targetWeightKg: 82, targetWaistCm: null, targetBodyFatPercent: null, targetDate: null, updatedAt: "2026-06-01T08:00:00.000Z" },
+  settings: { bodyweightKg: 88, heightCm: 175, targetDate: "2026-10-22", goalWaistMinCm: 84, goalWaistMaxCm: 86, showCalories: true, treadmillIncline: 8, legPressIncrementKg: 5, photoGuidanceDismissed: true },
+  userProfile: { id: "profile-one", displayName: "Browser QA", heightCm: 175, primaryGoal: "body_recomposition", experienceLevel: "intermediate", preferredWeightUnit: "kg", preferredMeasurementUnit: "cm", setupComplete: true, createdAt: "2026-05-15T08:00:00.000Z", updatedAt: "2026-05-15T08:00:00.000Z" },
+  equipmentProfiles: [{ id: "gym", name: "Commercial Gym", active: true, availableEquipment: ["barbell", "bench"], constraints: {}, createdAt: "2026-05-15T08:00:00.000Z", updatedAt: "2026-05-15T08:00:00.000Z" }],
+  progression: {},
+  exerciseNotes: {},
+  deloadDates: [],
+  visualProgress: { baselineCheckInId: null },
+  aiCoach: {
+    preferences: { enabled: true, provider: "gemini", providerMode: "byok", providerModel: "gemini-3.6-flash", visualProgressModel: "gemini-3.6-flash", aiCoachModel: "gemini-3.6-flash", visualProgressAIEnabled: true, includeBodyMeasurements: true, includeWorkoutHistory: true, includeWeeklyVolumeAudit: true, includeCheckInNotes: false, includeProgressPhotos: false, retainAnalysisHistory: true },
+    provider: { configured: true, providerLabel: "Google Gemini", mockMode: false },
+    reports: []
+  },
+  // Keep unrelated recovery prompts out of deterministic navigation tests.
+  backup: { reminderSnoozedUntil: "2099-01-01T00:00:00.000Z" },
+  doneSuccessCount: 1
+};
+
+const dailyHealth = {
+  connected: true,
+  date: "2026-08-02",
+  freshness: "fresh",
+  weights: [{ id: "health-weight", date: "2026-08-02", measuredAt: "2026-08-02T07:00:00.000Z", weightKg: 87.6, source: "google-health", sourceLabel: "Google Health" }],
+  snapshot: { steps: 8432, sleepMinutes: 452, sleepSessionMinutes: 468, sleepAsleepMinutes: 452, sleepAwakeMinutes: 16, sleepCalculationMethod: "stages", restingHeartRate: 56, sleepSessionCount: 1, sleepStagesAvailable: true, syncedAt: "2026-08-02T07:05:00.000Z", weight: { measuredAt: "2026-08-02T07:00:00.000Z", weightKg: 87.6, sourceLabel: "Google Health" } }
+};
+
+export async function installBrowserFixture(page: Page, state = establishedState) {
+  await page.addInitScript(({ storageKey, storedState }) => {
+    window.localStorage.setItem(storageKey, JSON.stringify(storedState));
+  }, { storageKey: appStateStorageKey, storedState: state });
+
+  await page.route("**/api/google-health/daily?*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(dailyHealth) }));
+  await page.route("**/api/google-health/weights?*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ observations: dailyHealth.weights }) }));
+  await page.route("**/api/google-health/status", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ state: "connected", lastHealthSyncAt: dailyHealth.snapshot.syncedAt }) }));
+  await page.route("**/api/ai-provider", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ personal: { gemini: { configured: true, needsAttention: false } }, managed: { gemini: { configured: false, needsAttention: false } } }) }));
+}
+
+export async function assertNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  if (overflow) throw new Error("Page has unexpected horizontal overflow");
+}

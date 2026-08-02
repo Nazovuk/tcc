@@ -7,6 +7,8 @@
     "dev:phone": "next dev -H 0.0.0.0",
     "build": "next build",
     "start": "next start",
+    "test:e2e": "playwright test",
+    "test:e2e:update": "playwright test --update-snapshots",
     "lint": "eslint app components lib middleware.ts --ext .js,.jsx,.ts,.tsx --max-warnings=0",
     "migrations:check": "node scripts/check-migrations.cjs",
     "secrets:check": "node scripts/check-secret-safety.cjs",
@@ -25,9 +27,11 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.12.1",
     "@babel/eslint-parser": "^7.28.5",
     "@babel/preset-react": "^7.27.1",
     "@babel/preset-typescript": "^7.27.1",
+    "@playwright/test": "^1.62.1",
     "autoprefixer": "^10.4.19",
     "eslint": "^8.57.0",
     "eslint-plugin-react-hooks": "^4.6.2",

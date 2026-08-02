@@ -17,10 +17,16 @@ const migrationCheck = fs.readFileSync("scripts/check-migrations.cjs", "utf8");
 const secretCheck = fs.readFileSync("scripts/check-secret-safety.cjs", "utf8");
 const engineeringDoc = fs.readFileSync("docs/ENGINEERING_FOUNDATION.md", "utf8");
 const appPage = fs.readFileSync("app/page.tsx", "utf8");
+const playwrightConfig = fs.readFileSync("playwright.config.ts", "utf8");
+const gitignore = fs.readFileSync(".gitignore", "utf8");
 
 const lintCommand = "eslint app components lib middleware.ts --ext .js,.jsx,.ts,.tsx --max-warnings=0";
 assert.equal(packageJson.scripts.lint, lintCommand, "lint remains non-interactive, targets application sources, and fails on warnings");
 assert.equal(packageJson.scripts.build, "next build", "production builds use the normal Next compiler");
+assert.equal(packageJson.scripts["test:e2e"], "playwright test", "browser QA uses Playwright's non-interactive runner");
+assert.equal(packageJson.scripts["test:e2e:update"], "playwright test --update-snapshots", "visual baseline updates stay explicit");
+assert.equal(packageJson.devDependencies["@playwright/test"], "^1.62.1");
+assert.equal(packageJson.devDependencies["@axe-core/playwright"], "^4.12.1");
 assert.match(eslintConfig, /@babel\/eslint-parser/);
 assert.match(eslintConfig, /@babel\/preset-typescript/);
 assert.match(eslintConfig, /react-hooks\/rules-of-hooks/);
@@ -59,7 +65,20 @@ for (const required of ["npm ci", "npm test", "tsc --noEmit", "npm run lint", "g
 assert.match(workflow, /cache: npm/);
 assert.match(workflow, /cancel-in-progress: true/);
 assert.match(workflow, /timeout-minutes: 15/);
+assert.match(workflow, /node-version: 22/);
+assert.match(workflow, /browser:/);
+assert.match(workflow, /npx playwright install --with-deps chromium/);
+assert.match(workflow, /npm run test:e2e/);
 assert.doesNotMatch(workflow, /secrets\./i, "CI quality checks do not require production secrets");
+
+assert.match(playwrightConfig, /const port = 3417/);
+assert.match(playwrightConfig, /npm run build && npm run start/);
+assert.match(playwrightConfig, /reducedMotion: "reduce"/);
+assert.match(playwrightConfig, /trace: "retain-on-failure"/);
+assert.match(playwrightConfig, /video: "retain-on-failure"/);
+for (const ignoredArtifact of ["playwright-report/", "test-results/", "blob-report/"]) {
+  assert.match(gitignore, new RegExp(ignoredArtifact.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+}
 
 assert.match(loading, /aria-busy="true"/);
 assert.match(loading, /aria-live="polite"/);

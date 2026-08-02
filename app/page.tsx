@@ -600,7 +600,7 @@ export default function Home() {
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
         <div className="app-header-grid grid items-center gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-aqua/30 bg-aqua/10 text-aqua" aria-label={state.userProfile?.avatarDataUrl ? "Saved profile avatar" : "Profile avatar placeholder"}>
+            <div role="img" className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-aqua/30 bg-aqua/10 text-aqua" aria-label={state.userProfile?.avatarDataUrl ? "Saved profile avatar" : "Profile avatar placeholder"}>
               {state.userProfile?.avatarDataUrl ? <img src={state.userProfile.avatarDataUrl} alt="" className="h-full w-full object-cover" /> : <UserRound size={17} aria-hidden="true" />}
             </div>
             <div className="min-w-0 leading-tight">
