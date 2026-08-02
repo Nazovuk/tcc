@@ -49,15 +49,50 @@ async function main() {
       provider: "gemini",
       model: "gemini-3.6-flash"
     });
-    diagnostic.log("provider-request", { durationMs: 12, errorCategory: "provider", providerStatusCode: 502, providerErrorCode: "UNAVAILABLE", validationError: "provider-report-schema-invalid" });
+    diagnostic.stageStart("gemini-request");
+    diagnostic.stageSuccess("gemini-request", { durationMs: 12, errorCategory: "provider", providerStatus: 502, providerCode: "UNAVAILABLE", validationError: "provider-report-schema-invalid" });
   } finally {
     console.info = originalInfo;
   }
   const serializedDiagnostics = JSON.stringify(diagnosticEvents);
-  assert.match(serializedDiagnostics, /provider-request/);
+  assert.match(serializedDiagnostics, /stage-start/);
+  assert.match(serializedDiagnostics, /stage-success/);
+  assert.match(serializedDiagnostics, /gemini-request/);
   assert.match(serializedDiagnostics, /request-123/);
   assert.match(serializedDiagnostics, /gemini-3\.6-flash/);
   assert.doesNotMatch(serializedDiagnostics, /secret-token|authorization|prompt|evidence|report body/i, "AI Coach diagnostics never include credentials or user content");
+
+  const exceptionEvents = [];
+  const originalError = console.error;
+  console.error = (...values) => exceptionEvents.push(values);
+  try {
+    const diagnostic = diagnostics.createAICoachDiagnostics({
+      request: new Request("https://example.test/api/ai-coach", { headers: { "x-request-id": "request-123" } }),
+      provider: "gemini",
+      model: "gemini-3.6-flash"
+    });
+    diagnostic.stageStart("gemini-request");
+    diagnostic.captureException(new Error("prompt=private evidence=private API key=secret-token"), {
+      providerStatus: 502,
+      providerCode: "UNAVAILABLE",
+      schemaCategory: "provider-response"
+    });
+    assert.equal(diagnostic.hasCapturedException(), true);
+  } finally {
+    console.error = originalError;
+  }
+  const serializedExceptions = JSON.stringify(exceptionEvents);
+  assert.match(serializedExceptions, /tcc-ai-coach-exception/);
+  assert.match(serializedExceptions, /gemini-request/);
+  assert.match(serializedExceptions, /exceptionType.*Error/);
+  assert.match(serializedExceptions, /exceptionName.*Error/);
+  assert.match(serializedExceptions, /safeMessage.*Unhandled AI Coach pipeline exception/);
+  assert.match(serializedExceptions, /providerStatus.*502/);
+  assert.match(serializedExceptions, /providerCode.*UNAVAILABLE/);
+  assert.match(serializedExceptions, /schemaCategory.*provider-response/);
+  assert.match(serializedExceptions, /file.*ai-request-security\.test\.cjs/);
+  assert.match(serializedExceptions, /line.*[0-9]+/);
+  assert.doesNotMatch(serializedExceptions, /secret-token|prompt=private|evidence=private|API key/i, "exception diagnostics retain no request content or credentials");
 
   const anonymousCoach = await aiCoachRoute.POST(new Request("https://example.test/api/ai-coach", { method: "POST", body: "{}" }));
   assert.equal(anonymousCoach.status, 401, "anonymous requests cannot reach AI Coach provider resolution");
@@ -95,8 +130,12 @@ async function main() {
   assert.match(provider, /managedAIEligibility\(selected, current\.id/);
   assert.match(coach, /recordAISecurityEvent\("provider-started"/);
   assert.match(coach, /createAICoachDiagnostics/);
+  assert.match(coach, /diagnostics\.captureException\(error, safeCoachExceptionDiagnostic\(error\)\)/, "the provider boundary records safe uncaught-exception diagnostics");
+  assert.match(fs.readFileSync("lib/ai-coach-diagnostics.ts", "utf8"), /file:/);
+  assert.match(fs.readFileSync("lib/ai-coach-diagnostics.ts", "utf8"), /line:/);
+  assert.doesNotMatch(fs.readFileSync("lib/ai-coach-diagnostics.ts", "utf8"), /stack:\s*error\.stack/, "diagnostics log a source location, never a raw stack");
   assert.doesNotMatch(coach, /AI Coach request completed|photoCount:|categories:/, "legacy AI Coach completion logging does not expose selected-data metadata");
-  for (const stage of ["evidence-snapshot", "prompt-construction", "provider-request", "gemini-response", "structured-parsing", "schema-validation", "grounding-validation", "safety-validation", "cache-write"]) {
+  for (const stage of ["evidence-snapshot", "prompt-construction", "provider-adapter-selection", "gemini-request", "gemini-response", "structured-parsing", "schema-validation", "grounding-validation", "safety-validation", "cache-persistence"]) {
     assert.match(`${coach}\n${fs.readFileSync("lib/ai-coach-provider.ts", "utf8")}\n${fs.readFileSync("lib/ai-provider.ts", "utf8")}`, new RegExp(`"${stage}"`), `AI Coach diagnostics include ${stage}`);
   }
   assert.match(visual, /recordAISecurityEvent\("provider-succeeded"/);

@@ -180,7 +180,12 @@ export const AI_COACH_REPORT_SCHEMA = {
 export class AICoachProviderError extends Error {
   constructor(
     public readonly code: "NOT_CONFIGURED" | "PROVIDER_TIMEOUT" | "PROVIDER_ERROR" | "INVALID_PROVIDER_RESPONSE",
-    message: string
+    message: string,
+    public readonly diagnostic?: {
+      providerStatus?: number;
+      providerCode?: string;
+      schemaCategory?: string;
+    }
   ) {
     super(message);
   }
@@ -335,39 +340,58 @@ class UnifiedAICoachProvider implements AICoachProvider {
     const startedAt = Date.now();
     let stage: "prompt-construction" | "schema-validation" | "grounding-validation" | "safety-validation" = "prompt-construction";
     try {
+      diagnostics?.stageStart("provider-adapter-selection");
       const resolution = await resolveAIProvider(userId, payload.provider, payload.providerMode, payload.model, "ai-coach");
       if (!resolution) {
-        diagnostics?.log("provider-request", { durationMs: Date.now() - startedAt, errorCategory: "configuration", providerErrorCode: "NOT_CONFIGURED" });
+        diagnostics?.stageFailed("provider-adapter-selection", { durationMs: Date.now() - startedAt, errorCategory: "configuration", providerCode: "NOT_CONFIGURED" });
         throw new AICoachProviderError("NOT_CONFIGURED", "AI Coach is not configured.");
       }
+      diagnostics?.stageSuccess("provider-adapter-selection", { durationMs: Date.now() - startedAt });
+      diagnostics?.stageStart("prompt-construction");
       const images = payload.photos.map((photo) => {
         const match = photo.dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
         return match ? { mimeType: match[1] as "image/jpeg" | "image/png" | "image/webp", bytes: Buffer.from(match[2], "base64") } : undefined;
       }).filter((photo): photo is AIImageInput => photo !== undefined);
       const request = buildAICoachPrompt({ snapshot: payload.snapshot, images, responseSchema: AI_COACH_REPORT_SCHEMA as Record<string, unknown> });
-      diagnostics?.log("prompt-construction", { durationMs: Date.now() - startedAt });
+      diagnostics?.stageSuccess("prompt-construction", { durationMs: Date.now() - startedAt });
       const result = await generateAIRequest({ resolution, request, fetchImplementation: this.fetchImplementation, diagnostics });
       stage = "schema-validation";
+      diagnostics?.stageStart("schema-validation");
       if (!isAICoachReportContent(result)) {
-        diagnostics?.log("schema-validation", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationError: "provider-report-schema-invalid" });
-        throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider report did not match the required schema.");
+        diagnostics?.stageFailed("schema-validation", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationError: "provider-report-schema-invalid", schemaVersion: 3, missingRequiredFieldCount: 0, invalidFieldCount: 1 });
+        throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider report did not match the required schema.", {
+          schemaCategory: "provider-report-schema-invalid"
+        });
       }
-      diagnostics?.log("schema-validation", { durationMs: Date.now() - startedAt });
+      diagnostics?.stageSuccess("schema-validation", { durationMs: Date.now() - startedAt });
       stage = "grounding-validation";
+      diagnostics?.stageStart("grounding-validation");
       const safeResult = providerReportIsSafeAndGrounded(result, payload.snapshot)
         ? result
         : createSafetyLimitedAICoachReportContent(payload.snapshot);
-      diagnostics?.log("grounding-validation", { durationMs: Date.now() - startedAt, ...(safeResult === result ? {} : { errorCategory: "grounding" as const, validationError: "report-rejected-by-grounding-or-safety" }) });
+      diagnostics?.stageSuccess("grounding-validation", { durationMs: Date.now() - startedAt, ...(safeResult === result ? {} : { errorCategory: "grounding" as const, validationError: "report-rejected-by-grounding-or-safety", validationCategory: "report-rejected-by-grounding-or-safety" }) });
       stage = "safety-validation";
-      diagnostics?.log("safety-validation", { durationMs: Date.now() - startedAt, ...(safeResult === result ? {} : { errorCategory: "safety" as const, validationError: "safety-limited-report" }) });
+      diagnostics?.stageStart("safety-validation");
+      diagnostics?.stageSuccess("safety-validation", { durationMs: Date.now() - startedAt, ...(safeResult === result ? {} : { errorCategory: "safety" as const, validationError: "safety-limited-report", validationCategory: "safety-limited-report" }) });
       return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 2, schemaVersion: 3 };
     } catch (error) {
       if (error instanceof AIProviderError) {
+        if (!diagnostics?.hasCapturedException()) {
+          diagnostics?.stageFailed("provider-adapter-selection", {
+            durationMs: Date.now() - startedAt,
+            errorCategory: error.code === "unsupported-model" ? "configuration" : "provider",
+            providerCode: error.code
+          });
+        }
         const code = error.code === "invalid-response" ? "INVALID_PROVIDER_RESPONSE" : error.code === "timeout" ? "PROVIDER_TIMEOUT" : "PROVIDER_ERROR";
-        throw new AICoachProviderError(code, error.message);
+        throw new AICoachProviderError(code, error.message, {
+          providerStatus: error.diagnostic?.status,
+          providerCode: error.diagnostic?.code
+        });
       }
       if (error instanceof AICoachProviderError) throw error;
-      diagnostics?.log(stage, { durationMs: Date.now() - startedAt, errorCategory: "unknown" });
+      diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "unknown", validationCategory: "uncaught-exception" });
+      diagnostics?.captureException(error, { safeMessage: "Unhandled AI Coach provider pipeline exception." });
       throw new AICoachProviderError("PROVIDER_ERROR", "The AI provider request failed. Your previous report is still available.");
     }
   }

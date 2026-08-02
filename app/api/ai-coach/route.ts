@@ -32,6 +32,25 @@ function errorResponse(code: AICoachApiError["code"], message: string, status: n
   );
 }
 
+function safeCoachExceptionDiagnostic(error: unknown) {
+  if (!(error instanceof AICoachProviderError)) {
+    return { safeMessage: "Unhandled AI Coach pipeline exception." };
+  }
+  const safeMessage = error.code === "NOT_CONFIGURED"
+    ? "AI Coach is not configured."
+    : error.code === "PROVIDER_TIMEOUT"
+      ? "The AI provider timed out."
+      : error.code === "INVALID_PROVIDER_RESPONSE"
+        ? "The AI provider response failed validation."
+        : "The AI provider request failed.";
+  return {
+    safeMessage,
+    providerStatus: error.diagnostic?.providerStatus,
+    providerCode: error.diagnostic?.providerCode,
+    schemaCategory: error.diagnostic?.schemaCategory
+  };
+}
+
 function validPhoto(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   const photo = value as AICoachRequestPayload["photos"][number];
@@ -110,11 +129,14 @@ async function generateReport(
         inputFingerprint: payload.fingerprint,
         isMock: false
       };
+  diagnostics.stageStart("schema-validation");
   if (!isAICoachReport(report)) {
-    diagnostics.log("schema-validation", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationError: "final-report-schema-invalid" });
-    throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider response did not match the required report schema.");
+    diagnostics.stageFailed("schema-validation", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationError: "final-report-schema-invalid", schemaVersion: 3, missingRequiredFieldCount: 0, invalidFieldCount: 1 });
+    throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider response did not match the required report schema.", {
+      schemaCategory: "final-report-schema-invalid"
+    });
   }
-  diagnostics.log("schema-validation", { durationMs: Date.now() - startedAt });
+  diagnostics.stageSuccess("schema-validation", { durationMs: Date.now() - startedAt });
   return report;
 }
 
@@ -210,13 +232,15 @@ export async function POST(request: Request): Promise<Response> {
   const diagnostics = createAICoachDiagnostics({ request, provider: payload.provider, model: payload.model });
   try {
     recordAISecurityEvent("provider-started", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
-    diagnostics.log("evidence-snapshot", { durationMs: Date.now() - startedAt });
+    diagnostics.stageStart("evidence-snapshot");
+    diagnostics.stageSuccess("evidence-snapshot", { durationMs: Date.now() - startedAt });
     const inFlightKey = [authenticated.user.id, payload.fingerprint, payload.provider || "default", payload.model || "default"].join(":");
     let pending = inFlightReports.get(inFlightKey);
     if (!pending) {
       pending = generateReport(payload, authenticated.user.id, configuration, diagnostics);
+      diagnostics.stageStart("cache-persistence", { track: false });
       inFlightReports.set(inFlightKey, pending);
-      diagnostics.log("cache-write", { durationMs: Date.now() - startedAt });
+      diagnostics.stageSuccess("cache-persistence", { durationMs: Date.now() - startedAt });
       void pending.then(
         () => inFlightReports.delete(inFlightKey),
         () => inFlightReports.delete(inFlightKey)
@@ -228,6 +252,10 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ ok: true, report, cached: false });
   } catch (error) {
     recordAISecurityEvent("provider-failed", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
+    diagnostics.stageFailed(diagnostics.currentStage(), { errorCategory: "unknown", validationCategory: "uncaught-exception" });
+    if (!diagnostics.hasCapturedException()) {
+      diagnostics.captureException(error, safeCoachExceptionDiagnostic(error));
+    }
     if (error instanceof AICoachProviderError) {
       return errorResponse(
         error.code,

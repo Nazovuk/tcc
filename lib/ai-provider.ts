@@ -96,6 +96,16 @@ function safeDiagnosticText(value: unknown): string | undefined {
   return value.replace(/(key|token|secret|authorization)\s*[:=]\s*[^,\s]+/gi, "$1=[redacted]").slice(0, 500);
 }
 
+function safeProviderExceptionMessage(error: unknown): string {
+  if (error instanceof AIProviderError) {
+    if (error.code === "timeout") return "The AI provider timed out.";
+    if (error.code === "invalid-response") return "The AI provider returned an invalid response.";
+    if (error.code === "unsupported-model") return "The selected model is not supported for AI Coach.";
+    if (error.code === "not-configured") return "The AI provider is not configured.";
+  }
+  return "The AI provider request failed.";
+}
+
 export function providerErrorDiagnostic(error: unknown): AIProviderDiagnostic {
   if (!error || typeof error !== "object") return {};
   const item = error as Record<string, unknown>;
@@ -119,10 +129,10 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
-  let stage: "provider-request" | "gemini-response" | "structured-parsing" = "provider-request";
+  let stage: "gemini-request" | "gemini-response" | "structured-parsing" = "gemini-request";
   try {
     if (input.resolution.provider === "gemini") {
-      input.diagnostics?.log("provider-request", { durationMs: Date.now() - startedAt });
+      input.diagnostics?.stageStart("gemini-request");
       const ai = new GoogleGenAI({ apiKey: input.resolution.apiKey });
       const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [{ text: input.prompt }];
       for (const image of input.images || []) parts.push({ inlineData: { mimeType: image.mimeType, data: image.bytes.toString("base64") } });
@@ -132,36 +142,52 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
       config: { systemInstruction: input.system, responseMimeType: "application/json", responseJsonSchema: input.schema, maxOutputTokens: 3000, abortSignal: controller.signal }
       });
       stage = "gemini-response";
-      input.diagnostics?.log("gemini-response", { durationMs: Date.now() - startedAt });
+      input.diagnostics?.stageSuccess("gemini-request", { durationMs: Date.now() - startedAt });
+      input.diagnostics?.stageStart("gemini-response");
+      input.diagnostics?.stageSuccess("gemini-response", { durationMs: Date.now() - startedAt });
       stage = "structured-parsing";
+      input.diagnostics?.stageStart("structured-parsing");
       const parsed = parseJsonText(response.text || "");
-      input.diagnostics?.log("structured-parsing", { durationMs: Date.now() - startedAt });
+      input.diagnostics?.stageSuccess("structured-parsing", { durationMs: Date.now() - startedAt, schemaVersion: 3 });
       return parsed;
     }
     const fetcher = input.fetchImplementation || fetch;
-    input.diagnostics?.log("provider-request", { durationMs: Date.now() - startedAt });
+    input.diagnostics?.stageStart("gemini-request", { track: false });
     const response = await fetcher(`${(process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "")}/responses`, {
       method: "POST", headers: { Authorization: `Bearer ${input.resolution.apiKey}`, "Content-Type": "application/json" }, signal: controller.signal,
       body: JSON.stringify({ model: input.resolution.model, store: false, max_output_tokens: 3000, input: [{ role: "system", content: [{ type: "input_text", text: input.system }] }, { role: "user", content: [{ type: "input_text", text: input.prompt }, ...(input.images || []).map((image) => ({ type: "input_image", image_url: `data:${image.mimeType};base64,${image.bytes.toString("base64")}`, detail: "low" }))] }], text: { format: { type: "json_schema", name: "tcc_structured_report", strict: true, schema: input.schema } } })
     });
     const raw = await response.text();
+    input.diagnostics?.stageSuccess("gemini-request", { durationMs: Date.now() - startedAt, providerStatus: response.status });
     stage = "gemini-response";
-    input.diagnostics?.log("gemini-response", { durationMs: Date.now() - startedAt, providerStatusCode: response.status });
+    input.diagnostics?.stageStart("gemini-response");
+    input.diagnostics?.stageSuccess("gemini-response", { durationMs: Date.now() - startedAt, providerStatus: response.status });
     if (!response.ok) throw new AIProviderError("provider-error", `The AI provider returned HTTP ${response.status}.`, { status: response.status });
     stage = "structured-parsing";
+    input.diagnostics?.stageStart("structured-parsing");
     const parsed = parseJsonText(raw) as { output_text?: unknown; output?: Array<{ content?: Array<{ type?: string; text?: unknown }> }> };
     const output = typeof parsed.output_text === "string" ? parsed.output_text : parsed.output?.flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text;
     if (typeof output !== "string") throw new AIProviderError("invalid-response", "The AI provider returned no structured result.");
     const result = parseJsonText(output);
-    input.diagnostics?.log("structured-parsing", { durationMs: Date.now() - startedAt });
+    input.diagnostics?.stageSuccess("structured-parsing", { durationMs: Date.now() - startedAt, schemaVersion: 3 });
     return result;
   } catch (error) {
     const diagnostic = providerErrorDiagnostic(error);
-    input.diagnostics?.log(stage, {
+    const retryable = error instanceof Error && error.name === "AbortError" || diagnostic.status === 408 || diagnostic.status === 429 || (diagnostic.status !== undefined && diagnostic.status >= 500);
+    const geminiErrorCategory = diagnostic.status === 401 || diagnostic.status === 403 ? "authentication" : diagnostic.status === 429 ? "rate-limit" : diagnostic.status !== undefined && diagnostic.status >= 500 ? "server" : error instanceof Error && error.name === "AbortError" ? "timeout" : diagnostic.status === undefined ? "network-or-runtime" : "provider";
+    input.diagnostics?.stageFailed(stage, {
       durationMs: Date.now() - startedAt,
       errorCategory: stage === "structured-parsing" ? "parsing" : "provider",
-      providerStatusCode: diagnostic.status,
-      providerErrorCode: diagnostic.code
+      providerStatus: diagnostic.status,
+      providerCode: diagnostic.code,
+      geminiErrorCategory,
+      retryable,
+      ...(stage === "structured-parsing" ? { schemaVersion: 3, missingRequiredFieldCount: 0, invalidFieldCount: 1 } : {})
+    });
+    input.diagnostics?.captureException(error, {
+      providerStatus: diagnostic.status,
+      providerCode: diagnostic.code,
+      safeMessage: safeProviderExceptionMessage(error)
     });
     if (error instanceof AIProviderError) throw error;
     if (error instanceof Error && error.name === "AbortError") throw new AIProviderError("timeout", "The AI provider timed out.", diagnostic);

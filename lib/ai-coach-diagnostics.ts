@@ -3,22 +3,40 @@ import "server-only";
 export type AICoachDiagnosticStage =
   | "evidence-snapshot"
   | "prompt-construction"
-  | "provider-request"
+  | "provider-adapter-selection"
+  | "gemini-request"
   | "gemini-response"
   | "structured-parsing"
   | "schema-validation"
   | "grounding-validation"
   | "safety-validation"
-  | "cache-write";
+  | "cache-persistence";
 
 type AICoachDiagnosticErrorCategory = "configuration" | "provider" | "parsing" | "schema" | "grounding" | "safety" | "unknown";
 
 type AICoachDiagnosticInput = {
   durationMs?: number;
   errorCategory?: AICoachDiagnosticErrorCategory;
-  providerStatusCode?: number;
-  providerErrorCode?: string;
+  providerStatus?: number;
+  providerCode?: string;
+  geminiErrorCategory?: string;
+  retryable?: boolean;
   validationError?: string;
+  schemaVersion?: number;
+  missingRequiredFieldCount?: number;
+  invalidFieldCount?: number;
+  unknownEvidenceIdCount?: number;
+  unknownSignalIdCount?: number;
+  referenceCount?: number;
+  validationCategory?: string;
+};
+
+type AICoachExceptionDiagnosticInput = {
+  providerStatus?: number;
+  providerCode?: string;
+  schemaCategory?: string;
+  validationCategory?: string;
+  safeMessage?: string;
 };
 
 function safeRequestId(value: string | null): string {
@@ -37,6 +55,36 @@ function safeCode(value: string | undefined): string | undefined {
   return /^[A-Za-z0-9._:-]{1,120}$/.test(candidate) ? candidate : "unclassified";
 }
 
+function safeExceptionName(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const candidate = value.trim();
+  return /^[A-Za-z0-9._:-]{1,120}$/.test(candidate) ? candidate : fallback;
+}
+
+const SAFE_EXCEPTION_MESSAGES = new Set([
+    "AI Coach is not configured.",
+    "The AI provider is not configured.",
+    "The AI provider timed out.",
+    "The AI provider returned an invalid response.",
+    "The AI provider response failed validation.",
+    "The selected model is not supported for AI Coach.",
+    "The AI provider request failed.",
+    "Unhandled AI Coach provider pipeline exception.",
+    "Unhandled AI Coach pipeline exception."
+]);
+
+function safeExceptionMessage(value: string | undefined): string {
+  return value && SAFE_EXCEPTION_MESSAGES.has(value) ? value : "Unhandled AI Coach pipeline exception.";
+}
+
+function safeStackLocation(error: unknown): { file?: string; line?: number } {
+  if (!(error instanceof Error) || typeof error.stack !== "string") return {};
+  const location = error.stack.match(/(?:at\s+.*?\()?([^()\s]+):([0-9]+):[0-9]+\)?/);
+  if (!location) return {};
+  const file = location[1].split(/[\\/]/).pop();
+  return file && /^[A-Za-z0-9._-]{1,180}$/.test(file) ? { file, line: Number(location[2]) } : {};
+}
+
 /** Emits categorical pipeline telemetry without keys, prompts, evidence, reports, or user data. */
 export function createAICoachDiagnostics(input: {
   request: Request;
@@ -46,21 +94,74 @@ export function createAICoachDiagnostics(input: {
   const requestId = safeRequestId(input.request.headers.get("x-request-id"));
   const provider = input.provider || "gemini";
   const model = safeModel(input.model);
+  let activeStage: AICoachDiagnosticStage = "evidence-snapshot";
+  let exceptionCaptured = false;
+
+  const emitStage = (event: "stage-start" | "stage-success" | "stage-failed", stage: AICoachDiagnosticStage, details: AICoachDiagnosticInput = {}) => {
+    console.info("[tcc-ai-coach]", {
+      event,
+      stage,
+      durationMs: Math.max(0, Math.round(details.durationMs || 0)),
+      requestId,
+      provider,
+      model,
+      ...(details.errorCategory ? { errorCategory: details.errorCategory } : {}),
+      ...(typeof details.providerStatus === "number" ? { providerStatus: details.providerStatus } : {}),
+      ...(safeCode(details.providerCode) ? { providerCode: safeCode(details.providerCode) } : {}),
+      ...(safeCode(details.geminiErrorCategory) ? { geminiErrorCategory: safeCode(details.geminiErrorCategory) } : {}),
+      ...(typeof details.retryable === "boolean" ? { retryable: details.retryable } : {}),
+      ...(safeCode(details.validationError) ? { validationError: safeCode(details.validationError) } : {}),
+      ...(typeof details.schemaVersion === "number" ? { schemaVersion: details.schemaVersion } : {}),
+      ...(typeof details.missingRequiredFieldCount === "number" ? { missingRequiredFieldCount: details.missingRequiredFieldCount } : {}),
+      ...(typeof details.invalidFieldCount === "number" ? { invalidFieldCount: details.invalidFieldCount } : {}),
+      ...(typeof details.unknownEvidenceIdCount === "number" ? { unknownEvidenceIdCount: details.unknownEvidenceIdCount } : {}),
+      ...(typeof details.unknownSignalIdCount === "number" ? { unknownSignalIdCount: details.unknownSignalIdCount } : {}),
+      ...(typeof details.referenceCount === "number" ? { referenceCount: details.referenceCount } : {}),
+      ...(safeCode(details.validationCategory) ? { validationCategory: safeCode(details.validationCategory) } : {})
+    });
+  };
 
   return {
     requestId,
+    stageStart(stage: AICoachDiagnosticStage, options: { track?: boolean } = {}) {
+      if (options.track !== false) activeStage = stage;
+      emitStage("stage-start", stage);
+    },
+    stageSuccess(stage: AICoachDiagnosticStage, details: AICoachDiagnosticInput = {}) {
+      emitStage("stage-success", stage, details);
+    },
+    stageFailed(stage: AICoachDiagnosticStage, details: AICoachDiagnosticInput = {}) {
+      emitStage("stage-failed", stage, details);
+    },
+    currentStage() {
+      return activeStage;
+    },
     log(stage: AICoachDiagnosticStage, details: AICoachDiagnosticInput = {}) {
-      console.info("[tcc-ai-coach]", {
-        stage,
-        durationMs: Math.max(0, Math.round(details.durationMs || 0)),
+      emitStage("stage-success", stage, details);
+    },
+    captureException(error: unknown, details: AICoachExceptionDiagnosticInput = {}) {
+      if (exceptionCaptured) return;
+      exceptionCaptured = true;
+      const exception = error && typeof error === "object" ? error as { constructor?: { name?: unknown }; name?: unknown } : undefined;
+      const location = safeStackLocation(error);
+      console.error("[tcc-ai-coach-exception]", {
         requestId,
         provider,
         model,
-        ...(details.errorCategory ? { errorCategory: details.errorCategory } : {}),
-        ...(typeof details.providerStatusCode === "number" ? { providerStatusCode: details.providerStatusCode } : {}),
-        ...(safeCode(details.providerErrorCode) ? { providerErrorCode: safeCode(details.providerErrorCode) } : {}),
-        ...(safeCode(details.validationError) ? { validationError: safeCode(details.validationError) } : {})
+        stage: activeStage,
+        exceptionType: safeExceptionName(exception?.constructor?.name, typeof error),
+        exceptionName: safeExceptionName(exception?.name, "UnknownError"),
+        safeMessage: safeExceptionMessage(details.safeMessage),
+        ...(typeof details.providerStatus === "number" ? { providerStatus: details.providerStatus } : {}),
+        ...(safeCode(details.providerCode) ? { providerCode: safeCode(details.providerCode) } : {}),
+        ...(safeCode(details.schemaCategory) ? { schemaCategory: safeCode(details.schemaCategory) } : {}),
+        ...(safeCode(details.validationCategory) ? { validationCategory: safeCode(details.validationCategory) } : {}),
+        ...(location.file ? { file: location.file } : {}),
+        ...(typeof location.line === "number" ? { line: location.line } : {})
       });
+    },
+    hasCapturedException() {
+      return exceptionCaptured;
     }
   };
 }
