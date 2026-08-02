@@ -35,7 +35,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { clearCloudMutations } from "@/lib/cloud-sync";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
-import { modelSupportsFeature } from "@/lib/ai/model-registry";
+import { providerReadinessLabel, resolveAIProviderReadiness, type ProviderStatus } from "@/lib/ai-provider-readiness";
 import { initialAssessmentNeedsDateConfirmation } from "@/lib/body-weight";
 import { hasEstablishedTrainingHistory } from "@/lib/initial-assessment";
 import { bodyCheckIns, checkInsAsLegacyMetrics, normalizeBodyCheckIns } from "@/lib/body-checkins";
@@ -613,7 +613,7 @@ export default function Home() {
   }
 
   return (
-    <main className="app-shell flex w-full flex-col text-chalk">
+    <main className="app-shell w-full text-chalk">
       {hasHydratedLocalState ? <CloudSyncController state={state} onHydrate={hydratePersistedState} onAccountIsolation={isolateCloudAccount} /> : null}
       <GoogleHealthAutoSync selectedDate={viewedDateIso} />
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
@@ -662,7 +662,7 @@ export default function Home() {
       </header>
 
       {activeTab === "today" && (
-        <section className="tcc-reading-width space-y-4 pt-4">
+        <section className="tcc-reading-width space-y-4 pt-4 pb-40">
           {checkInMissing && <CheckInReminder />}
           <TodayHealthSummary state={state} date={viewedDateIso} isFuture={viewedMode === "future"} />
           <AICoachTodayCard report={currentCoachReport} onOpen={() => setActiveTab("dashboard")} />
@@ -1783,7 +1783,7 @@ function MetricsScreen({
   }
 
   return (
-    <section className="tcc-dashboard-width space-y-4 pt-4">
+    <section className="tcc-dashboard-width space-y-4 pt-4 pb-40">
       <TccPageHeader title="Body" description="Keep your baseline and dated measurements together in one place." action={<button type="button" onClick={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} className="tcc-btn tcc-btn-primary tcc-focus">Add Check-in</button>} />
       <div className="space-y-4">
         <BodyWeightProgress state={state} today={localDateKey()} onSaveGoal={onSaveGoal} />
@@ -1993,11 +1993,16 @@ function SettingsScreen({
   openProviderRequest?: number;
 }) {
   const [dialog, setDialog] = useState<"profile" | "units" | "assessment" | "equipment" | "training" | "ai" | "backup" | "export" | "privacy" | null>(null);
-  const [aiProviderStatus, setAiProviderStatus] = useState<{ managed?: Record<string, { configured?: boolean; needsAttention?: boolean }>; personal?: Record<string, { configured?: boolean; needsAttention?: boolean }> }>();
+  const [aiProviderStatus, setAiProviderStatus] = useState<ProviderStatus>();
+  const [aiProviderStatusFailed, setAiProviderStatusFailed] = useState(false);
   useEffect(() => { if (openProviderRequest) setDialog("ai"); }, [openProviderRequest]);
   useEffect(() => {
     let active = true;
-    fetch("/api/ai-provider", { cache: "no-store" }).then((response) => response.ok ? response.json() : Promise.reject(new Error("provider-status"))).then((value) => { if (active) setAiProviderStatus(value); }).catch(() => undefined);
+    setAiProviderStatusFailed(false);
+    fetch("/api/ai-provider", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() as Promise<ProviderStatus> : Promise.reject(new Error("provider-status")))
+      .then((value) => { if (active) setAiProviderStatus(value); })
+      .catch(() => { if (active) setAiProviderStatusFailed(true); });
     return () => { active = false; };
   }, [state.aiCoach.preferences.provider, state.aiCoach.preferences.providerMode, state.aiCoach.preferences.visualProgressModel, state.aiCoach.preferences.aiCoachModel]);
   const preferences = effectiveUnitPreferences(state);
@@ -2011,13 +2016,9 @@ function SettingsScreen({
   const assessmentSummary = assessment ? (assessmentNeedsDate ? "Confirm the date these starting measurements were taken" : `${assessment.bodyWeightKg} kg · ${assessment.waistCm} cm waist`) : establishedUser ? "Existing training and measurement history found" : "No baseline recorded";
   const equipmentSummary = state.equipmentProfiles?.length ? `${state.equipmentProfiles.length} equipment profile${state.equipmentProfiles.length === 1 ? "" : "s"}` : "No equipment profiles";
   const selectedProvider = state.aiCoach.preferences.provider || "gemini";
-  const selectedMode = state.aiCoach.preferences.providerMode || "managed";
-  const visualModel = state.aiCoach.preferences.visualProgressModel || state.aiCoach.preferences.providerModel || "gemini-3.6-flash";
-  const coachModel = state.aiCoach.preferences.aiCoachModel || state.aiCoach.preferences.providerModel || "gemini-3.6-flash";
-  const selectedCapability = (selectedMode === "byok" ? aiProviderStatus?.personal : aiProviderStatus?.managed)?.[selectedProvider];
-  const modelsReady = modelSupportsFeature(selectedProvider, visualModel, "visual-progress") && modelSupportsFeature(selectedProvider, coachModel, "ai-coach");
   const aiEnabled = Boolean(state.aiCoach.preferences.enabled || state.aiCoach.preferences.visualProgressAIEnabled);
-  const aiStatus = !aiEnabled ? "Off" : !aiProviderStatus ? (state.aiCoach.provider.configured ? "Ready" : "Checking") : selectedCapability?.needsAttention || !modelsReady ? "Needs attention" : selectedCapability?.configured || state.aiCoach.provider.configured ? "Ready" : "Not configured";
+  const providerReadiness = resolveAIProviderReadiness(state.aiCoach.preferences, aiProviderStatus, aiProviderStatusFailed);
+  const aiStatus = !aiEnabled ? "Off" : providerReadinessLabel(providerReadiness);
   const providerLabel = selectedProvider === "gemini" ? "Google Gemini" : "OpenAI";
   const saveProfile = (userProfile: NonNullable<AppState["userProfile"]>) => { setState((current) => ({ ...current, userProfile })); setDialog(null); };
   const saveUnits = (preferencesValue: Parameters<typeof writeUnitPreferences>[1]) => { setState((current) => writeUnitPreferences(current, preferencesValue)); setDialog(null); };
@@ -2030,7 +2031,7 @@ function SettingsScreen({
     window.location.reload();
   }
   const badge = (value: string) => value === "On" || value === "Ready" ? <TccBadge tone="success">{value}</TccBadge> : value === "Needs attention" ? <TccBadge tone="attention">Needs attention</TccBadge> : value === "Complete" || value === "Configured" || value === "Available" ? <TccBadge tone="active">{value}</TccBadge> : <TccBadge tone="neutral">{value}</TccBadge>;
-  return <section className="tcc-reading-width space-y-4 pt-4">
+  return <section className="tcc-reading-width space-y-4 pt-4 pb-40">
     <TccPageHeader title="Settings" description="Your account, preferences and data controls." />
     <AccountSettingsPanel compact state={state} onHydrate={setState} onExportBackup={exportBackup} />
     <SettingsGroup title="Personal Settings">

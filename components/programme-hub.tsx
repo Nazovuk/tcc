@@ -12,7 +12,7 @@ function formatDate(date: string) {
 export function ProgrammeHub({ state, today, onManageProgrammes }: { state: AppState; today: string; onManageProgrammes: () => void }) {
   const programme = programmeHubData(state, today);
   return (
-    <section className="tcc-dashboard-width space-y-4 pt-4">
+    <section className="tcc-dashboard-width space-y-4 pt-4 pb-40">
       <TccPageHeader title="Plan" description="Your active training week, upcoming workout and programme details." />
 
       <section className="rounded-lg border border-moss/30 bg-moss/10 p-4 shadow-[0_12px_32px_rgba(0,0,0,.14)]">

@@ -146,7 +146,7 @@ textarea {
 
 .tcc-reading-width {
   width: 100%;
-  max-width: min(var(--tcc-content-reading), var(--tcc-content-shell));
+  max-width: var(--tcc-content-shell);
 }
 
 .tcc-dashboard-width {

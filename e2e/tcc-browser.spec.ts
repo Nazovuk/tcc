@@ -107,14 +107,37 @@ test.describe("TCC browser smoke and responsive quality", () => {
       const contentBox = await page.locator(selector).first().boundingBox();
       expect(contentBox).not.toBeNull();
       expect(Math.abs(contentBox!.x - headerBox!.x)).toBeLessThanOrEqual(1);
-      expect(contentBox!.width).toBeLessThanOrEqual(shellBox!.width + 1);
+      expect(Math.abs(contentBox!.width - headerBox!.width)).toBeLessThanOrEqual(1);
     }
     await assertNoHorizontalOverflow(page);
+  });
+
+  test("desktop dock leaves the final row of long screens reachable", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installBrowserFixture(page);
+    await page.goto("/");
+
+    for (const [tab, target] of [["Plan", page.getByText("Programme Statistics", { exact: true })], ["Body", page.getByText("Measurement History", { exact: true })], ["Settings", page.getByRole("button", { name: /Photo guidance/ })]] as const) {
+      await page.getByRole("button", { name: tab, exact: true }).click();
+      await target.waitFor({ state: "visible" });
+      const dockBox = await page.getByRole("navigation").boundingBox();
+      expect(dockBox).not.toBeNull();
+      await page.evaluate(() => {
+        const scroller = document.scrollingElement;
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      });
+      await page.waitForTimeout(50);
+      const targetBox = await target.boundingBox();
+      expect(targetBox).not.toBeNull();
+      expect(targetBox!.y + targetBox!.height).toBeLessThanOrEqual(dockBox!.y - 8);
+    }
   });
 
   test("a ready personal provider opens consent without a false configuration warning", async ({ page }) => {
     await installBrowserFixture(page);
     await page.goto("/");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByText("Google Gemini · Ready")).toBeVisible();
     await page.getByRole("button", { name: "Progress", exact: true }).click();
 
     await expect(page.getByText("AI connection not configured. Add a personal API key in Settings.")).toHaveCount(0);
