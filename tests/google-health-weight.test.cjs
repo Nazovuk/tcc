@@ -8,7 +8,7 @@ const { syncDaysForLatestData } = require("../lib/google-health/sync.ts");
 
 const state = {
   bodyMeasurements: [{ id: "manual", date: "2026-07-01", bodyWeightKg: 86, waistCm: 92, createdAt: "2026-07-01T07:00:00.000Z" }],
-  initialAssessment: { id: "baseline", bodyWeightKg: 88, waistCm: 94, createdAt: "2026-06-01T12:00:00.000Z", updatedAt: "2026-06-01T12:00:00.000Z" }
+  initialAssessment: { id: "baseline", bodyWeightKg: 88, waistCm: 94, measurementDate: "2026-06-01", createdAt: "2026-06-01T12:00:00.000Z", updatedAt: "2026-06-01T12:00:00.000Z" }
 };
 const google = [{ id: "google", date: "2026-07-08", measuredAt: "2026-07-08T07:00:00.000Z", weightKg: 84.8, source: "google-health", sourceLabel: "Fitbit" }];
 const merged = mergeBodyWeightObservations(state, google);
@@ -35,6 +35,11 @@ const duplicate = mergeBodyWeightObservations({ bodyMeasurements: [{ id: "manual
 assert.equal(duplicate.length, 1, "near-identical manual and Google samples on one date are not duplicated");
 const newerGoogle = mergeBodyWeightObservations({ bodyMeasurements: [{ id: "manual", date: "2026-08-01", bodyWeightKg: 84.5, waistCm: 90, createdAt: "2026-08-01T08:00:00.000Z" }], initialAssessment: undefined }, [{ ...google[0], date: "2026-08-01", measuredAt: "2026-08-01T09:35:00.000Z", weightKg: 84.8 }]);
 assert.equal(newerGoogle.at(-1).weightKg, 84.8, "newer Google observation beats older manual observation");
+const historicalAssessment = mergeBodyWeightObservations({ bodyMeasurements: [{ id: "current", date: "2026-07-29", bodyWeightKg: 84.5, waistCm: 90, createdAt: "2026-07-29T08:00:00.000Z" }], initialAssessment: { id: "baseline", bodyWeightKg: 87, waistCm: 94, createdAt: "2026-08-02T09:00:00.000Z", updatedAt: "2026-08-02T09:00:00.000Z" } }, []);
+assert.equal(historicalAssessment.at(-1).weightKg, 84.5, "an ambiguous legacy assessment does not overwrite a newer check-in");
+assert.equal(historicalAssessment.length, 1, "ambiguous legacy assessment remains stored but is excluded from current observations");
+const confirmedHistorical = mergeBodyWeightObservations({ bodyMeasurements: [{ id: "current", date: "2026-07-29", bodyWeightKg: 84.5, waistCm: 90, createdAt: "2026-07-29T08:00:00.000Z" }], initialAssessment: { id: "baseline", bodyWeightKg: 87, waistCm: 94, measurementDate: "2026-05-01", assessmentCompletedAt: "2026-08-02T09:00:00.000Z", createdAt: "2026-08-02T09:00:00.000Z", updatedAt: "2026-08-02T09:00:00.000Z" } }, []);
+assert.deepEqual(dailyBodyWeight(confirmedHistorical).map((item) => [item.date, item.weightKg]), [["2026-05-01", 87], ["2026-07-29", 84.5]], "confirmed baseline uses its physical date in historical order");
 const distinctSameDay = mergeBodyWeightObservations({ bodyMeasurements: [{ id: "manual", date: "2026-08-01", bodyWeightKg: 84.5, waistCm: 90, createdAt: "2026-08-01T07:00:00.000Z" }], initialAssessment: undefined }, [{ ...google[0], date: "2026-08-01", measuredAt: "2026-08-01T09:35:00.000Z", weightKg: 84.8 }]);
 assert.equal(distinctSameDay.length, 2, "distinct same-day readings remain available");
 const source = require("node:fs").readFileSync("lib/google-health/weight-samples.ts", "utf8");

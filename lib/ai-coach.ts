@@ -1,5 +1,6 @@
 import { attemptedWorkingWeight, completedWorkingWeight, localWeekBounds, volumeAudit } from "@/lib/training";
 import { checkInsAsLegacyMetrics, bodyCheckIns } from "@/lib/body-checkins";
+import { initialAssessmentObservation } from "@/lib/body-weight";
 import {
   AICoachConfidence,
   AICoachEvidence,
@@ -122,6 +123,7 @@ export interface AICoachSnapshot {
     checkInCount?: number;
   };
   checkIns?: CoachMetricSnapshot[];
+  initialAssessment?: { measurementDate: string; weightKg: number; waistCm: number; bodyFatPct?: number };
   workouts?: CoachWorkoutSnapshot[];
   progression?: CoachProgressionSnapshot[];
   weeklyVolumeAudit?: VolumeAuditItem[];
@@ -303,6 +305,7 @@ export function buildAICoachSnapshot(
   const previousEnd = shiftDate(periodStart, -1);
   const previousStart = shiftDate(previousEnd, -6);
   const canonicalMetrics = checkInsAsLegacyMetrics(bodyCheckIns(state));
+  const baselineObservation = initialAssessmentObservation(state);
   const sortedMetrics = [...canonicalMetrics].sort((a, b) => a.date.localeCompare(b.date));
   const firstMetric = sortedMetrics.at(0);
   const latestMetric = sortedMetrics.at(-1);
@@ -349,6 +352,9 @@ export function buildAICoachSnapshot(
           : undefined
     },
     checkIns: selectedMetrics(canonicalMetrics, preferences),
+    initialAssessment: preferences.includeBodyMeasurements && baselineObservation && state.initialAssessment
+      ? { measurementDate: baselineObservation.date, weightKg: baselineObservation.weightKg, waistCm: state.initialAssessment.waistCm, ...(typeof state.initialAssessment.bodyFatPct === "number" ? { bodyFatPct: state.initialAssessment.bodyFatPct } : {}) }
+      : undefined,
     workouts: selectedWorkouts(state.sessions, periodStart, todayKey, preferences),
     progression: selectedProgression(state, preferences),
     weeklyVolumeAudit: preferences.includeWeeklyVolumeAudit ? volumeAudit(state, today) : undefined,

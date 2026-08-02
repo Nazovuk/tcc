@@ -2,6 +2,8 @@
 
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
 import { AppState } from "@/lib/types";
+import { hasEstablishedTrainingHistory } from "@/lib/initial-assessment";
+import { initialAssessmentNeedsDateConfirmation } from "@/lib/body-weight";
 
 const poundsPerKilogram = 2.2046226218;
 const inchesPerCentimetre = 1 / 2.54;
@@ -28,6 +30,9 @@ export function BaselineAssessmentSummary({ state, onOpenEditor }: { state: AppS
   const measurementUnit = preferences.measurementUnit === "in" ? "in" : "cm";
 
   if (!assessment || typeof assessment !== "object") {
+    if (hasEstablishedTrainingHistory(state)) {
+      return <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4"><h3 className="font-bold">Baseline Assessment</h3><p className="mt-2 text-sm text-white/60">Optional historical starting values can be added without changing your current check-ins.</p><button type="button" onClick={onOpenEditor} className="mt-3 h-10 rounded-md bg-white/[0.08] px-4 text-sm font-bold text-aqua">Add historical starting assessment</button></section>;
+    }
     return (
       <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
         <h3 className="font-bold">Baseline Assessment</h3>
@@ -54,10 +59,11 @@ export function BaselineAssessmentSummary({ state, onOpenEditor }: { state: AppS
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-bold">Baseline Assessment</h3>
-          <p className="mt-1 text-sm text-white/60">Assessment date: {formattedDate(assessment.createdAt)}</p>
+          <p className="mt-1 text-sm text-white/60">Measurement date: {formattedDate(assessment.measurementDate || assessment.createdAt)}</p>
         </div>
         <button type="button" onClick={onOpenEditor} className="h-9 shrink-0 rounded-md bg-white/[0.08] px-3 text-xs font-bold text-aqua">Edit Baseline</button>
       </div>
+      {initialAssessmentNeedsDateConfirmation(state) ? <p className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-white/70">Confirm the date these starting measurements were taken.</p> : null}
       {measurements.length > 0 ? (
         <div className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
           {measurements.map(([label, value]) => <div key={label} className="rounded-md bg-night/55 p-3"><p className="text-xs text-white/55">{label}</p><p className="mt-1 font-bold">{value}</p></div>)}

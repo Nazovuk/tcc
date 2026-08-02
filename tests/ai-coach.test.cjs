@@ -167,6 +167,15 @@ function session(date, status = "done") {
 }
 
 {
+  const current = state({
+    bodyMeasurements: [{ id: "check-in", date: "2026-07-29", bodyWeightKg: 84.5, waistCm: 90, createdAt: "2026-07-29T08:00:00.000Z" }],
+    initialAssessment: { id: "baseline", bodyWeightKg: 87, waistCm: 94, measurementDate: "2026-05-01", assessmentCompletedAt: "2026-08-02T09:00:00.000Z", createdAt: "2026-08-02T09:00:00.000Z", updatedAt: "2026-08-02T09:00:00.000Z" }
+  });
+  const snapshot = buildAICoachSnapshot(current, current.aiCoach.preferences, new Date(2026, 7, 2));
+  assert.deepEqual(snapshot.initialAssessment, { measurementDate: "2026-05-01", weightKg: 87, waistCm: 94 }, "AI context labels the starting assessment separately from check-ins");
+}
+
+{
   const providerPath = require.resolve("../lib/ai-coach-provider.ts");
   delete require.cache[providerPath];
   delete process.env.AI_COACH_API_KEY;

@@ -48,6 +48,8 @@ import { StrengthProgressDashboard } from "@/components/strength-progress-dashbo
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
 import { modelSupportsFeature } from "@/lib/ai/model-registry";
+import { initialAssessmentNeedsDateConfirmation } from "@/lib/body-weight";
+import { hasEstablishedTrainingHistory } from "@/lib/initial-assessment";
 import { bodyCheckIns, checkInsAsLegacyMetrics, normalizeBodyCheckIns } from "@/lib/body-checkins";
 import {
   localDateKey,
@@ -1996,7 +1998,10 @@ function SettingsScreen({
   const assessment = state.initialAssessment;
   const backupAt = state.backup?.lastExportAt || state.lastBackupAt;
   const profileSummary = state.userProfile?.displayName || "Personal details and training preferences";
-  const assessmentSummary = assessment ? `${assessment.bodyWeightKg} kg · ${assessment.waistCm} cm waist` : "No baseline recorded";
+  const establishedUser = hasEstablishedTrainingHistory(state);
+  const assessmentNeedsDate = initialAssessmentNeedsDateConfirmation(state);
+  const assessmentStatus = assessmentNeedsDate ? "Needs date" : assessment ? "Complete" : establishedUser ? "Skipped" : "Not set";
+  const assessmentSummary = assessment ? (assessmentNeedsDate ? "Confirm the date these starting measurements were taken" : `${assessment.bodyWeightKg} kg · ${assessment.waistCm} cm waist`) : establishedUser ? "Existing training and measurement history found" : "No baseline recorded";
   const equipmentSummary = state.equipmentProfiles?.length ? `${state.equipmentProfiles.length} equipment profile${state.equipmentProfiles.length === 1 ? "" : "s"}` : "No equipment profiles";
   const selectedProvider = state.aiCoach.preferences.provider || "gemini";
   const selectedMode = state.aiCoach.preferences.providerMode || "managed";
@@ -2025,7 +2030,7 @@ function SettingsScreen({
     <SettingsGroup title="Personal Settings">
       <SettingsRow icon={<ShieldCheck size={17} />} title="Profile" summary={profileSummary} status={profileComplete ? "Complete" : "Incomplete"} onClick={() => setDialog("profile")} badge={badge} />
       <SettingsRow icon={<Settings size={17} />} title="Units" summary={`${preferences.weightUnit === "kg" ? "Kilograms" : "Pounds"} · ${preferences.measurementUnit === "cm" ? "Metric" : "Imperial"}`} status="Configured" onClick={() => setDialog("units")} badge={badge} />
-      <SettingsRow icon={<LineChart size={17} />} title="Initial Assessment" summary={assessmentSummary} status={assessment ? "Complete" : "Not set"} onClick={() => setDialog("assessment")} badge={badge} />
+      <SettingsRow icon={<LineChart size={17} />} title="Initial Assessment" summary={assessmentSummary} status={assessmentStatus} onClick={() => setDialog("assessment")} badge={badge} />
       <SettingsRow icon={<Dumbbell size={17} />} title="Equipment environments" summary="Reusable profiles for gym, home or travel equipment" status={state.equipmentProfiles?.length ? "Configured" : "Not set"} onClick={() => setDialog("equipment")} badge={badge} />
       <SettingsRow icon={<Settings size={17} />} title="Training preferences" summary="Calories, bodyweight and workout defaults" status="Configured" onClick={() => setDialog("training")} badge={badge} />
       <SettingsRow icon={<Info size={17} />} title="Photo guidance" summary="Show the setup guide before camera capture" status={state.settings.photoGuidanceDismissed ? "Hidden" : "Shown"} onClick={() => updateSetting("photoGuidanceDismissed", !state.settings.photoGuidanceDismissed)} badge={badge} />

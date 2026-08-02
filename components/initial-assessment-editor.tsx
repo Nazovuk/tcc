@@ -7,7 +7,7 @@ import { AppState, InitialAssessment } from "@/lib/types";
 const kilogramsPerPound = 0.45359237;
 const centimetresPerInch = 2.54;
 
-type AssessmentDraft = Record<"bodyWeight" | "waist" | "chest" | "hip" | "leftUpperArm" | "rightUpperArm" | "leftThigh" | "rightThigh" | "bodyFat", string>;
+type AssessmentDraft = Record<"measurementDate" | "bodyWeight" | "waist" | "chest" | "hip" | "leftUpperArm" | "rightUpperArm" | "leftThigh" | "rightThigh" | "bodyFat", string>;
 
 function displayValue(value: number | undefined, multiplier: number) {
   return value === undefined ? "" : String(value * multiplier);
@@ -15,6 +15,7 @@ function displayValue(value: number | undefined, multiplier: number) {
 
 function draftFromAssessment(assessment: InitialAssessment | undefined, weightMultiplier: number, measurementMultiplier: number): AssessmentDraft {
   return {
+    measurementDate: assessment?.measurementDate || (assessment?.measurementDateNeedsConfirmation ? "" : assessment?.createdAt?.slice(0, 10) || ""),
     bodyWeight: displayValue(assessment?.bodyWeightKg, weightMultiplier),
     waist: displayValue(assessment?.waistCm, measurementMultiplier),
     chest: displayValue(assessment?.chestCm, measurementMultiplier),
@@ -67,6 +68,9 @@ export function InitialAssessmentEditor({
     try {
       const weight = parseRequired("bodyWeight", "Body weight");
       const waist = parseRequired("waist", "Waist circumference");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.measurementDate) || !Number.isFinite(Date.parse(`${draft.measurementDate}T12:00:00Z`))) {
+        throw new Error("Choose the date these starting measurements were taken.");
+      }
       const chest = parseOptional("chest", "Chest circumference");
       const hip = parseOptional("hip", "Hip circumference");
       const leftUpperArm = parseOptional("leftUpperArm", "Left upper arm");
@@ -90,6 +94,9 @@ export function InitialAssessmentEditor({
         leftThighCm: leftThigh === undefined ? undefined : leftThigh / measurementMultiplier,
         rightThighCm: rightThigh === undefined ? undefined : rightThigh / measurementMultiplier,
         bodyFatPct: bodyFat,
+        measurementDate: draft.measurementDate,
+        measurementDateNeedsConfirmation: false,
+        assessmentCompletedAt: now,
         createdAt: state.initialAssessment?.createdAt || now,
         updatedAt: now,
       });
@@ -110,6 +117,7 @@ export function InitialAssessmentEditor({
       <h3 className="font-bold">Initial Assessment</h3>
       <p className="mt-1 text-sm text-white/60">Save your baseline measurements for future reference.</p>
       <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+        <div className="col-span-2"><Field label="Measurement date" value={draft.measurementDate} onChange={(value) => update("measurementDate", value)} required type="date" /><p className="mt-1 text-xs text-white/50">Use the date these starting measurements were taken, not the date you are entering them.</p></div>
         <Field label={`Body Weight (${weightLabel})`} value={draft.bodyWeight} onChange={(value) => update("bodyWeight", value)} required />
         <Field label={`Waist Circumference (${measurementLabel})`} value={draft.waist} onChange={(value) => update("waist", value)} required />
         <Field label={`Chest Circumference (${measurementLabel})`} value={draft.chest} onChange={(value) => update("chest", value)} />
@@ -130,6 +138,6 @@ export function InitialAssessmentEditor({
   );
 }
 
-function Field({ label, value, onChange, required = false }: { label: string; value: string; onChange: (value: string) => void; required?: boolean }) {
-  return <label>{label}{required && <span className="text-ember"> *</span>}<input type="number" min="0" value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 h-11 w-full rounded-md bg-night px-3" /></label>;
+function Field({ label, value, onChange, required = false, type = "number" }: { label: string; value: string; onChange: (value: string) => void; required?: boolean; type?: "number" | "date" }) {
+  return <label>{label}{required && <span className="text-ember"> *</span>}<input type={type} min={type === "number" ? "0" : undefined} value={value} onChange={(event) => onChange(event.target.value)} className="mt-1 h-11 w-full rounded-md bg-night px-3" /></label>;
 }
