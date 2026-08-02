@@ -4,6 +4,7 @@ require("./register-typescript.cjs");
 
 const credentials = require("../lib/ai-provider-credentials.ts");
 const providerModule = require("../lib/ai-provider.ts");
+const coachProviderModule = require("../lib/ai-coach-provider.ts");
 const route = fs.readFileSync("app/api/ai-provider/route.ts", "utf8");
 const coachRoute = fs.readFileSync("app/api/ai-coach/route.ts", "utf8");
 const appPage = fs.readFileSync("app/page.tsx", "utf8");
@@ -22,6 +23,10 @@ assert.throws(() => credentials.encryptProviderKey("test-provider-key", "gemini-
 
 const diagnostic = providerModule.providerErrorDiagnostic({ status: 401, code: "PERMISSION_DENIED", message: "API key=AIza-secret-value", error: { details: "token: secret-value" } });
 assert.deepEqual(diagnostic, { code: "PERMISSION_DENIED", status: 401, message: "API key=[redacted]", details: "token=[redacted]" }, "provider diagnostics redact credential-like values");
+
+assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues(coachProviderModule.AI_COACH_REPORT_SCHEMA), [], "AI Coach provider schema uses only Gemini-supported keywords");
+assert.match(JSON.stringify(coachProviderModule.AI_COACH_REPORT_SCHEMA), /programmeChangeApplied/);
+assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues({ type: "boolean", enum: [false] }), ["$schema.enum"], "boolean enums are rejected before a Gemini request");
 
 assert.match(route, /GEMINI_API_KEY|personal/);
 assert.match(route, /managedAIEligibility/);

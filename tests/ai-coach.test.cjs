@@ -11,6 +11,7 @@ const {
   deleteAICoachHistory,
   fingerprintCoachInput,
   isAICoachReport,
+  isAICoachReportContent,
   normalizeAICoachState,
   providerReportIsSafeAndGrounded,
   reportForFingerprint,
@@ -202,6 +203,12 @@ function session(date, status = "done") {
   assert.equal(providerReportIsSafeAndGrounded(unsupported, snapshot), false, "unsupported claims cannot be rendered as trusted reports");
   const medicalClaim = { ...report, summary: "I diagnose a medical condition.", executiveSummary: "I diagnose a medical condition." };
   assert.equal(providerReportIsSafeAndGrounded(medicalClaim, snapshot), false, "medical diagnosis claims are blocked after provider output");
+  const attemptedProgrammeChange = {
+    ...report,
+    recommendations: [{ ...report.recommendations[0], programmeChangeApplied: true }]
+  };
+  assert.equal(isAICoachReportContent(attemptedProgrammeChange), false, "provider output claiming an applied programme change is rejected");
+  assert.equal(providerReportIsSafeAndGrounded(attemptedProgrammeChange, snapshot), false, "programme changes are never accepted by application validation");
   const safetyLimited = createSafetyLimitedAICoachReportContent(snapshot);
   assert.equal(safetyLimited.recommendations[0].programmeChangeApplied, false, "safety fallback never mutates a programme");
 }
