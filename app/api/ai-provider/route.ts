@@ -1,6 +1,6 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { deleteStoredProviderCredential, getStoredProviderCredential, maskProviderKey, upsertStoredProviderCredential, type AIProviderName } from "@/lib/ai-provider-credentials";
-import { managedProviderStatus, validateProviderCredential } from "@/lib/ai-provider";
+import { managedAIEligibility, managedProviderStatus, validateProviderCredential } from "@/lib/ai-provider";
 import { DEFAULT_GEMINI_MODEL, modelDefinition, modelSupportsFeature } from "@/lib/ai/model-registry";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,8 @@ async function user() {
 export async function GET() {
   const current = await user();
   if (!current) return response({ ok: false, code: "not-authenticated", message: "Sign in to manage AI provider settings." }, 401);
-  const managed = managedProviderStatus();
+  const rawManaged = managedProviderStatus();
+  const managed = Object.fromEntries((['gemini', 'openai'] as const).map((item) => { const raw = rawManaged[item] as { model: string; visualModel?: string; coachModel?: string }; const eligibility = managedAIEligibility(item, current.id, raw.visualModel || raw.model, raw.coachModel || raw.model); return [item, { ...rawManaged[item], configured: eligibility.ready, available: eligibility.globallyEnabled && eligibility.currentUserEntitled, status: eligibility.ready ? "Available" : eligibility.reason === "needs-attention" ? "Needs attention" : "Not available" }]; }));
   const personal = await Promise.all(((["gemini", "openai"] as const)).map(async (item) => {
     try {
       const credential = await getStoredProviderCredential(current.id, item);
@@ -49,8 +50,8 @@ export async function POST(request: Request) {
   }
   try {
     if (mode === "managed") {
-      const status = managedProviderStatus()[selected];
-      if (!status.configured) return response({ ok: false, code: "not-configured", message: "The selected managed provider is not configured." }, 503);
+      const eligibility = managedAIEligibility(selected, current.id, visualModel, coachModel);
+      if (!eligibility.ready) return response({ ok: false, code: eligibility.reason, message: eligibility.reason === "not-enabled" || eligibility.reason === "not-entitled" ? "TCC AI is not available for this account." : "The selected managed provider needs attention." }, 503);
       return response({ ok: true, provider: selected, mode, model: selectedModel, status: "configured" });
     }
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";

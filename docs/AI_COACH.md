@@ -42,7 +42,7 @@ AI_COACH_MOCK_MODE=true
 
 `AI_COACH_MOCK_MODE=true` is honoured only outside production. Mock reports are visibly labelled and are never presented as real provider analysis.
 
-Legacy `AI_COACH_API_KEY` and `AI_COACH_MODEL` remain accepted as OpenAI-only compatibility aliases. Do not use `NEXT_PUBLIC_` for any provider key. A server administrator may configure a managed provider, or a signed-in user may choose `Use my API key` in Settings. User keys are encrypted server-side and the browser sees only masked status.
+Legacy `AI_COACH_API_KEY` and `AI_COACH_MODEL` remain accepted as OpenAI-only compatibility aliases. Do not use `NEXT_PUBLIC_` for any provider key. New users default to `Use my own API key`; existing saved provider modes are preserved. A managed provider key alone never enables TCC AI. Managed mode requires `TCC_MANAGED_AI_ENABLED=true` and an explicit server-side demo entitlement in `TCC_MANAGED_AI_USER_IDS`; the browser receives only concise availability/readiness status. User keys are encrypted server-side and the browser sees only masked status. Future demo access must also add per-user quota checks before managed mode is enabled broadly.
 
 The AI request boundary is: TCC evidence -> feature Prompt Builder -> provider-neutral request contract -> provider adapter -> structured response validator -> TCC normaliser. Prompt IDs and integer versions live in `lib/ai/prompts/registry.ts`; versions change only when supplied instructions or context materially change. Report schema versions change only when the persisted report shape changes.
 

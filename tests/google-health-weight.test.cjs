@@ -1,6 +1,7 @@
 require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const { calculateBodyGoalProgress } = require("../lib/body-goal.ts");
 const { dailyBodyWeight, mergeBodyWeightObservations } = require("../lib/body-weight.ts");
 const { syncDaysForLatestData } = require("../lib/google-health/sync.ts");
@@ -56,7 +57,9 @@ const todayUi = require("node:fs").readFileSync("components/today-health-summary
 assert.match(todayUi, /measuredAt/, "Today weight displays the observed timestamp");
 assert.match(todayUi, /Updated \$\{clockTime/, "Today uses compact locale-aware Updated metadata");
 assert.match(todayUi, /Measured weight/, "Today exposes measured weight in expanded details");
-assert.match(todayUi, /detail=\{snapshot\.weight \? observedTime\(snapshot\.weight\.measuredAt, date\) : "No record"\}/, "Today keeps only the measurement time in the collapsed weight tile");
+assert.match(todayUi, /latestUnifiedWeight/, "Today resolves the latest unified weight at or before the selected date");
+assert.match(todayUi, /Last measured/, "Today labels an older fallback weight clearly");
+assert.match(fs.readFileSync("app/api/google-health/daily/route.ts", "utf8"), /readGoogleHealthWeightSamples\(user\.id, "1970-01-01", date\)/, "daily health data includes historical Google weight observations");
 assert.match(bodyUi, /Weight details/, "Body exposes a compact weight metadata disclosure");
 assert.match(bodyUi, /sourceLabel\(item\.source\)/, "Body detailed weight history preserves user-friendly source labels");
 const measurementEditor = require("node:fs").readFileSync("components/measurement-entry-editor.tsx", "utf8");

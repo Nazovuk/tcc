@@ -37,7 +37,7 @@ import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION } from "@/lib/ai/prompts/ai
 
 type StateSetter = Dispatch<SetStateAction<AppState>>;
 
-type ProviderCapability = { configured?: boolean; needsAttention?: boolean; masked?: string };
+type ProviderCapability = { configured?: boolean; needsAttention?: boolean; masked?: string; available?: boolean; status?: string };
 type ProviderStatus = { managed?: Record<string, ProviderCapability>; personal?: Record<string, ProviderCapability> };
 let providerStatusCache: ProviderStatus | undefined;
 let providerStatusRequest: Promise<ProviderStatus> | undefined;
@@ -57,7 +57,7 @@ function providerReadinessFor(provider: "gemini" | "openai", mode: "managed" | "
   const selected = (mode === "byok" ? status?.personal : status?.managed)?.[provider];
   if (!modelSupportsFeature(provider, visualModel, "visual-progress") || !modelSupportsFeature(provider, coachModel, "ai-coach")) return "Needs attention";
   if (selected?.needsAttention) return "Needs attention";
-  if (mode === "byok") return selected?.configured || configured ? "Personal key configured" : "Not configured";
+  if (mode === "byok") return selected?.configured || configured ? "Ready" : "Not configured";
   return selected?.configured || configured ? "Ready" : "Not configured";
 }
 
@@ -900,9 +900,11 @@ export function AICoachSettingsPanel({
       <p className="mt-4 px-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Provider</p>
       <div className="mt-2 rounded-md bg-night/60 p-3 text-xs text-white/55">
         <button type="button" onClick={() => setProviderOpen(true)} className="tcc-focus flex min-h-12 w-full items-center justify-between gap-3 text-left"><span><span className="block text-sm font-semibold text-white">AI Provider</span><span className="mt-1 block">{state.aiCoach.preferences.provider === "gemini" ? "Gemini" : "OpenAI"} · {providerReadiness(state, providerStatus)}</span><span className="mt-1 block text-xs text-white/50">Visual: {state.aiCoach.preferences.visualProgressModel || state.aiCoach.preferences.providerModel || "Not set"} · Coach: {state.aiCoach.preferences.aiCoachModel || state.aiCoach.preferences.providerModel || "Not set"}</span>{providerReadiness(state, providerStatus) === "Not configured" ? <span className="mt-1 block text-xs text-white/50">Add a managed or personal API key.</span> : null}</span><span className="shrink-0 rounded-full bg-white/10 px-2 py-1 text-xs text-aqua">Configure</span></button>
+        <p className="mt-2 text-xs text-white/50">{state.aiCoach.preferences.providerMode === "byok" ? "Personal API key" : "TCC AI"} · {state.aiCoach.preferences.visualProgressModel || state.aiCoach.preferences.providerModel || "Gemini 3.6 Flash"}</p>
+        {providerStatus?.managed?.[state.aiCoach.preferences.provider || "gemini"]?.available === false ? <p className="mt-2 rounded-md bg-white/5 p-3 text-xs text-white/60">TCC AI is not available. Use your own API key. TCC AI may be enabled later for selected demo users.</p> : null}
         <p className="mt-2">API keys are never stored in TCC state, browser storage, or backups.</p>
       </div>
-      {providerOpen ? <AIProviderDialog state={state} setState={setState} onClose={() => setProviderOpen(false)} /> : null}
+      {providerOpen ? <AIProviderDialog state={state} providerStatus={providerStatus} setState={setState} onClose={() => setProviderOpen(false)} /> : null}
       <button
         type="button"
         onClick={() => {
@@ -928,9 +930,9 @@ export function AICoachSettingsPanel({
   );
 }
 
-function AIProviderDialog({ state, setState, onClose }: { state: AppState; setState: StateSetter; onClose: () => void }) {
+function AIProviderDialog({ state, providerStatus, setState, onClose }: { state: AppState; providerStatus?: ProviderStatus; setState: StateSetter; onClose: () => void }) {
   const [provider, setProvider] = useState<"gemini" | "openai">(state.aiCoach.preferences.provider || "gemini");
-  const [mode, setMode] = useState<"managed" | "byok">(state.aiCoach.preferences.providerMode || "managed");
+  const [mode, setModeState] = useState<"managed" | "byok">(state.aiCoach.preferences.providerMode || "byok");
   const [model, setModel] = useState(state.aiCoach.preferences.providerModel || (provider === "gemini" ? "gemini-3.6-flash" : "gpt-4.1-mini"));
   const [visualModel, setVisualModel] = useState(state.aiCoach.preferences.visualProgressModel || model);
   const [coachModel, setCoachModel] = useState(state.aiCoach.preferences.aiCoachModel || model);
@@ -938,6 +940,7 @@ function AIProviderDialog({ state, setState, onClose }: { state: AppState; setSt
   const [status, setStatus] = useState<{ masked?: string; configured?: boolean; needsAttention?: boolean }>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  function setMode(value: "managed" | "byok") { if (value === "managed" && providerStatus?.managed?.[provider]?.available !== true) return; setModeState(value); }
 
   useEffect(() => {
     let active = true;

@@ -66,9 +66,28 @@ function session(date, status = "done") {
 {
   const normalized = normalizeAICoachState();
   assert.equal(normalized.preferences.enabled, false, "AI must be disabled by default");
+  assert.equal(normalized.preferences.providerMode, "byok", "new AI configurations default to a personal API key");
   assert.deepEqual(aiCoachPrimaryAction(normalized), { kind: "enable", label: "Enable in Settings" });
   assert.equal(normalized.preferences.includeProgressPhotos, false, "photo sharing must default off");
   assert.equal(normalized.reports.length, 0);
+}
+
+{
+  const oldFlag = process.env.TCC_MANAGED_AI_ENABLED;
+  const oldKey = process.env.GEMINI_API_KEY;
+  const oldUsers = process.env.TCC_MANAGED_AI_USER_IDS;
+  const { managedAIEligibility } = require("../lib/ai-provider.ts");
+  delete process.env.TCC_MANAGED_AI_ENABLED;
+  process.env.GEMINI_API_KEY = "server-managed-test-key";
+  delete process.env.TCC_MANAGED_AI_USER_IDS;
+  assert.equal(managedAIEligibility("gemini", "demo-user").reason, "not-enabled");
+  process.env.TCC_MANAGED_AI_ENABLED = "true";
+  assert.equal(managedAIEligibility("gemini", "demo-user").reason, "not-entitled");
+  process.env.TCC_MANAGED_AI_USER_IDS = "demo-user";
+  assert.equal(managedAIEligibility("gemini", "demo-user").ready, true, "managed AI requires explicit entitlement as well as the feature gate");
+  if (oldFlag === undefined) delete process.env.TCC_MANAGED_AI_ENABLED; else process.env.TCC_MANAGED_AI_ENABLED = oldFlag;
+  if (oldKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = oldKey;
+  if (oldUsers === undefined) delete process.env.TCC_MANAGED_AI_USER_IDS; else process.env.TCC_MANAGED_AI_USER_IDS = oldUsers;
 }
 
 {

@@ -22,7 +22,7 @@ export const defaultAICoachState: AICoachState = {
   preferences: {
     enabled: false,
     provider: "gemini",
-    providerMode: "managed",
+    providerMode: "byok",
     providerModel: "gemini-3.6-flash",
     visualProgressModel: "gemini-3.6-flash",
     aiCoachModel: "gemini-3.6-flash",
@@ -408,7 +408,7 @@ export function normalizeAICoachState(value?: Partial<AICoachState>): AICoachSta
     preferences: {
       ...preferences,
       provider: value?.preferences?.provider === "openai" ? "openai" : "gemini",
-      providerMode: value?.preferences?.providerMode === "byok" ? "byok" : "managed",
+      providerMode: value?.preferences?.providerMode === "byok" ? "byok" : value?.preferences?.providerMode === "managed" ? "managed" : value ? "managed" : "byok",
       providerModel: typeof value?.preferences?.providerModel === "string" && value.preferences.providerModel.trim() ? value.preferences.providerModel.trim().slice(0, 120) : (value?.preferences?.provider === "openai" ? "gpt-4.1-mini" : "gemini-3.6-flash"),
       visualProgressModel: typeof value?.preferences?.visualProgressModel === "string" && value.preferences.visualProgressModel.trim() ? value.preferences.visualProgressModel.trim().slice(0, 120) : (typeof value?.preferences?.providerModel === "string" && value.preferences.providerModel.trim() ? value.preferences.providerModel.trim().slice(0, 120) : (value?.preferences?.provider === "openai" ? "gpt-4.1-mini" : "gemini-3.6-flash")),
       aiCoachModel: typeof value?.preferences?.aiCoachModel === "string" && value.preferences.aiCoachModel.trim() ? value.preferences.aiCoachModel.trim().slice(0, 120) : (typeof value?.preferences?.providerModel === "string" && value.preferences.providerModel.trim() ? value.preferences.providerModel.trim().slice(0, 120) : (value?.preferences?.provider === "openai" ? "gpt-4.1-mini" : "gemini-3.6-flash")),

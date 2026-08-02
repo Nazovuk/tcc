@@ -649,7 +649,7 @@ export default function Home() {
       {activeTab === "today" && (
         <section className="space-y-4 pt-4">
           {checkInMissing && <CheckInReminder />}
-          <TodayHealthSummary date={viewedDateIso} isFuture={viewedMode === "future"} />
+          <TodayHealthSummary state={state} date={viewedDateIso} isFuture={viewedMode === "future"} />
           <AICoachTodayCard report={currentCoachReport} onOpen={() => setActiveTab("dashboard")} />
           {!viewedTemplate ? (
             <RestDayCard

@@ -16,6 +16,7 @@ export class AIProviderError extends Error {
 
 export type AIProviderImage = { mimeType: "image/jpeg" | "image/png" | "image/webp"; bytes: Buffer };
 export type AIProviderResolution = { provider: AIProviderName; model: string; apiKey: string; source: "personal" | "managed" };
+export type ManagedAIEligibility = { globallyEnabled: boolean; providerConfigured: boolean; currentUserEntitled: boolean; quotaAvailable: boolean; ready: boolean; reason: "available" | "not-enabled" | "provider-not-configured" | "not-entitled" | "quota-reached" | "needs-attention" };
 
 const timeoutMs = 25_000;
 
@@ -30,6 +31,24 @@ function modelFor(provider: AIProviderName, feature: AIModelFeature = "ai-coach"
 function managed(provider: AIProviderName): string | undefined {
   const key = provider === "gemini" ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY || process.env.AI_COACH_API_KEY;
   return key?.trim() || undefined;
+}
+
+function managedAIEnabled() { return process.env.TCC_MANAGED_AI_ENABLED?.trim().toLowerCase() === "true"; }
+function managedUserEntitled(userId?: string) {
+  if (!userId) return false;
+  const allowed = (process.env.TCC_MANAGED_AI_USER_IDS || "").split(",").map((value) => value.trim()).filter(Boolean);
+  return allowed.includes(userId);
+}
+
+export function managedAIEligibility(provider: AIProviderName, userId?: string, visualModel = modelFor(provider, "visual-progress"), coachModel = modelFor(provider, "ai-coach")): ManagedAIEligibility {
+  const globallyEnabled = managedAIEnabled();
+  const providerConfigured = Boolean(managed(provider));
+  const currentUserEntitled = managedUserEntitled(userId);
+  const quotaAvailable = true;
+  const modelsValid = Boolean(modelDefinition(provider, visualModel) && modelSupportsFeature(provider, visualModel, "visual-progress") && modelDefinition(provider, coachModel) && modelSupportsFeature(provider, coachModel, "ai-coach"));
+  const ready = globallyEnabled && providerConfigured && currentUserEntitled && quotaAvailable && modelsValid;
+  const reason = ready ? "available" : !globallyEnabled ? "not-enabled" : !providerConfigured ? "provider-not-configured" : !currentUserEntitled ? "not-entitled" : !quotaAvailable ? "quota-reached" : "needs-attention";
+  return { globallyEnabled, providerConfigured, currentUserEntitled, quotaAvailable, ready, reason };
 }
 
 export function managedProviderStatus() {
@@ -51,6 +70,7 @@ export async function resolveAIProvider(userId?: string, requested?: AIProviderN
       return { provider: selected, model: selectedModel, apiKey: personal.apiKey, source: "personal" };
     }
   }
+  if (mode === "managed" && !managedAIEligibility(selected, userId).ready) return undefined;
   const key = managed(selected);
   if (!key) return undefined;
   const selectedModel = model || modelFor(selected, feature);
