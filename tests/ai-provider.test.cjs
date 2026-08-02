@@ -14,6 +14,8 @@ const registry = fs.readFileSync("lib/ai/model-registry.ts", "utf8");
 const promptRegistry = fs.readFileSync("lib/ai/prompts/registry.ts", "utf8");
 const promptBuilder = fs.readFileSync("lib/ai/prompts/visual-progress.ts", "utf8");
 const provenanceMigration = fs.readFileSync("supabase/migrations/20260802113000_visual_progress_ai_prompt_provenance.sql", "utf8");
+const diagnosticRoute = fs.readFileSync("app/api/ai-provider/diagnose/route.ts", "utf8");
+const diagnosticRunner = fs.readFileSync("lib/ai-provider-diagnostic.ts", "utf8");
 
 process.env.AI_PROVIDER_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 const encrypted = credentials.encryptProviderKey("test-provider-key", "gemini-2.5-flash");
@@ -25,8 +27,11 @@ const diagnostic = providerModule.providerErrorDiagnostic({ status: 401, code: "
 assert.deepEqual(diagnostic, { code: "PERMISSION_DENIED", status: 401, message: "API key=[redacted]", details: "token=[redacted]" }, "provider diagnostics redact credential-like values");
 
 assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues(coachProviderModule.AI_COACH_REPORT_SCHEMA), [], "AI Coach provider schema uses only Gemini-supported keywords");
+assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues({ anyOf: [{ $ref: "#/$defs/example" }] }), [], "documented anyOf and $ref remain available to provider schemas");
 assert.match(JSON.stringify(coachProviderModule.AI_COACH_REPORT_SCHEMA), /programmeChangeApplied/);
 assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues({ type: "boolean", enum: [false] }), ["$schema.enum"], "boolean enums are rejected before a Gemini request");
+const complexity = coachProviderModule.measureGeminiSchemaComplexity(coachProviderModule.AI_COACH_REPORT_SCHEMA);
+assert.ok(complexity.bytes < 8000 && complexity.maxDepth <= 6 && complexity.properties <= 100 && complexity.required <= 100 && complexity.arrays <= 30 && complexity.enums <= 20, `provider schema remains within internal complexity budgets: ${JSON.stringify(complexity)}`);
 
 assert.match(route, /GEMINI_API_KEY|personal/);
 assert.match(route, /managedAIEligibility/);
@@ -71,6 +76,24 @@ assert.match(appPage, /state\.aiCoach\.preferences\.visualProgressAIEnabled/);
 assert.match(appPage, /status=\{aiStatus\}/);
 assert.match(provider, /GoogleGenAI/);
 assert.match(provider, /inlineData/);
+assert.match(provider, /responseMimeType: "application\/json"/);
+assert.match(provider, /responseJsonSchema: input\.schema/);
+assert.doesNotMatch(provider, /responseSchema: input\.schema|responseFormat:.*input\.schema/, "Gemini requests use one structured-output mechanism");
+assert.match(diagnosticRoute, /requireAuthenticatedUser\(\)/, "compatibility diagnostics require the normal authenticated session");
+assert.match(diagnosticRoute, /consumeAuthenticatedAIRateLimit\("provider-validation", userId\)/, "compatibility diagnostics use the existing provider-validation rate limit");
+assert.match(diagnosticRoute, /getStoredProviderCredential\(userId, "gemini"\)/, "compatibility diagnostics read only the current user's stored Gemini credential");
+assert.doesNotMatch(diagnosticRoute, /request\.json\(\)/, "compatibility diagnostics do not accept browser-supplied API keys or prompts");
+assert.match(diagnosticRunner, /plain-generation/);
+assert.match(diagnosticRunner, /json-mime-only/);
+assert.match(diagnosticRunner, /minimal-response-json-schema/);
+assert.match(diagnosticRunner, /minimal-schema-additional-properties-false/);
+assert.match(diagnosticRunner, /production-ai-coach-schema/);
+assert.match(diagnosticRunner, /schema-isolation:/);
+assert.doesNotMatch(diagnosticRunner, /console\.(log|info|debug)\(/, "diagnostic runner does not log provider payloads or credentials");
+assert.doesNotMatch(diagnosticRunner, /response\.text|response\.candidates|response\.data/, "diagnostic result does not expose generated content");
+assert.match(settingsPanel, /Test Gemini compatibility/);
+assert.match(settingsPanel, /\/api\/ai-provider\/diagnose/);
+assert.match(settingsPanel, /Synthetic requests only\. No TCC data was sent\./);
 assert.match(provider, /store: false/);
 assert.match(registry, /gemini-3\.6-flash/);
 assert.match(registry, /gemini-2\.5-flash/);

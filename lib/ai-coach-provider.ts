@@ -177,7 +177,41 @@ export const AI_COACH_REPORT_SCHEMA = {
   }
 } as const;
 
-const GEMINI_UNSUPPORTED_SCHEMA_KEYWORDS = new Set(["const", "maxLength", "minLength", "pattern", "oneOf", "anyOf", "allOf", "$ref"]);
+const GEMINI_UNSUPPORTED_SCHEMA_KEYWORDS = new Set(["const", "maxLength", "minLength", "pattern", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "uniqueItems", "contains", "minProperties", "maxProperties", "allOf", "not", "if", "then", "else", "default", "examples"]);
+
+export type GeminiSchemaComplexity = {
+  bytes: number;
+  maxDepth: number;
+  properties: number;
+  required: number;
+  arrays: number;
+  enums: number;
+};
+
+export function measureGeminiSchemaComplexity(schema: unknown): GeminiSchemaComplexity {
+  const result: GeminiSchemaComplexity = { bytes: Buffer.byteLength(JSON.stringify(schema)), maxDepth: 0, properties: 0, required: 0, arrays: 0, enums: 0 };
+  const visit = (value: unknown, depth: number): void => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    const node = value as Record<string, unknown>;
+    result.maxDepth = Math.max(result.maxDepth, depth);
+    if (node.properties && typeof node.properties === "object" && !Array.isArray(node.properties)) {
+      result.properties += Object.keys(node.properties).length;
+    }
+    if (Array.isArray(node.required)) result.required += node.required.length;
+    if (node.type === "array") result.arrays += 1;
+    if (Array.isArray(node.enum)) result.enums += 1;
+    if (node.properties && typeof node.properties === "object" && !Array.isArray(node.properties)) Object.values(node.properties).forEach((child) => visit(child, depth + 1));
+    if (node.items) visit(node.items, depth + 1);
+    if (Array.isArray(node.prefixItems)) node.prefixItems.forEach((child) => visit(child, depth + 1));
+    (["anyOf", "oneOf", "$defs"] as const).forEach((key) => {
+      const child = node[key];
+      if (Array.isArray(child)) child.forEach((item) => visit(item, depth + 1));
+      else if (child && typeof child === "object") Object.values(child).forEach((item) => visit(item, depth + 1));
+    });
+  };
+  visit(schema, 0);
+  return result;
+}
 
 /** Returns provider-schema incompatibilities; application validation remains stricter. */
 export function findGeminiSchemaCompatibilityIssues(schema: unknown): string[] {
