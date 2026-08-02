@@ -3,7 +3,7 @@ require("./register-typescript.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { calculateBodyGoalProgress } = require("../lib/body-goal.ts");
-const { dailyBodyWeight, mergeBodyWeightObservations } = require("../lib/body-weight.ts");
+const { dailyBodyWeight, latestBodyWeightObservation, mergeBodyWeightObservations } = require("../lib/body-weight.ts");
 const { syncDaysForLatestData } = require("../lib/google-health/sync.ts");
 
 const state = {
@@ -42,6 +42,17 @@ const confirmedHistorical = mergeBodyWeightObservations({ bodyMeasurements: [{ i
 assert.deepEqual(dailyBodyWeight(confirmedHistorical).map((item) => [item.date, item.weightKg]), [["2026-05-01", 87], ["2026-07-29", 84.5]], "confirmed baseline uses its physical date in historical order");
 const distinctSameDay = mergeBodyWeightObservations({ bodyMeasurements: [{ id: "manual", date: "2026-08-01", bodyWeightKg: 84.5, waistCm: 90, createdAt: "2026-08-01T07:00:00.000Z" }], initialAssessment: undefined }, [{ ...google[0], date: "2026-08-01", measuredAt: "2026-08-01T09:35:00.000Z", weightKg: 84.8 }]);
 assert.equal(distinctSameDay.length, 2, "distinct same-day readings remain available");
+const pollutedState = {
+  bodyMeasurements: [
+    { id: "baseline", date: "2026-08-02", bodyWeightKg: 87, waistCm: 94, createdAt: "2026-08-02T13:15:00.000Z", updatedAt: "2026-08-02T13:15:00.000Z" },
+    { id: "manual-845", date: "2026-07-29", bodyWeightKg: 84.5, waistCm: 90, createdAt: "2026-07-29T08:00:00.000Z" }
+  ],
+  initialAssessment: { id: "baseline", bodyWeightKg: 87, waistCm: 94, measurementDate: "2026-05-10", assessmentCompletedAt: "2026-08-02T13:15:00.000Z", createdAt: "2026-08-02T13:15:00.000Z", updatedAt: "2026-08-02T13:15:00.000Z" }
+};
+assert.equal(latestBodyWeightObservation(pollutedState, [{ ...google[0], id: "google-848", date: "2026-08-01", measuredAt: "2026-08-01T09:35:00.000Z", weightKg: 84.8 }]).weightKg, 84.8, "synthetic assessment rows cannot override a newer Google observation");
+assert.equal(mergeBodyWeightObservations(pollutedState).some((item) => item.id === "baseline" && item.source === "manual-check-in"), false, "assessment-linked synthetic rows are excluded without deleting the stored check-in");
+const timestampProof = mergeBodyWeightObservations({ bodyMeasurements: [{ id: "manual-845", date: "2026-07-29", bodyWeightKg: 84.5, waistCm: 90, createdAt: "2026-07-29T08:00:00.000Z" }], initialAssessment: { id: "baseline", bodyWeightKg: 87, waistCm: 94, measurementDate: "2026-05-10", assessmentCompletedAt: "2026-08-02T13:15:00.000Z", createdAt: "2026-08-02T13:15:00.000Z", updatedAt: "2026-08-02T13:15:00.000Z" } }, []);
+assert.equal(timestampProof.at(-1).weightKg, 84.5, "assessment completion and creation timestamps never move its physical observation date");
 const source = require("node:fs").readFileSync("lib/google-health/weight-samples.ts", "utf8");
 assert.match(source, /createHash\("sha256"\)/, "stored source keys are opaque hashes");
 assert.doesNotMatch(source, /provider_token|refresh_token|console\.log/, "weight storage does not expose tokens or raw health records");

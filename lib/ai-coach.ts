@@ -1,6 +1,6 @@
 import { attemptedWorkingWeight, completedWorkingWeight, localWeekBounds, volumeAudit } from "@/lib/training";
 import { checkInsAsLegacyMetrics, bodyCheckIns } from "@/lib/body-checkins";
-import { initialAssessmentObservation } from "@/lib/body-weight";
+import { initialAssessmentObservation, mergeBodyWeightObservations } from "@/lib/body-weight";
 import {
   AICoachConfidence,
   AICoachEvidence,
@@ -306,9 +306,12 @@ export function buildAICoachSnapshot(
   const previousStart = shiftDate(previousEnd, -6);
   const canonicalMetrics = checkInsAsLegacyMetrics(bodyCheckIns(state));
   const baselineObservation = initialAssessmentObservation(state);
+  const unifiedWeights = mergeBodyWeightObservations(state);
   const sortedMetrics = [...canonicalMetrics].sort((a, b) => a.date.localeCompare(b.date));
   const firstMetric = sortedMetrics.at(0);
   const latestMetric = sortedMetrics.at(-1);
+  const firstWeight = unifiedWeights.at(0);
+  const latestWeight = unifiedWeights.at(-1);
   const previousReport = [...state.aiCoach.reports]
     .filter((report) => report.periodEnd < periodStart)
     .sort((a, b) => b.generatedAt.localeCompare(a.generatedAt))
@@ -339,8 +342,8 @@ export function buildAICoachSnapshot(
       firstCheckInDate: firstMetric?.date,
       latestCheckInDate: latestMetric?.date,
       weightChangeKg:
-        preferences.includeBodyMeasurements && firstMetric && latestMetric
-          ? round(latestMetric.weightKg - firstMetric.weightKg)
+        preferences.includeBodyMeasurements && firstWeight && latestWeight
+          ? round(latestWeight.weightKg - firstWeight.weightKg)
           : undefined,
       waistChangeCm:
         preferences.includeBodyMeasurements && firstMetric && latestMetric
