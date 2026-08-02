@@ -6,21 +6,35 @@ import { providerErrorDiagnostic } from "@/lib/ai-provider";
 
 type GeminiSchema = Record<string, unknown>;
 
-export type GeminiDiagnosticTest = {
-  id: string;
+export const GEMINI_DIAGNOSTIC_TEST_IDS = [
+  "plain-generation",
+  "json-mime-only",
+  "minimal-schema",
+  "minimal-schema-additional-properties",
+  "production-schema"
+] as const;
+
+export type GeminiDiagnosticTestId = typeof GEMINI_DIAGNOSTIC_TEST_IDS[number];
+export type GeminiDiagnosticCategory =
+  | "success"
+  | "rate-limit"
+  | "quota"
+  | "invalid-request"
+  | "authentication"
+  | "permission"
+  | "provider-unavailable"
+  | "unknown";
+
+export type GeminiDiagnosticResult = {
+  testId: GeminiDiagnosticTestId;
   success: boolean;
   durationMs: number;
   providerStatus?: number;
   providerCode?: string;
   providerReason?: string;
-  safeMessage?: string;
-};
-
-export type GeminiDiagnosticResult = {
-  model: string;
-  tests: GeminiDiagnosticTest[];
-  firstFailingTest?: string;
-  failingSchemaPath?: string;
+  retryAfterSeconds?: number;
+  retryable: boolean;
+  category: GeminiDiagnosticCategory;
   conclusion: string;
 };
 
@@ -30,89 +44,94 @@ const minimalSchema: GeminiSchema = {
   required: ["status"]
 };
 
-function schemaSubset(schema: GeminiSchema, keys: string[]): GeminiSchema {
-  const properties = schema.properties as Record<string, unknown>;
-  const selected = Object.fromEntries(keys.filter((key) => key in properties).map((key) => [key, properties[key]]));
-  const required = Array.isArray(schema.required) ? schema.required.filter((key): key is string => typeof key === "string" && key in selected) : [];
-  return { type: "object", properties: selected, required, additionalProperties: false };
+function isDiagnosticTestId(value: unknown): value is GeminiDiagnosticTestId {
+  return typeof value === "string" && (GEMINI_DIAGNOSTIC_TEST_IDS as readonly string[]).includes(value);
 }
 
-function topLevelKeys(schema: GeminiSchema): string[] {
-  return schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties) ? Object.keys(schema.properties) : [];
+export function parseGeminiDiagnosticTestId(value: unknown): GeminiDiagnosticTestId | undefined {
+  return isDiagnosticTestId(value) ? value : undefined;
 }
 
-function safeConclusion(test: GeminiDiagnosticTest): string {
-  return test.providerStatus ? `Gemini rejected the request with HTTP ${test.providerStatus}.` : "Gemini rejected the request.";
+function retryAfterSeconds(error: unknown, diagnostic: ReturnType<typeof providerErrorDiagnostic>): number | undefined {
+  const item = error && typeof error === "object" ? error as Record<string, unknown> : undefined;
+  const response = item?.response && typeof item.response === "object" ? item.response as Record<string, unknown> : undefined;
+  const headers = response?.headers && typeof response.headers === "object" ? response.headers as Record<string, unknown> : undefined;
+  const headerValue = response?.headers && typeof (response.headers as { get?: unknown }).get === "function"
+    ? (response.headers as { get(name: string): string | null }).get("retry-after")
+    : undefined;
+  const raw = [item?.retryAfterSeconds, item?.retryAfter, response?.retryAfter, headerValue, headers?.["retry-after"], headers?.["Retry-After"]]
+    .find((value) => typeof value === "number" || typeof value === "string");
+  const parsed = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? Math.ceil(parsed) : undefined;
 }
 
-export async function runGeminiCompatibilityDiagnostic(input: { apiKey: string; model: string }): Promise<GeminiDiagnosticResult> {
-  const ai = new GoogleGenAI({ apiKey: input.apiKey });
-  const tests: GeminiDiagnosticTest[] = [];
+function categoryFor(status: number | undefined, diagnostic: ReturnType<typeof providerErrorDiagnostic>): GeminiDiagnosticCategory {
+  const text = `${diagnostic.code || ""} ${diagnostic.reason || ""} ${diagnostic.message || ""}`.toLowerCase();
+  if (status === 401) return "authentication";
+  if (status === 403) return text.includes("quota") || text.includes("resource_exhausted") ? "quota" : "permission";
+  if (status === 429) return text.includes("quota") || text.includes("resource_exhausted") ? "quota" : "rate-limit";
+  if (status === 400) return "invalid-request";
+  if (status !== undefined && status >= 500) return "provider-unavailable";
+  return "unknown";
+}
 
-  async function runTest(id: string, config?: Record<string, unknown>): Promise<GeminiDiagnosticTest> {
-    const startedAt = Date.now();
-    try {
-      await ai.models.generateContent({
-        model: input.model,
-        contents: "Return a short synthetic compatibility response.",
-        ...(config ? { config } : {})
-      });
-      const result = { id, success: true, durationMs: Date.now() - startedAt };
-      tests.push(result);
-      return result;
-    } catch (error) {
-      const diagnostic = providerErrorDiagnostic(error);
-      const result: GeminiDiagnosticTest = {
-        id,
-        success: false,
-        durationMs: Date.now() - startedAt,
-        ...(diagnostic.status !== undefined ? { providerStatus: diagnostic.status } : {}),
-        ...(diagnostic.code ? { providerCode: diagnostic.code } : {}),
-        ...(diagnostic.reason ? { providerReason: diagnostic.reason } : {}),
-        ...(diagnostic.message ? { safeMessage: diagnostic.message } : {})
-      };
-      tests.push(result);
-      return result;
-    }
+function isRetryable(status: number | undefined, category: GeminiDiagnosticCategory): boolean {
+  return category === "rate-limit" || category === "provider-unavailable" || status === 408;
+}
+
+function conclusionFor(result: Pick<GeminiDiagnosticResult, "success" | "providerStatus" | "category" | "retryAfterSeconds">): string {
+  if (result.success) return "Gemini accepted this compatibility request.";
+  if (result.category === "rate-limit" || result.category === "quota") {
+    return result.retryAfterSeconds
+      ? `Gemini rate limit or quota was reached. Retry after about ${result.retryAfterSeconds} seconds.`
+      : "Gemini rate limit or quota was reached. Wait before retrying and check Google AI Studio usage limits.";
   }
+  if (result.providerStatus) return `Gemini rejected this compatibility request with HTTP ${result.providerStatus}.`;
+  return "Gemini compatibility request failed before a provider status was available.";
+}
 
-  const plain = await runTest("plain-generation");
-  if (!plain.success) return { model: input.model, tests, firstFailingTest: plain.id, conclusion: safeConclusion(plain) };
+function configFor(testId: GeminiDiagnosticTestId): Record<string, unknown> | undefined {
+  if (testId === "plain-generation") return undefined;
+  if (testId === "json-mime-only") return { responseMimeType: "application/json" };
+  if (testId === "minimal-schema") return { responseMimeType: "application/json", responseJsonSchema: minimalSchema };
+  if (testId === "minimal-schema-additional-properties") return { responseMimeType: "application/json", responseJsonSchema: { ...minimalSchema, additionalProperties: false } };
+  return { responseMimeType: "application/json", responseJsonSchema: AI_COACH_REPORT_SCHEMA };
+}
 
-  const jsonMime = await runTest("json-mime-only", { responseMimeType: "application/json" });
-  if (!jsonMime.success) return { model: input.model, tests, firstFailingTest: jsonMime.id, conclusion: safeConclusion(jsonMime) };
-
-  const minimal = await runTest("minimal-response-json-schema", { responseMimeType: "application/json", responseJsonSchema: minimalSchema });
-  if (!minimal.success) return { model: input.model, tests, firstFailingTest: minimal.id, conclusion: safeConclusion(minimal) };
-
-  const additionalProperties = await runTest("minimal-schema-additional-properties-false", { responseMimeType: "application/json", responseJsonSchema: { ...minimalSchema, additionalProperties: false } });
-  if (!additionalProperties.success) return { model: input.model, tests, firstFailingTest: additionalProperties.id, conclusion: safeConclusion(additionalProperties) };
-
-  const production = await runTest("production-ai-coach-schema", { responseMimeType: "application/json", responseJsonSchema: AI_COACH_REPORT_SCHEMA });
-  if (production.success) return { model: input.model, tests, conclusion: "Plain, JSON MIME, minimal structured output and the production schema were accepted by Gemini." };
-
-  const keys = topLevelKeys(AI_COACH_REPORT_SCHEMA);
-  const groups: Array<[string, string[]]> = [
-    ["identity-metadata", ["periodStart", "periodEnd", "overallStatus", "confidence"]],
-    ["headline-summary", ["headline", "executiveSummary", "summary"]],
-    ["evidence-coverage", ["evidenceCoverage", "keyFindings", "evidence"]],
-    ["priority-actions", ["recommendations", "keepUnchanged"]],
-    ["assessments", ["progressAssessment", "trainingAssessment", "volumeAssessment", "bodyAssessment", "adherenceAssessment", "dataQuality"]],
-    ["photo-recovery", ["photoAssessment", "recoveryLimitations"]],
-    ["safety-limitations", ["missingData", "safetyNotes", "limitations", "safetyFlags", "nextReviewTrigger"]]
-  ];
-
-  async function isolate(keysToCheck: string[], path: string): Promise<string | undefined> {
-    const result = await runTest(`schema-isolation:${path}`, { responseMimeType: "application/json", responseJsonSchema: schemaSubset(AI_COACH_REPORT_SCHEMA, keysToCheck) });
-    if (result.success || keysToCheck.length <= 1) return result.success ? undefined : path;
-    const midpoint = Math.ceil(keysToCheck.length / 2);
-    return (await isolate(keysToCheck.slice(0, midpoint), `${path}.left`)) || (await isolate(keysToCheck.slice(midpoint), `${path}.right`));
+export async function runGeminiCompatibilityTest(input: { apiKey: string; model: string; testId: GeminiDiagnosticTestId }): Promise<GeminiDiagnosticResult> {
+  const startedAt = Date.now();
+  try {
+    const ai = new GoogleGenAI({ apiKey: input.apiKey });
+    await ai.models.generateContent({
+      model: input.model,
+      contents: "Return a short synthetic compatibility response.",
+      ...(configFor(input.testId) ? { config: configFor(input.testId) } : {})
+    });
+    return {
+      testId: input.testId,
+      success: true,
+      durationMs: Date.now() - startedAt,
+      retryable: false,
+      category: "success",
+      conclusion: "Gemini accepted this compatibility request."
+    };
+  } catch (error) {
+    const diagnostic = providerErrorDiagnostic(error);
+    const category = categoryFor(diagnostic.status, diagnostic);
+    const retryAfter = retryAfterSeconds(error, diagnostic);
+    const retryable = isRetryable(diagnostic.status, category);
+    const result: GeminiDiagnosticResult = {
+      testId: input.testId,
+      success: false,
+      durationMs: Date.now() - startedAt,
+      ...(diagnostic.status !== undefined ? { providerStatus: diagnostic.status } : {}),
+      ...(diagnostic.code ? { providerCode: diagnostic.code } : {}),
+      ...(diagnostic.reason ? { providerReason: diagnostic.reason } : {}),
+      ...(retryAfter ? { retryAfterSeconds: retryAfter } : {}),
+      retryable,
+      category,
+      conclusion: conclusionFor({ success: false, providerStatus: diagnostic.status, category, retryAfterSeconds: retryAfter })
+    };
+    return result;
   }
-
-  const failingGroups = groups.filter(([, groupKeys]) => groupKeys.some((key) => keys.includes(key)));
-  for (const [name, groupKeys] of failingGroups) {
-    const failingPath = await isolate(groupKeys.filter((key) => keys.includes(key)), name);
-    if (failingPath) return { model: input.model, tests, firstFailingTest: production.id, failingSchemaPath: failingPath, conclusion: "The production schema was rejected; schema isolation identified the smallest failing subtree." };
-  }
-  return { model: input.model, tests, firstFailingTest: production.id, conclusion: "The production schema failed, but no isolated top-level subtree failed independently." };
 }

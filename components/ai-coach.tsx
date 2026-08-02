@@ -37,12 +37,24 @@ import { providerReadinessLabel, resolveAIProviderReadiness, type ProviderStatus
 
 type StateSetter = Dispatch<SetStateAction<AppState>>;
 type GeminiDiagnosticResult = {
-  model?: string;
-  tests?: Array<{ id: string; success: boolean; durationMs: number; providerStatus?: number; providerCode?: string }>;
-  firstFailingTest?: string;
-  failingSchemaPath?: string;
-  conclusion?: string;
+  testId: string;
+  success: boolean;
+  durationMs: number;
+  providerStatus?: number;
+  providerReason?: string;
+  retryAfterSeconds?: number;
+  retryable: boolean;
+  category: "success" | "rate-limit" | "quota" | "invalid-request" | "authentication" | "permission" | "provider-unavailable" | "unknown";
+  conclusion: string;
 };
+
+const GEMINI_DIAGNOSTIC_TESTS = [
+  ["plain-generation", "Plain generation", "Confirms API key, model and endpoint connectivity."],
+  ["json-mime-only", "JSON mode", "Confirms application/json response mode."],
+  ["minimal-schema", "Minimal schema", "Confirms basic structured output."],
+  ["minimal-schema-additional-properties", "Additional properties", "Confirms additionalProperties: false support."],
+  ["production-schema", "Production schema", "Confirms the current AI Coach schema is accepted."]
+] as const;
 
 let providerStatusCache: ProviderStatus | undefined;
 let providerStatusRequest: Promise<ProviderStatus> | undefined;
@@ -907,7 +919,9 @@ function AIProviderDialog({ state, providerStatus, setState, onClose }: { state:
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [diagnosticBusy, setDiagnosticBusy] = useState(false);
-  const [diagnosticResult, setDiagnosticResult] = useState<GeminiDiagnosticResult | undefined>();
+  const [diagnosticRunningTest, setDiagnosticRunningTest] = useState<string>();
+  const [diagnosticResults, setDiagnosticResults] = useState<Record<string, GeminiDiagnosticResult>>({});
+  const [diagnosticRetryUntil, setDiagnosticRetryUntil] = useState<Record<string, number>>({});
   function setMode(value: "managed" | "byok") { if (value === "managed" && providerStatus?.managed?.[provider]?.available !== true) return; setModeState(value); }
 
   useEffect(() => {
@@ -952,18 +966,24 @@ function AIProviderDialog({ state, providerStatus, setState, onClose }: { state:
     catch { setMessage("The provider key could not be removed."); } finally { setBusy(false); }
   }
 
-  async function diagnoseGemini() {
+  async function diagnoseGemini(testId: string) {
     setDiagnosticBusy(true);
-    setDiagnosticResult(undefined);
+    setDiagnosticRunningTest(testId);
     try {
-      const response = await fetch("/api/ai-provider/diagnose", { method: "POST" });
-      const result = await response.json() as GeminiDiagnosticResult & { ok?: boolean };
-      if (!response.ok || !result.ok) setMessage("The Gemini compatibility diagnostic could not be completed.");
-      else setDiagnosticResult(result);
+      const response = await fetch("/api/ai-provider/diagnose", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ testId }) });
+      const result = await response.json() as GeminiDiagnosticResult & { message?: string };
+      if (!response.ok) { setMessage(result.message || "The Gemini compatibility diagnostic could not be completed."); return; }
+      setDiagnosticResults((current) => ({ ...current, [testId]: result }));
+      if (result.retryAfterSeconds) {
+        const retryUntil = Date.now() + result.retryAfterSeconds * 1000;
+        setDiagnosticRetryUntil((current) => ({ ...current, [testId]: retryUntil }));
+        window.setTimeout(() => setDiagnosticRetryUntil((current) => ({ ...current, [testId]: 0 })), result.retryAfterSeconds * 1000);
+      }
     } catch {
       setMessage("The Gemini compatibility diagnostic could not be completed.");
     } finally {
       setDiagnosticBusy(false);
+      setDiagnosticRunningTest(undefined);
     }
   }
 
@@ -972,8 +992,8 @@ function AIProviderDialog({ state, providerStatus, setState, onClose }: { state:
   const deprecated = provider === "gemini" && (visualModel === "gemini-2.5-flash" || coachModel === "gemini-2.5-flash");
   const dialogReadiness = resolveAIProviderReadiness({ ...state.aiCoach.preferences, provider, providerMode: mode, providerModel: model, visualProgressModel: visualModel, aiCoachModel: coachModel }, providerStatus);
   const credentialEditor = mode !== "byok" ? null : status?.configured && !replaceMode ? <div className="space-y-2"><span className="block text-white/60">Personal API key</span><div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-night/60 p-3"><span className="text-white/75">{status.masked}</span><div className="flex gap-2"><button type="button" onClick={() => { setReplaceMode(true); setApiKey(""); setMessage(""); }} className="h-10 rounded-md bg-white/10 px-3 text-sm font-bold">Replace key</button><button type="button" disabled={busy} onClick={() => void remove()} className="h-10 rounded-md bg-ember/10 px-3 text-sm font-bold text-ember">Remove key</button></div></div></div> : <label className="block"><span className="text-white/60">{replaceMode ? "New API key" : "Personal API key"}</span><input type="password" autoComplete="new-password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder="Enter a new key" className="mt-1 h-11 w-full rounded-md bg-night px-3" />{replaceMode ? <button type="button" onClick={() => { setReplaceMode(false); setApiKey(""); setMessage(""); }} className="mt-2 h-10 text-sm text-white/60 underline">Cancel replacement</button> : <span className="mt-1 block text-xs text-white/50">Your key is validated and encrypted on the server before it is stored.</span>}</label>;
-  const diagnosticAction = provider === "gemini" && mode === "byok" && status?.configured && !replaceMode ? <button type="button" disabled={diagnosticBusy || busy} onClick={() => void diagnoseGemini()} className="h-10 w-full rounded-md bg-white/10 text-sm font-semibold text-aqua">{diagnosticBusy ? "Testing Gemini compatibility..." : "Test Gemini compatibility"}</button> : null;
-  return <><ResponsiveDialog title="AI Provider" description="Choose a supported server-side provider for AI Coach and Visual Progress AI." onClose={onClose} footer={<div className="flex gap-2"><button type="button" onClick={onClose} className="h-11 flex-1 rounded-md bg-white/10 font-bold">Cancel</button><button type="button" disabled={busy || (mode === "managed" && dialogReadiness !== "ready")} onClick={() => void save()} className="h-11 flex-1 rounded-md bg-aqua font-bold text-night">{busy ? "Saving..." : "Save"}</button></div>}><div className="space-y-3 text-sm"><label className="block"><span className="text-white/60">Provider</span><select value={provider} onChange={(event) => { const next = event.target.value === "openai" ? "openai" : "gemini"; const nextModel = next === "gemini" ? "gemini-3.6-flash" : "gpt-4.1-mini"; setProvider(next); setModel(nextModel); setVisualModel(nextModel); setCoachModel(nextModel); setStatus(undefined); setReplaceMode(false); setApiKey(""); }} className="mt-1 h-11 w-full rounded-md bg-night px-3"><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option></select></label><label className="block"><span className="text-white/60">AI service</span><select value={mode} onChange={(event) => setMode(event.target.value === "byok" ? "byok" : "managed")} className="mt-1 h-11 w-full rounded-md bg-night px-3"><option value="managed">Use TCC AI</option><option value="byok">Use my own API key</option></select><span className="mt-1 block text-xs text-white/50">{mode === "managed" ? "Use the AI service configured by TCC. No personal API key is required." : "Connect your own Gemini or OpenAI API key."}</span></label><label className="block"><span className="text-white/60">Visual Progress model</span><select value={visualModel} onChange={(event) => { setVisualModel(event.target.value); setModel(event.target.value); }} className="mt-1 h-11 w-full rounded-md bg-night px-3">{visualModelOptions.map((item) => <option key={item.modelId} value={item.modelId}>{item.displayName}{item.recommended ? " · Recommended" : ""}</option>)}{visualModel === "gemini-2.5-flash" ? <option value="gemini-2.5-flash">Gemini 2.5 Flash · Deprecated</option> : null}</select></label><label className="block"><span className="text-white/60">AI Coach model</span><select value={coachModel} onChange={(event) => setCoachModel(event.target.value)} className="mt-1 h-11 w-full rounded-md bg-night px-3">{coachModelOptions.map((item) => <option key={item.modelId} value={item.modelId}>{item.displayName}{item.recommended ? " · Recommended" : ""}</option>)}{coachModel === "gemini-2.5-flash" ? <option value="gemini-2.5-flash">Gemini 2.5 Flash · Deprecated</option> : null}</select></label>{deprecated ? <button type="button" onClick={() => { setModel("gemini-3.6-flash"); setVisualModel("gemini-3.6-flash"); setCoachModel("gemini-3.6-flash"); }} className="h-10 w-full rounded-md bg-ember/10 text-left text-sm font-semibold text-ember">Use recommended Gemini 3.6 Flash</button> : null}{credentialEditor}{diagnosticAction}<p className="rounded-md bg-night/60 p-3 text-xs text-white/60">Keys are encrypted on the server and never returned, backed up or synced. Gemini Free Tier may allow Google to use submitted content to improve its products; review your provider terms before sending photos.</p>{message ? <p role="status" className={`${deprecated ? "text-ember" : "text-moss"}`}>{message}</p> : null}{mode === "managed" && dialogReadiness !== "ready" ? <p className="rounded-md bg-ember/10 p-3 text-sm text-ember">TCC AI is unavailable for this account. Choose a personal API key instead.</p> : null}</div></ResponsiveDialog>{diagnosticResult ? <ResponsiveDialog title="Gemini compatibility diagnostic" description="Synthetic requests only. No TCC data was sent." onClose={() => setDiagnosticResult(undefined)} footer={<button type="button" onClick={() => setDiagnosticResult(undefined)} className="h-11 w-full rounded-md bg-aqua font-bold text-night">Close</button>}><div className="space-y-2 text-sm">{diagnosticResult.tests?.map((test) => <div key={test.id} className="flex items-center justify-between gap-3 rounded-md bg-night/60 p-3"><span>{test.id}</span><span className={test.success ? "text-moss" : "text-ember"}>{test.success ? "Passed" : `Failed${test.providerStatus ? ` · ${test.providerStatus}` : ""}`}</span></div>)}<p className="rounded-md bg-night/60 p-3 text-white/70">{diagnosticResult.conclusion}</p>{diagnosticResult.failingSchemaPath ? <p className="text-xs text-ember">Failing schema subtree: {diagnosticResult.failingSchemaPath}</p> : null}</div></ResponsiveDialog> : null}</>;
+  const diagnosticAction = provider === "gemini" && mode === "byok" && status?.configured && !replaceMode ? <div className="space-y-2 rounded-md bg-night/40 p-3"><div><p className="font-semibold text-white/85">Gemini compatibility</p><p className="mt-1 text-xs text-white/55">Run one small synthetic request at a time. No TCC data is sent.</p></div>{GEMINI_DIAGNOSTIC_TESTS.map(([testId, label, description]) => { const result = diagnosticResults[testId]; const retryUntil = diagnosticRetryUntil[testId] || 0; const rateLimited = result?.category === "rate-limit" || result?.category === "quota"; const running = diagnosticRunningTest === testId; return <div key={testId} className="rounded-md bg-night/60 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold">{label}</p><p className="mt-1 text-xs text-white/50">{description}</p></div><button type="button" disabled={diagnosticBusy || busy || retryUntil > Date.now()} onClick={() => void diagnoseGemini(testId)} className="h-10 shrink-0 rounded-md bg-white/10 px-3 text-sm font-semibold text-aqua">{running ? "Running..." : rateLimited ? "Rate limited" : result?.success ? "Passed · Run again" : result ? `Failed${result.providerStatus ? ` · ${result.providerStatus}` : ""}` : "Run test"}</button></div>{result ? <p className={`mt-2 text-xs ${result.success ? "text-moss" : rateLimited ? "text-amber-200" : "text-ember"}`}>{result.success ? `Passed in ${result.durationMs} ms.` : `${result.conclusion}${result.providerReason ? ` ${result.providerReason}` : ""}`}</p> : <p className="mt-2 text-xs text-white/40">Not tested</p>}{rateLimited ? <p className="mt-1 text-xs text-amber-200/80">Another immediate request may also be rate-limited.</p> : null}</div>; })}</div> : null;
+  return <ResponsiveDialog title="AI Provider" description="Choose a supported server-side provider for AI Coach and Visual Progress AI." onClose={onClose} footer={<div className="flex gap-2"><button type="button" onClick={onClose} className="h-11 flex-1 rounded-md bg-white/10 font-bold">Cancel</button><button type="button" disabled={busy || (mode === "managed" && dialogReadiness !== "ready")} onClick={() => void save()} className="h-11 flex-1 rounded-md bg-aqua font-bold text-night">{busy ? "Saving..." : "Save"}</button></div>}><div className="space-y-3 text-sm"><label className="block"><span className="text-white/60">Provider</span><select value={provider} onChange={(event) => { const next = event.target.value === "openai" ? "openai" : "gemini"; const nextModel = next === "gemini" ? "gemini-3.6-flash" : "gpt-4.1-mini"; setProvider(next); setModel(nextModel); setVisualModel(nextModel); setCoachModel(nextModel); setStatus(undefined); setReplaceMode(false); setApiKey(""); }} className="mt-1 h-11 w-full rounded-md bg-night px-3"><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option></select></label><label className="block"><span className="text-white/60">AI service</span><select value={mode} onChange={(event) => setMode(event.target.value === "byok" ? "byok" : "managed")} className="mt-1 h-11 w-full rounded-md bg-night px-3"><option value="managed">Use TCC AI</option><option value="byok">Use my own API key</option></select><span className="mt-1 block text-xs text-white/50">{mode === "managed" ? "Use the AI service configured by TCC. No personal API key is required." : "Connect your own Gemini or OpenAI API key."}</span></label><label className="block"><span className="text-white/60">Visual Progress model</span><select value={visualModel} onChange={(event) => { setVisualModel(event.target.value); setModel(event.target.value); }} className="mt-1 h-11 w-full rounded-md bg-night px-3">{visualModelOptions.map((item) => <option key={item.modelId} value={item.modelId}>{item.displayName}{item.recommended ? " · Recommended" : ""}</option>)}{visualModel === "gemini-2.5-flash" ? <option value="gemini-2.5-flash">Gemini 2.5 Flash · Deprecated</option> : null}</select></label><label className="block"><span className="text-white/60">AI Coach model</span><select value={coachModel} onChange={(event) => setCoachModel(event.target.value)} className="mt-1 h-11 w-full rounded-md bg-night px-3">{coachModelOptions.map((item) => <option key={item.modelId} value={item.modelId}>{item.displayName}{item.recommended ? " · Recommended" : ""}</option>)}{coachModel === "gemini-2.5-flash" ? <option value="gemini-2.5-flash">Gemini 2.5 Flash · Deprecated</option> : null}</select></label>{deprecated ? <button type="button" onClick={() => { setModel("gemini-3.6-flash"); setVisualModel("gemini-3.6-flash"); setCoachModel("gemini-3.6-flash"); }} className="h-10 w-full rounded-md bg-ember/10 text-left text-sm font-semibold text-ember">Use recommended Gemini 3.6 Flash</button> : null}{credentialEditor}{diagnosticAction}<p className="rounded-md bg-night/60 p-3 text-xs text-white/60">Keys are encrypted on the server and never returned, backed up or synced. Gemini Free Tier may allow Google to use submitted content to improve its products; review your provider terms before sending photos.</p>{message ? <p role="status" className={`${deprecated ? "text-ember" : "text-moss"}`}>{message}</p> : null}{mode === "managed" && dialogReadiness !== "ready" ? <p className="rounded-md bg-ember/10 p-3 text-sm text-ember">TCC AI is unavailable for this account. Choose a personal API key instead.</p> : null}</div></ResponsiveDialog>;
 }
 
 function PreferenceToggle({
