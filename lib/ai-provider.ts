@@ -13,6 +13,7 @@ export type AIProviderDiagnostic = {
   code?: string;
   status?: number;
   message?: string;
+  reason?: string;
   details?: string;
   hint?: string;
 };
@@ -115,11 +116,13 @@ export function providerErrorDiagnostic(error: unknown): AIProviderDiagnostic {
   const diagnostic: AIProviderDiagnostic = {};
   const code = [item.code, nested?.code, item.statusText].find((value): value is string => typeof value === "string");
   const message = safeDiagnosticText([item.message, nested?.message, response?.message].find((value): value is string => typeof value === "string"));
+  const reason = safeDiagnosticText([nested?.reason, item.reason, response?.reason].find((value): value is string => typeof value === "string"));
   const details = safeDiagnosticText([nested?.details, item.details, response?.details].find((value): value is string => typeof value === "string"));
   const hint = safeDiagnosticText([nested?.hint, item.hint, response?.hint].find((value): value is string => typeof value === "string"));
   if (code) diagnostic.code = code;
   if (status !== undefined) diagnostic.status = status;
   if (message) diagnostic.message = message;
+  if (reason) diagnostic.reason = reason;
   if (details) diagnostic.details = details;
   if (hint) diagnostic.hint = hint;
   return diagnostic;
@@ -180,6 +183,9 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
       errorCategory: stage === "structured-parsing" ? "parsing" : "provider",
       providerStatus: diagnostic.status,
       providerCode: diagnostic.code,
+      providerMessage: diagnostic.message,
+      providerReason: diagnostic.reason,
+      providerDetails: diagnostic.details,
       geminiErrorCategory,
       retryable,
       ...(stage === "structured-parsing" ? { schemaVersion: 3, missingRequiredFieldCount: 0, invalidFieldCount: 1 } : {})

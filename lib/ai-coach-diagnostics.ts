@@ -19,6 +19,9 @@ type AICoachDiagnosticInput = {
   errorCategory?: AICoachDiagnosticErrorCategory;
   providerStatus?: number;
   providerCode?: string;
+  providerMessage?: string;
+  providerReason?: string;
+  providerDetails?: string;
   geminiErrorCategory?: string;
   retryable?: boolean;
   validationError?: string;
@@ -53,6 +56,18 @@ function safeCode(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const candidate = value.trim();
   return /^[A-Za-z0-9._:-]{1,120}$/.test(candidate) ? candidate : "unclassified";
+}
+
+function safeProviderText(value: string | undefined): string | undefined {
+  if (!value || typeof value !== "string") return undefined;
+  const candidate = value
+    .replace(/(key|token|secret|authorization)\s*[:=]\s*[^,\s]+/gi, "$1=[redacted]")
+    .replace(/data:[^\s]+/gi, "[redacted-data]")
+    .replace(/https?:\/\/[^\s]+/gi, "[redacted-url]")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, 500);
+  return candidate || undefined;
 }
 
 function safeExceptionName(value: unknown, fallback: string): string {
@@ -108,6 +123,9 @@ export function createAICoachDiagnostics(input: {
       ...(details.errorCategory ? { errorCategory: details.errorCategory } : {}),
       ...(typeof details.providerStatus === "number" ? { providerStatus: details.providerStatus } : {}),
       ...(safeCode(details.providerCode) ? { providerCode: safeCode(details.providerCode) } : {}),
+      ...(safeProviderText(details.providerMessage) ? { providerMessage: safeProviderText(details.providerMessage) } : {}),
+      ...(safeProviderText(details.providerReason) ? { providerReason: safeProviderText(details.providerReason) } : {}),
+      ...(safeProviderText(details.providerDetails) ? { providerDetails: safeProviderText(details.providerDetails) } : {}),
       ...(safeCode(details.geminiErrorCategory) ? { geminiErrorCategory: safeCode(details.geminiErrorCategory) } : {}),
       ...(typeof details.retryable === "boolean" ? { retryable: details.retryable } : {}),
       ...(safeCode(details.validationError) ? { validationError: safeCode(details.validationError) } : {}),
