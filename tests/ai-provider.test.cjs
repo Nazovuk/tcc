@@ -3,6 +3,7 @@ const fs = require("node:fs");
 require("./register-typescript.cjs");
 
 const credentials = require("../lib/ai-provider-credentials.ts");
+const providerModule = require("../lib/ai-provider.ts");
 const route = fs.readFileSync("app/api/ai-provider/route.ts", "utf8");
 const provider = fs.readFileSync("lib/ai-provider.ts", "utf8");
 const migration = fs.readFileSync("supabase/migrations/20260802100000_ai_provider_credentials.sql", "utf8");
@@ -16,6 +17,9 @@ const encrypted = credentials.encryptProviderKey("test-provider-key", "gemini-2.
 assert.equal(credentials.decryptProviderKey(encrypted), "test-provider-key", "provider credentials round-trip through AES-GCM");
 delete process.env.AI_PROVIDER_ENCRYPTION_KEY;
 assert.throws(() => credentials.encryptProviderKey("test-provider-key", "gemini-2.5-flash"), /AI_PROVIDER_ENCRYPTION_KEY/, "credential encryption fails closed without the master key");
+
+const diagnostic = providerModule.providerErrorDiagnostic({ status: 401, code: "PERMISSION_DENIED", message: "API key=AIza-secret-value", error: { details: "token: secret-value" } });
+assert.deepEqual(diagnostic, { code: "PERMISSION_DENIED", status: 401, message: "API key=[redacted]", details: "token=[redacted]" }, "provider diagnostics redact credential-like values");
 
 assert.match(route, /GEMINI_API_KEY|personal/);
 assert.match(route, /managedAIEligibility/);
@@ -32,6 +36,9 @@ assert.doesNotMatch(settingsPanel, /Use TCC-managed AI/);
 assert.doesNotMatch(settingsPanel, /App-managed/);
 assert.match(fs.readFileSync(".env.example", "utf8"), /TCC_MANAGED_AI_ENABLED=false/);
 assert.match(route, /upsertStoredProviderCredential/);
+assert.match(route, /operation = "persist-provider-credential"/);
+assert.match(route, /providerErrorDiagnostic/);
+assert.match(route, /AI provider credential operation failed/);
 assert.match(route, /maskProviderKey\(apiKey\)/);
 assert.match(provider, /GoogleGenAI/);
 assert.match(provider, /inlineData/);

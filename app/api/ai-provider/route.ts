@@ -1,6 +1,6 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { deleteStoredProviderCredential, getStoredProviderCredential, maskProviderKey, upsertStoredProviderCredential, type AIProviderName } from "@/lib/ai-provider-credentials";
-import { managedAIEligibility, managedProviderStatus, validateProviderCredential } from "@/lib/ai-provider";
+import { AIProviderError, managedAIEligibility, managedProviderStatus, providerErrorDiagnostic, validateProviderCredential } from "@/lib/ai-provider";
 import { DEFAULT_GEMINI_MODEL, modelDefinition, modelSupportsFeature } from "@/lib/ai/model-registry";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +48,7 @@ export async function POST(request: Request) {
   if (registered && (!modelSupportsFeature(selected, selectedModel, "visual-progress") || !modelSupportsFeature(selected, selectedModel, "ai-coach"))) {
     return response({ ok: false, code: "unsupported-model", message: "This model is not approved for both Visual Progress image analysis and AI Coach reports." }, 400);
   }
+  let operation = "validate-provider";
   try {
     if (mode === "managed") {
       const eligibility = managedAIEligibility(selected, current.id, visualModel, coachModel);
@@ -57,10 +58,12 @@ export async function POST(request: Request) {
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
     if (!apiKey || apiKey.length > 500) return response({ ok: false, code: "invalid-key", message: "Enter a valid provider key." }, 400);
     await validateProviderCredential(selected, apiKey, visualModel);
+    operation = "persist-provider-credential";
     await upsertStoredProviderCredential(current.id, selected, apiKey, visualModel);
     return response({ ok: true, provider: selected, mode, model: visualModel, visualModel, coachModel, masked: maskProviderKey(apiKey) });
   } catch (error) {
-    console.error("AI provider credential operation failed", { operation: mode === "byok" ? "validate-and-store" : "managed-select", provider: selected, code: error instanceof Error ? error.name : "unknown" });
+    const diagnostic = error instanceof AIProviderError ? error.diagnostic : providerErrorDiagnostic(error);
+    console.error("AI provider credential operation failed", { operation, provider: selected, errorType: error instanceof Error ? error.name : "unknown", ...diagnostic });
     return response({ ok: false, code: "provider-error", message: "The selected AI provider needs attention." }, 502);
   }
 }

@@ -8,8 +8,16 @@ export type { AIProviderName } from "@/lib/ai-provider-credentials";
 
 export type AIProviderErrorCode = "not-configured" | "timeout" | "provider-error" | "invalid-response" | "unsupported-model";
 
+export type AIProviderDiagnostic = {
+  code?: string;
+  status?: number;
+  message?: string;
+  details?: string;
+  hint?: string;
+};
+
 export class AIProviderError extends Error {
-  constructor(public readonly code: AIProviderErrorCode, message: string) {
+  constructor(public readonly code: AIProviderErrorCode, message: string, public readonly diagnostic?: AIProviderDiagnostic) {
     super(message);
   }
 }
@@ -82,6 +90,30 @@ function parseJsonText(text: string): unknown {
   try { return JSON.parse(text); } catch { throw new AIProviderError("invalid-response", "The AI provider returned invalid JSON."); }
 }
 
+function safeDiagnosticText(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  return value.replace(/(key|token|secret|authorization)\s*[:=]\s*[^,\s]+/gi, "$1=[redacted]").slice(0, 500);
+}
+
+export function providerErrorDiagnostic(error: unknown): AIProviderDiagnostic {
+  if (!error || typeof error !== "object") return {};
+  const item = error as Record<string, unknown>;
+  const nested = item.error && typeof item.error === "object" ? item.error as Record<string, unknown> : undefined;
+  const response = item.response && typeof item.response === "object" ? item.response as Record<string, unknown> : undefined;
+  const status = [item.status, nested?.status, response?.status].find((value): value is number => typeof value === "number");
+  const diagnostic: AIProviderDiagnostic = {};
+  const code = [item.code, nested?.code, item.statusText].find((value): value is string => typeof value === "string");
+  const message = safeDiagnosticText([item.message, nested?.message, response?.message].find((value): value is string => typeof value === "string"));
+  const details = safeDiagnosticText([nested?.details, item.details, response?.details].find((value): value is string => typeof value === "string"));
+  const hint = safeDiagnosticText([nested?.hint, item.hint, response?.hint].find((value): value is string => typeof value === "string"));
+  if (code) diagnostic.code = code;
+  if (status !== undefined) diagnostic.status = status;
+  if (message) diagnostic.message = message;
+  if (details) diagnostic.details = details;
+  if (hint) diagnostic.hint = hint;
+  return diagnostic;
+}
+
 export async function generateStructuredJson(input: { resolution: AIProviderResolution; system: string; prompt: string; schema: Record<string, unknown>; images?: AIProviderImage[]; fetchImplementation?: typeof fetch }): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -111,7 +143,7 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
   } catch (error) {
     if (error instanceof AIProviderError) throw error;
     if (error instanceof Error && error.name === "AbortError") throw new AIProviderError("timeout", "The AI provider timed out.");
-    throw new AIProviderError("provider-error", "The AI provider request failed.");
+    throw new AIProviderError("provider-error", "The AI provider request failed.", providerErrorDiagnostic(error));
   } finally { clearTimeout(timer); }
 }
 
