@@ -252,8 +252,8 @@ async function providerAndRouteTests() {
     })
   );
   const result = await response.json();
-  assert.equal(response.status, 400);
-  assert.equal(result.code, "CONSENT_REQUIRED");
+  assert.equal(response.status, 401, "anonymous AI Coach requests are rejected before payload or provider handling");
+  assert.equal(result.code, "not-authenticated");
 }
 
 providerAndRouteTests()

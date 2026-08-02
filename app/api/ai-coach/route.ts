@@ -9,7 +9,10 @@ import {
   createAICoachProvider,
   getAICoachProviderConfiguration
 } from "@/lib/ai-coach-provider";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireAuthenticatedUser } from "@/lib/api-auth";
+import { aiRateLimitResponse, consumeAuthenticatedAIRateLimit, recordAISecurityEvent } from "@/lib/ai-request-security";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { normalizeVisualPhotos } from "@/lib/visual-progress";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -20,7 +23,10 @@ const MAX_PHOTO_BYTES = 700_000;
 const MAX_PHOTOS = 6;
 
 function errorResponse(code: AICoachApiError["code"], message: string, status: number): Response {
-  return Response.json({ ok: false, code, message } satisfies AICoachApiError, { status });
+  return Response.json(
+    { ok: false, code, message } satisfies AICoachApiError,
+    { status, headers: { "cache-control": "no-store" } }
+  );
 }
 
 function validPhoto(value: unknown): boolean {
@@ -62,7 +68,41 @@ function validRequest(value: unknown): value is AICoachRequestPayload {
   );
 }
 
-export async function GET(): Promise<Response> {
+async function verifyOwnedCoachPhotos(userId: string, photos: AICoachRequestPayload["photos"]): Promise<Response | undefined> {
+  if (!photos.length) return undefined;
+  const checkInIds = Array.from(new Set(photos.map((photo) => photo.checkInId)));
+  if (!checkInIds.every((id) => /^[A-Za-z0-9_-]{1,128}$/.test(id))) {
+    return errorResponse("INVALID_REQUEST", "The selected progress photos are not valid.", 400);
+  }
+  const { data, error } = await createSupabaseAdminClient()
+    .from("body_measurements")
+    .select("client_id, local_date, photo_metadata")
+    .eq("user_id", userId)
+    .in("client_id", checkInIds);
+  if (error) return errorResponse("PROVIDER_ERROR", "The selected progress photos could not be verified.", 502);
+  const records = new Map((data || []).map((record) => [record.client_id, record]));
+  const owned = photos.every((photo) => {
+    const record = records.get(photo.checkInId);
+    if (!record || record.local_date !== photo.date) return false;
+    const visualPhotos = normalizeVisualPhotos(
+      record.photo_metadata && typeof record.photo_metadata === "object" && "visualPhotos" in record.photo_metadata
+        ? record.photo_metadata.visualPhotos
+        : undefined,
+      record.client_id,
+      record.local_date
+    );
+    const stored = visualPhotos?.[photo.view];
+    return Boolean(stored?.storagePath.startsWith(`${userId}/`));
+  });
+  return owned ? undefined : errorResponse("NOT_FOUND", "The selected progress photos are not available for this account.", 404);
+}
+
+export async function GET(request: Request): Promise<Response> {
+  const authenticated = await requireAuthenticatedUser();
+  if (!authenticated.ok) {
+    recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-coach", request, scope: "ai-coach" });
+    return authenticated.response;
+  }
   const configuration = getAICoachProviderConfiguration();
   return Response.json({
     configured: configuration.configured,
@@ -77,6 +117,11 @@ export async function POST(request: Request): Promise<Response> {
     return errorResponse("REQUEST_TOO_LARGE", "The selected AI Coach data exceeds the request-size limit.", 413);
   }
 
+  const authenticated = await requireAuthenticatedUser();
+  if (!authenticated.ok) {
+    recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-coach", request, scope: "ai-coach" });
+    return authenticated.response;
+  }
   let bodyText: string;
   try {
     bodyText = await request.text();
@@ -97,6 +142,18 @@ export async function POST(request: Request): Promise<Response> {
     return errorResponse("CONSENT_REQUIRED", "Explicit consent and a valid selected-data package are required.", 400);
   }
 
+  const photoOwnershipError = await verifyOwnedCoachPhotos(authenticated.user.id, payload.photos);
+  if (photoOwnershipError) {
+    recordAISecurityEvent("ownership-rejected", { route: "/api/ai-coach", request, scope: "ai-coach" });
+    return photoOwnershipError;
+  }
+
+  const rateLimit = await consumeAuthenticatedAIRateLimit("ai-coach", authenticated.user.id);
+  if (!rateLimit.allowed) {
+    recordAISecurityEvent("rate-limit-rejected", { route: "/api/ai-coach", request, scope: "ai-coach" });
+    return aiRateLimitResponse(rateLimit.retryAfterSeconds);
+  }
+
   const configuration = getAICoachProviderConfiguration();
   if (!configuration.configured) {
     return errorResponse(
@@ -108,13 +165,12 @@ export async function POST(request: Request): Promise<Response> {
 
   const startedAt = Date.now();
   try {
-    let userId: string | undefined;
-    try { userId = (await createSupabaseServerClient().auth.getUser()).data.user?.id; } catch { userId = undefined; }
+    recordAISecurityEvent("provider-started", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
     const generatedAt = new Date().toISOString();
     const report = configuration.mockMode
       ? createMockAICoachReport(payload.snapshot, payload.fingerprint, generatedAt, payload.photos)
       : {
-          ...(await createAICoachProvider().generate(payload, userId)),
+          ...(await createAICoachProvider().generate(payload, authenticated.user.id)),
           id: crypto.randomUUID(),
           generatedAt,
           periodStart: payload.snapshot.currentPeriod.periodStart,
@@ -134,8 +190,10 @@ export async function POST(request: Request): Promise<Response> {
       photoCount: payload.photos.length,
       categories: payload.snapshot.selectedCategories
     });
+    recordAISecurityEvent("provider-succeeded", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
     return Response.json({ ok: true, report, cached: false });
   } catch (error) {
+    recordAISecurityEvent("provider-failed", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
     if (error instanceof AICoachProviderError) {
       return errorResponse(error.code, error.message, error.code === "PROVIDER_TIMEOUT" ? 504 : 502);
     }

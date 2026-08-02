@@ -1,0 +1,91 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+require("./register-typescript.cjs");
+
+const {
+  createInMemoryAuthenticatedRateLimiter,
+  recordAISecurityEvent
+} = require("../lib/ai-request-security.ts");
+const aiCoachRoute = require("../app/api/ai-coach/route.ts");
+const visualProgressRoute = require("../app/api/visual-progress/analyse/route.ts");
+const aiProviderRoute = require("../app/api/ai-provider/route.ts");
+
+async function main() {
+  let now = 0;
+  const limiter = createInMemoryAuthenticatedRateLimiter(() => now);
+  for (let index = 0; index < 5; index += 1) {
+    assert.equal((await limiter.consume("ai-coach", "user-a")).allowed, true);
+  }
+  const rejected = await limiter.consume("ai-coach", "user-a");
+  assert.equal(rejected.allowed, false, "authenticated AI Coach requests receive a bounded temporary limit");
+  assert.equal(rejected.implementation, "in-memory-non-durable");
+  assert.equal(rejected.retryAfterSeconds, 600);
+  assert.equal((await limiter.consume("ai-coach", "user-b")).allowed, true, "limits remain tied to the authenticated identity");
+  now += 600_000;
+  assert.equal((await limiter.consume("ai-coach", "user-a")).allowed, true, "a new time window allows the authenticated user again");
+
+  const events = [];
+  const originalInfo = console.info;
+  console.info = (...values) => events.push(values);
+  try {
+    recordAISecurityEvent("unauthenticated-attempt", {
+      route: "/api/ai-coach",
+      request: new Request("https://example.test/api/ai-coach", { headers: { authorization: "Bearer secret-token", "x-request-id": "request-123" } }),
+      scope: "ai-coach"
+    });
+  } finally {
+    console.info = originalInfo;
+  }
+  const serializedEvent = JSON.stringify(events);
+  assert.match(serializedEvent, /unauthenticated-attempt/);
+  assert.doesNotMatch(serializedEvent, /secret-token|authorization/i, "security telemetry never includes request credentials");
+
+  const anonymousCoach = await aiCoachRoute.POST(new Request("https://example.test/api/ai-coach", { method: "POST", body: "{}" }));
+  assert.equal(anonymousCoach.status, 401, "anonymous requests cannot reach AI Coach provider resolution");
+  const anonymousVisual = await visualProgressRoute.POST(new Request("https://example.test/api/visual-progress/analyse", { method: "POST", body: "{}" }));
+  assert.equal(anonymousVisual.status, 401, "anonymous requests cannot reach Visual Progress provider resolution");
+  const anonymousProvider = await aiProviderRoute.POST(new Request("https://example.test/api/ai-provider", { method: "POST", body: "{}" }));
+  assert.equal(anonymousProvider.status, 401, "anonymous requests cannot validate or persist personal provider credentials");
+
+  const auth = fs.readFileSync("lib/api-auth.ts", "utf8");
+  const coach = fs.readFileSync("app/api/ai-coach/route.ts", "utf8");
+  const visual = fs.readFileSync("app/api/visual-progress/analyse/route.ts", "utf8");
+  const provider = fs.readFileSync("app/api/ai-provider/route.ts", "utf8");
+  const callback = fs.readFileSync("app/auth/callback/route.ts", "utf8");
+
+  assert.match(auth, /auth\.getUser\(\)/, "the canonical guard server-confirms the current user");
+  assert.match(auth, /status: 401/);
+  assert.doesNotMatch(auth, /getSession\(/, "the guard does not trust an unverified browser session");
+  assert.ok(coach.indexOf("requireAuthenticatedUser") < coach.indexOf("await request.text()"), "AI Coach authenticates before reading the provider payload");
+  assert.match(coach, /verifyOwnedCoachPhotos/);
+  assert.match(coach, /\.eq\("user_id", userId\)/);
+  assert.match(coach, /storagePath\.startsWith\(`\$\{userId\}\/`\)/);
+  assert.match(coach, /consumeAuthenticatedAIRateLimit\("ai-coach", authenticated\.user\.id\)/);
+  assert.match(visual, /requireAuthenticatedUser/);
+  assert.ok(visual.indexOf("requireAuthenticatedUser") < visual.indexOf("await request.text()"), "Visual Progress authenticates before parsing analysis input");
+  assert.match(visual, /\.eq\("user_id", authenticated\.user\.id\)/);
+  assert.match(visual, /consumeAuthenticatedAIRateLimit\("visual-progress", authenticated\.user\.id\)/);
+  assert.match(provider, /requireAuthenticatedUser/);
+  assert.match(provider, /getStoredProviderCredential\(current\.id/);
+  assert.match(provider, /upsertStoredProviderCredential\(current\.id/);
+  assert.match(provider, /deleteStoredProviderCredential\(current\.id/);
+  assert.match(provider, /consumeAuthenticatedAIRateLimit\("provider-validation", current\.id\)/);
+  assert.match(provider, /managedAIEligibility\(selected, current\.id/);
+  assert.match(coach, /recordAISecurityEvent\("provider-started"/);
+  assert.match(visual, /recordAISecurityEvent\("provider-succeeded"/);
+  assert.match(provider, /recordAISecurityEvent\("provider-failed"/);
+  assert.doesNotMatch(fs.readFileSync("lib/ai-request-security.ts", "utf8"), /console\.info\([^\n]*userId/, "security events do not log user identifiers");
+
+  assert.equal(fs.existsSync("app/api/google-health/test/authorize/route.ts"), false, "obsolete unauthenticated proof authorization is removed");
+  assert.equal(fs.existsSync("app/api/google-health/test/route.ts"), false, "obsolete proof identity route is removed");
+  assert.equal(fs.existsSync("app/api/google-health/test/data/route.ts"), false, "obsolete proof data route is removed");
+  assert.doesNotMatch(callback, /google-health-proof/, "the callback no longer dispatches a production proof flow");
+  assert.match(callback, /googleHealthConnect/, "the authenticated production connection flow remains intact");
+
+  console.log("AI request authentication and abuse-surface tests passed");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

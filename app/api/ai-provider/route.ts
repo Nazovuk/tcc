@@ -1,4 +1,5 @@
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireAuthenticatedUser } from "@/lib/api-auth";
+import { aiRateLimitResponse, consumeAuthenticatedAIRateLimit, recordAISecurityEvent } from "@/lib/ai-request-security";
 import { deleteStoredProviderCredential, getStoredProviderCredential, maskProviderKey, upsertStoredProviderCredential, type AIProviderName } from "@/lib/ai-provider-credentials";
 import { AIProviderError, managedAIEligibility, managedProviderStatus, providerErrorDiagnostic, validateProviderCredential } from "@/lib/ai-provider";
 import { DEFAULT_GEMINI_MODEL, modelDefinition, modelSupportsFeature } from "@/lib/ai/model-registry";
@@ -9,15 +10,13 @@ function response(body: Record<string, unknown>, status = 200) { return Response
 function provider(value: unknown): AIProviderName | undefined { return value === "gemini" || value === "openai" ? value : undefined; }
 function model(value: unknown, selected: AIProviderName): string { const candidate = typeof value === "string" ? value.trim() : ""; return /^[A-Za-z0-9._:-]{1,120}$/.test(candidate) ? candidate : selected === "gemini" ? DEFAULT_GEMINI_MODEL : "gpt-4.1-mini"; }
 
-async function user() {
-  const client = createSupabaseServerClient();
-  const { data, error } = await client.auth.getUser();
-  return error || !data.user ? undefined : data.user;
-}
-
-export async function GET() {
-  const current = await user();
-  if (!current) return response({ ok: false, code: "not-authenticated", message: "Sign in to manage AI provider settings." }, 401);
+export async function GET(request: Request) {
+  const authenticated = await requireAuthenticatedUser();
+  if (!authenticated.ok) {
+    recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-provider", request, scope: "provider-validation" });
+    return authenticated.response;
+  }
+  const current = authenticated.user;
   const rawManaged = managedProviderStatus();
   const managed = Object.fromEntries((['gemini', 'openai'] as const).map((item) => { const raw = rawManaged[item] as { model: string; visualModel?: string; coachModel?: string }; const eligibility = managedAIEligibility(item, current.id, raw.visualModel || raw.model, raw.coachModel || raw.model); return [item, { ...rawManaged[item], configured: eligibility.ready, available: eligibility.globallyEnabled && eligibility.currentUserEntitled, status: eligibility.ready ? "Available" : eligibility.reason === "needs-attention" ? "Needs attention" : "Not available" }]; }));
   const personal = await Promise.all(((["gemini", "openai"] as const)).map(async (item) => {
@@ -30,8 +29,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const current = await user();
-  if (!current) return response({ ok: false, code: "not-authenticated", message: "Sign in to manage AI provider settings." }, 401);
+  const authenticated = await requireAuthenticatedUser();
+  if (!authenticated.ok) {
+    recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-provider", request, scope: "provider-validation" });
+    return authenticated.response;
+  }
+  const current = authenticated.user;
   let body: Record<string, unknown>;
   try { body = JSON.parse(await request.text()) as Record<string, unknown>; } catch { return response({ ok: false, code: "invalid-request", message: "The provider settings were not valid." }, 400); }
   const selected = provider(body.provider);
@@ -57,20 +60,32 @@ export async function POST(request: Request) {
     }
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
     if (!apiKey || apiKey.length > 500) return response({ ok: false, code: "invalid-key", message: "Enter a valid provider key." }, 400);
+    const rateLimit = await consumeAuthenticatedAIRateLimit("provider-validation", current.id);
+    if (!rateLimit.allowed) {
+      recordAISecurityEvent("rate-limit-rejected", { route: "/api/ai-provider", request, provider: selected, scope: "provider-validation" });
+      return aiRateLimitResponse(rateLimit.retryAfterSeconds);
+    }
+    recordAISecurityEvent("provider-started", { route: "/api/ai-provider", request, provider: selected, scope: "provider-validation" });
     await validateProviderCredential(selected, apiKey, visualModel);
     operation = "persist-provider-credential";
     await upsertStoredProviderCredential(current.id, selected, apiKey, visualModel);
+    recordAISecurityEvent("provider-succeeded", { route: "/api/ai-provider", request, provider: selected, scope: "provider-validation" });
     return response({ ok: true, provider: selected, mode, model: visualModel, visualModel, coachModel, masked: maskProviderKey(apiKey) });
   } catch (error) {
     const diagnostic = error instanceof AIProviderError ? error.diagnostic : providerErrorDiagnostic(error);
     console.error("AI provider credential operation failed", { operation, provider: selected, errorType: error instanceof Error ? error.name : "unknown", ...diagnostic });
+    recordAISecurityEvent("provider-failed", { route: "/api/ai-provider", request, provider: selected, scope: "provider-validation" });
     return response({ ok: false, code: "provider-error", message: "The selected AI provider needs attention." }, 502);
   }
 }
 
 export async function DELETE(request: Request) {
-  const current = await user();
-  if (!current) return response({ ok: false, code: "not-authenticated", message: "Sign in to manage AI provider settings." }, 401);
+  const authenticated = await requireAuthenticatedUser();
+  if (!authenticated.ok) {
+    recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-provider", request, scope: "provider-validation" });
+    return authenticated.response;
+  }
+  const current = authenticated.user;
   let body: Record<string, unknown> = {};
   try { body = JSON.parse(await request.text()) as Record<string, unknown>; } catch { /* Empty body removes the selected default only. */ }
   const selected = provider(body.provider);

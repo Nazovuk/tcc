@@ -12,13 +12,13 @@ Apply `supabase/migrations/20260801120000_google_health_weight_samples.sql` in t
 
 The first successful sync reads up to 90 days. Later syncs use an eight-day overlap and extend the window when either the daily snapshot or weight sample cursor is older. A disconnect removes authorization only; already imported weight observations remain available and are labelled as no longer updating until reconnection.
 
-TCC's production Google Health connection is separate from ordinary Google sign-in and from the diagnostic proof routes.
+TCC's production Google Health connection is separate from ordinary Google sign-in.
 
 ## OAuth flow
 
 `GET /api/google-health/connect` requires an existing TCC session, then starts Supabase Google OAuth with the four canonical Google Health scopes and offline consent parameters. The shared callback identifies the `google-health-connect` marker, requires a provider access token and refresh token, confirms all scopes through Google's token-info endpoint, encrypts the refresh token, and verifies the access token with Google Health identity.
 
-The proof routes under `/api/google-health/test` remain isolated diagnostics. They use a one-time encrypted cookie and are not exposed by the Settings UI.
+The temporary Google Health proof routes were removed after production connectivity was established. TCC uses only the authenticated production connection and sync routes.
 
 ## Token lifecycle
 
@@ -51,4 +51,4 @@ Set these for Production and Preview only. Never expose them through `NEXT_PUBLI
 
 ## Deployment and reconnects
 
-Deploy only after the migration is applied and all four variables are present. A user whose Google refresh token is revoked sees a reconnect action. Future work may remove the temporary proof routes after the production connection has remained stable; no background sync or health-data persistence is part of this implementation.
+Deploy only after the migration is applied and all four variables are present. A user whose Google refresh token is revoked sees a reconnect action. No background sync or health-data persistence is part of this implementation.

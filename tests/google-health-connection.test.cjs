@@ -88,7 +88,7 @@ async function run() {
   assert.match(connectRoute, /prompt: "consent"/);
   assert.match(connectRoute, /supabase\.auth\.getUser\(\)/, "connect requires an authenticated TCC user");
   assert.match(callback, /google-health-connect/, "callback distinguishes the production connection flow");
-  assert.match(callback, /if \(!googleHealthProof && !googleHealthConnect\) return redirectWithStatus\(request, next, "profile-error"\)/, "only ordinary sign-in is blocked by an unrelated profile upsert failure");
+  assert.match(callback, /if \(!googleHealthConnect\) return redirectWithStatus\(request, next, "profile-error"\)/, "only the authenticated production connection flow may continue after an unrelated profile upsert failure");
   assert.match(callback, /provider_refresh_token/, "missing provider refresh tokens block persistence");
   assert.match(callback, /google-health-reconnect-required/, "production connection reports a missing refresh token without persistence");
   assert.match(callback, /missingGoogleHealthScopes/, "missing scopes block persistence");

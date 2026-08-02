@@ -163,11 +163,14 @@ export interface AICoachApiSuccess {
 export interface AICoachApiError {
   ok: false;
   code:
+    | "not-authenticated"
+    | "rate-limited"
     | "AI_DISABLED"
     | "CONSENT_REQUIRED"
     | "NOT_CONFIGURED"
     | "REQUEST_TOO_LARGE"
     | "INVALID_REQUEST"
+    | "NOT_FOUND"
     | "PROVIDER_TIMEOUT"
     | "PROVIDER_ERROR"
     | "INVALID_PROVIDER_RESPONSE";

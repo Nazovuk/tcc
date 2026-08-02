@@ -2,7 +2,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { safeAuthRedirectPath } from "@/lib/auth";
 import { getGoogleGrantedScopes, requestGoogleHealthIdentity } from "@/lib/google-health/client";
 import { isGoogleHealthConnectionConfigured, markGoogleHealthConnection, missingGoogleHealthScopes, upsertGoogleHealthConnection } from "@/lib/google-health/connection";
-import { isGoogleHealthProofConfigured, storeGoogleHealthProofSession } from "@/lib/google-health/proof-session";
 import { encryptGoogleHealthRefreshToken } from "@/lib/google-health/token-vault";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -34,7 +33,6 @@ function profileUpsertDiagnostic(error: { code?: unknown; details?: unknown; hin
 export async function GET(request: NextRequest) {
   const capability = getSupabaseCapability();
   const next = safeAuthRedirectPath(request.nextUrl.searchParams.get("next"));
-  const googleHealthProof = request.nextUrl.searchParams.get("google-health-proof") === "1";
   const googleHealthConnect = request.nextUrl.searchParams.get("google-health-connect") === "1";
   if (!capability.configured) return redirectWithStatus(request, next, "unavailable");
   if (request.nextUrl.searchParams.get("error")) return redirectWithStatus(request, next, "error");
@@ -54,25 +52,11 @@ export async function GET(request: NextRequest) {
       { onConflict: "user_id", ignoreDuplicates: true }
     );
     if (profileError) {
-      if (!googleHealthProof && !googleHealthConnect) return redirectWithStatus(request, next, "profile-error");
+      if (!googleHealthConnect) return redirectWithStatus(request, next, "profile-error");
       console.error(
-        googleHealthConnect
-          ? "[google-health] profile upsert failed during connection"
-          : "[google-health] profile upsert failed during proof",
+        "[google-health] profile upsert failed during connection",
         profileUpsertDiagnostic(profileError)
       );
-    }
-    if (googleHealthProof) {
-      if (!isGoogleHealthProofConfigured() || !data.session?.provider_token) {
-        console.error("[google-health] proof authorization did not return a usable provider token");
-        return redirectWithStatus(request, next, "google-health-proof-error");
-      }
-      storeGoogleHealthProofSession(data.user.id, data.session.provider_token);
-      console.info("[google-health] proof authorization completed", {
-        providerRefreshTokenAvailable: Boolean(data.session.provider_refresh_token),
-        providerTokenAvailable: true
-      });
-      return NextResponse.redirect(new URL("/api/google-health/test/data", request.url));
     }
     if (googleHealthConnect) {
       if (!isGoogleHealthConnectionConfigured()) return redirectWithStatus(request, next, "google-health-configuration-error");

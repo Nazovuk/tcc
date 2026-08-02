@@ -114,26 +114,13 @@ async function dataProofTests() {
 }
 
 verifyRequestForwarding().then(dataProofTests).then(() => {
-  const authorizeRoute = fs.readFileSync("app/api/google-health/test/authorize/route.ts", "utf8");
-  const proofRoute = fs.readFileSync("app/api/google-health/test/route.ts", "utf8");
   const callback = fs.readFileSync("app/auth/callback/route.ts", "utf8");
-  const dataRoute = fs.readFileSync("app/api/google-health/test/data/route.ts", "utf8");
   const accountSettings = fs.readFileSync("components/account-settings.tsx", "utf8");
-  assert.match(authorizeRoute, /signInWithOAuth\(/, "proof reuses Supabase Google OAuth");
-  assert.match(authorizeRoute, /GOOGLE_HEALTH_PROOF_SCOPE/, "proof uses the official Health scope");
-  assert.match(authorizeRoute, /access_type:\s*"offline"/, "proof requests an offline-capable OAuth grant");
-  assert.match(authorizeRoute, /include_granted_scopes:\s*"true"/, "proof asks Google to include all granted Health scopes");
-  assert.match(authorizeRoute, /prompt:\s*"consent"/, "proof forces Google to show renewed consent");
-  assert.match(proofRoute, /supabase\.auth\.getUser\(\)/, "proof route requires an authenticated user");
-  assert.match(proofRoute, /consumeGoogleHealthProofSession/, "provider token remains server-only and single-use");
-  assert.match(callback, /storeGoogleHealthProofSession/, "callback receives the provider token server-side");
-  assert.match(callback, /if \(!googleHealthProof && !googleHealthConnect\) return redirectWithStatus\(request, next, "profile-error"\)/, "ordinary sign-in retains mandatory profile creation while both Health flows continue");
-  assert.match(callback, /profile upsert failed during proof/, "proof path records a safe profile diagnostic instead of blocking");
+  assert.equal(fs.existsSync("app/api/google-health/test/authorize/route.ts"), false, "temporary proof authorization route is removed from production");
+  assert.equal(fs.existsSync("app/api/google-health/test/route.ts"), false, "temporary proof identity route is removed from production");
+  assert.equal(fs.existsSync("app/api/google-health/test/data/route.ts"), false, "temporary proof data route is removed from production");
+  assert.match(callback, /if \(!googleHealthConnect\) return redirectWithStatus\(request, next, "profile-error"\)/, "ordinary sign-in retains mandatory profile creation while the production connection continues");
   assert.match(callback, /profile upsert failed during connection/, "production connection records the same safe diagnostic instead of blocking");
-  assert.match(callback, /providerRefreshTokenAvailable/, "proof logging records refresh-token availability without logging its value");
-  assert.match(callback, /api\/google-health\/test\/data/, "callback directs the one-time token to the data proof");
-  assert.match(dataRoute, /consumeGoogleHealthProofSession/, "data proof consumes and invalidates the one-time cookie");
-  assert.match(dataRoute, /getGoogleGrantedScopes/, "data proof verifies granted OAuth scopes server-side");
   assert.doesNotMatch(accountSettings, /include_granted_scopes|access_type:\s*["']offline["']|prompt:\s*["']consent["']/, "ordinary TCC Google sign-in keeps its existing OAuth options");
   console.log("google health proof tests passed");
 }).catch((error) => {
