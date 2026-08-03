@@ -11,13 +11,13 @@ const centimetresPerInch = 2.54;
 
 type MeasurementDraft = Record<"date" | "bodyWeight" | "waist" | "neck" | "chest" | "hip" | "leftUpperArm" | "rightUpperArm" | "leftThigh" | "rightThigh" | "bodyFat", string>;
 type AutomaticWeight = { measuredAt: string; weightKg: number };
-type MeasurementEditorProps = { state: AppState; measurement?: BodyMeasurement; onSave: (measurement: BodyMeasurement) => void | Promise<void>; onCancel: () => void; onGuidanceDismissedChange?: (dismissed: boolean) => void };
+type MeasurementEditorProps = { state: AppState; measurement?: BodyMeasurement; onSave: (measurement: BodyMeasurement) => void | Promise<void>; onMeasurementsSaved?: (measurement: BodyMeasurement) => void | Promise<void>; onCancel: () => void; onGuidanceDismissedChange?: (dismissed: boolean) => void };
 
 function todayDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function MeasurementEntryEditor({ state, measurement, onSave, onCancel, onGuidanceDismissedChange }: MeasurementEditorProps) {
+export function MeasurementEntryEditor({ state, measurement, onSave, onMeasurementsSaved, onCancel, onGuidanceDismissedChange }: MeasurementEditorProps) {
   const preferences = effectiveUnitPreferences(state);
   const weightMultiplier = preferences.weightUnit === "lb" ? 1 / kilogramsPerPound : 1;
   const measurementMultiplier = preferences.measurementUnit === "in" ? 1 / centimetresPerInch : 1;
@@ -83,11 +83,12 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onCancel, o
 
   async function uploadPhotos(checkInId: string, photos: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>, measurement: { date: string; bodyWeightKg: number; waistCm: number }) {
     const uploaded: Partial<Record<ProgressPhotoView, VisualCheckInPhoto>> = {};
-    let serverCreatedCheckIn = false;
-    try {
-      for (const view of ["front", "side", "back"] as const) {
-        const draftPhoto = photos[view];
-        if (!draftPhoto) continue;
+    const failed: ProgressPhotoView[] = [];
+    const failedMessages: string[] = [];
+    for (const view of ["front", "side", "back"] as const) {
+      const draftPhoto = photos[view];
+      if (!draftPhoto) continue;
+      try {
         const form = new FormData();
         form.set("file", draftPhoto.file);
         form.set("date", measurement.date);
@@ -97,14 +98,12 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onCancel, o
         const payload = await response.json().catch(() => ({})) as { photo?: VisualCheckInPhoto; createdCheckIn?: boolean; error?: { message?: string } };
         if (!response.ok || !payload.photo) throw new Error(payload.error?.message || "A private photo could not be saved.");
         uploaded[view] = payload.photo;
-        serverCreatedCheckIn = serverCreatedCheckIn || Boolean(payload.createdCheckIn);
+      } catch (reason) {
+        failed.push(view);
+        failedMessages.push(`${view}: ${reason instanceof Error ? reason.message : "The photo could not be saved."}`);
       }
-      return uploaded;
-    } catch (reason) {
-      const uploadedViews = Object.keys(uploaded);
-      await Promise.all(uploadedViews.map((view, index) => fetch(`/api/body-checkins/${encodeURIComponent(checkInId)}/photos/${view}${serverCreatedCheckIn && index === uploadedViews.length - 1 ? "?cleanupCheckIn=1" : ""}`, { method: "DELETE" }).catch(() => undefined)));
-      throw reason;
     }
+    return { uploaded, failed, failedMessages };
   }
 
   async function save() {
@@ -131,13 +130,13 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onCancel, o
       const id = measurement?.id || crypto.randomUUID();
       const canonicalWeightKg = weight / weightMultiplier;
       const canonicalWaistCm = waist / measurementMultiplier;
-      const visualPhotos = await uploadPhotos(id, photoDraft, { date: draft.date, bodyWeightKg: canonicalWeightKg, waistCm: canonicalWaistCm });
+      const hasDraftPhotos = Object.keys(photoDraft).length > 0;
       for (const view of removedPhotos) {
         await fetch(`/api/body-checkins/${encodeURIComponent(id)}/photos/${view}`, { method: "DELETE" });
       }
-      const nextVisualPhotos = { ...savedPhotos, ...visualPhotos };
-      removedPhotos.forEach((view) => { delete nextVisualPhotos[view]; });
-      await onSave({
+      const baseVisualPhotos = { ...savedPhotos };
+      removedPhotos.forEach((view) => { delete baseVisualPhotos[view]; });
+      const baseMeasurement: BodyMeasurement = {
         id,
         date: draft.date,
         bodyWeightKg: canonicalWeightKg,
@@ -151,11 +150,23 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onCancel, o
         rightThighCm: rightThigh === undefined ? undefined : rightThigh / measurementMultiplier,
         bodyFatPct: bodyFat,
         notes: notes.trim() || undefined,
-        visualPhotos: Object.keys(nextVisualPhotos).length ? nextVisualPhotos : undefined,
+        visualPhotos: Object.keys(baseVisualPhotos).length ? baseVisualPhotos : undefined,
         createdAt: measurement?.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         visualComparison: measurement?.visualComparison
-      });
+      };
+      if (hasDraftPhotos) await onMeasurementsSaved?.(baseMeasurement);
+      const photoResult = hasDraftPhotos ? await uploadPhotos(id, photoDraft, { date: draft.date, bodyWeightKg: canonicalWeightKg, waistCm: canonicalWaistCm }) : { uploaded: {}, failed: [], failedMessages: [] };
+      const nextVisualPhotos = { ...baseVisualPhotos, ...photoResult.uploaded };
+      removedPhotos.forEach((view) => { delete nextVisualPhotos[view]; });
+      const finalMeasurement = { ...baseMeasurement, visualPhotos: Object.keys(nextVisualPhotos).length ? nextVisualPhotos : undefined };
+      if (!hasDraftPhotos || photoResult.failed.length === 0) await onSave(finalMeasurement);
+      else await onMeasurementsSaved?.(finalMeasurement);
+      if (Object.keys(photoResult.uploaded).length) {
+        setSavedPhotos((current) => ({ ...current, ...photoResult.uploaded }));
+        setPhotoDraft((current) => { const next = { ...current }; Object.keys(photoResult.uploaded).forEach((view) => { delete next[view as ProgressPhotoView]; }); return next; });
+      }
+      if (photoResult.failed.length) setError(`Measurements saved, but ${photoResult.failedMessages.join("; ")} Retake or remove the failed photo and try again.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Enter valid measurement values.");
     } finally {

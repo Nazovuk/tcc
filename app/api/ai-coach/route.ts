@@ -17,7 +17,7 @@ import { normalizeVisualPhotos } from "@/lib/visual-progress";
 import { createAICoachDiagnostics, type AICoachDiagnostics } from "@/lib/ai-coach-diagnostics";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const MAX_REQUEST_BYTES = 4_500_000;
 const MAX_SNAPSHOT_BYTES = 250_000;

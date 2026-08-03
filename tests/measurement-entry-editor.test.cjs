@@ -20,5 +20,15 @@ assert.match(page, /bodyMeasurements: normalizeBodyCheckIns\(migrated\.bodyMeasu
 assert.match(page, />Add Check-in</, "Body exposes the unified check-in action");
 assert.match(editor, /Notes/, "the unified editor includes notes");
 assert.match(editor, /VisualPhotoSlots/, "the unified editor includes camera-first visual photos");
+assert.match(editor, /Measurements saved, but/, "optional photo failure does not discard valid measurements");
+assert.match(editor, /photoResult\.failedMessages/, "failed photo views remain actionable");
+assert.match(editor, /onMeasurementsSaved/, "measurements persist without closing the dialog before optional photo uploads complete");
+assert.match(editor, /if \(!hasDraftPhotos \|\| photoResult\.failed\.length === 0\) await onSave/, "partial photo failures keep the editor open for recovery");
+assert.match(editor, /setPhotoDraft\(\(current\) =>/, "successful photo drafts transition out of Draft state");
+assert.match(fs.readFileSync("components/visual-photo-slots.tsx", "utf8"), /grid grid-cols-1 gap-3 min-\[480px\]:grid-cols-3/);
+assert.match(fs.readFileSync("components/visual-photo-slots.tsx", "utf8"), /min-h-11 w-full.*Retake/);
+assert.match(fs.readFileSync("components/visual-photo-slots.tsx", "utf8"), /HEIC\/HEIF/);
+assert.match(fs.readFileSync("app/api/body-checkins/[checkInId]/photos/[view]/route.ts", "utf8"), /\[tcc-body-checkin\]/);
+assert.match(fs.readFileSync("supabase/migrations/20260803100000_body_checkin_photo_service_role_grants.sql", "utf8"), /grant select, insert, update, delete/);
 
 console.log("measurement entry editor tests passed");

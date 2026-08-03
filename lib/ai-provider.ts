@@ -28,7 +28,8 @@ export type AIProviderImage = { mimeType: "image/jpeg" | "image/png" | "image/we
 export type AIProviderResolution = { provider: AIProviderName; model: string; apiKey: string; source: "personal" | "managed" };
 export type ManagedAIEligibility = { globallyEnabled: boolean; providerConfigured: boolean; currentUserEntitled: boolean; quotaAvailable: boolean; ready: boolean; reason: "available" | "not-enabled" | "provider-not-configured" | "not-entitled" | "quota-reached" | "needs-attention" };
 
-const timeoutMs = 25_000;
+const DEFAULT_PROVIDER_TIMEOUT_MS = 25_000;
+const GEMINI_PROVIDER_TIMEOUT_MS = 55_000;
 
 function modelFor(provider: AIProviderName, feature: AIModelFeature = "ai-coach"): string {
   if (provider === "gemini") {
@@ -130,6 +131,7 @@ export function providerErrorDiagnostic(error: unknown): AIProviderDiagnostic {
 
 export async function generateStructuredJson(input: { resolution: AIProviderResolution; system: string; prompt: string; schema: Record<string, unknown>; images?: AIProviderImage[]; fetchImplementation?: typeof fetch; diagnostics?: AICoachDiagnostics }): Promise<unknown> {
   const controller = new AbortController();
+  const timeoutMs = input.resolution.provider === "gemini" ? GEMINI_PROVIDER_TIMEOUT_MS : DEFAULT_PROVIDER_TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const startedAt = Date.now();
   let stage: "gemini-request" | "gemini-response" | "structured-parsing" = "gemini-request";
