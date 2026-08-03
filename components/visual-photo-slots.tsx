@@ -3,6 +3,7 @@
 import { Camera, RotateCcw, SwitchCamera, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
+import { privateCheckInPhotoUrl } from "@/lib/private-checkin-photos";
 import type { ProgressPhotoView, VisualCheckInPhoto } from "@/lib/types";
 
 export type PreparedVisualPhoto = { view: ProgressPhotoView; file: File; previewUrl: string; width: number; height: number };
@@ -23,7 +24,7 @@ async function preparePhoto(view: ProgressPhotoView, source: File | Blob): Promi
   return { view, file: new File([blob], `${view}.jpg`, { type: "image/jpeg" }), previewUrl: URL.createObjectURL(blob), width: canvas.width, height: canvas.height };
 }
 
-export function VisualPhotoSlots({ value, savedPhotos = {}, onChange, onRemoveSaved, guidanceDismissed = false, onGuidanceDismissedChange }: { value: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>; savedPhotos?: Partial<Record<ProgressPhotoView, VisualCheckInPhoto>>; onChange: (next: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>) => void; onRemoveSaved?: (view: ProgressPhotoView) => void; guidanceDismissed?: boolean; onGuidanceDismissedChange?: (dismissed: boolean) => void }) {
+export function VisualPhotoSlots({ value, savedPhotos = {}, checkInId, onChange, onRemoveSaved, guidanceDismissed = false, onGuidanceDismissedChange }: { value: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>; savedPhotos?: Partial<Record<ProgressPhotoView, VisualCheckInPhoto>>; checkInId?: string; onChange: (next: Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>) => void; onRemoveSaved?: (view: ProgressPhotoView) => void; guidanceDismissed?: boolean; onGuidanceDismissedChange?: (dismissed: boolean) => void }) {
   const [guidanceOpen, setGuidanceOpen] = useState(false);
   const [acknowledged, setAcknowledged] = useState(guidanceDismissed);
   const [dontShowAgain, setDontShowAgain] = useState(guidanceDismissed);
@@ -87,7 +88,7 @@ export function VisualPhotoSlots({ value, savedPhotos = {}, onChange, onRemoveSa
         const draft = value[view];
         const saved = savedPhotos[view];
         return <div key={view} className="space-y-1">
-          {draft ? <div className="relative aspect-[3/4] overflow-hidden rounded-md bg-night"><img src={draft.previewUrl} alt={`${labels[view]} draft preview`} className="h-full w-full object-cover" /><span className="absolute bottom-1 left-1 rounded bg-night/80 px-1.5 py-0.5 text-[10px] text-aqua">Draft</span></div> : saved ? <SavedPhoto view={view} photo={saved} onView={(url) => setPreview({ view, url, title: `${labels[view]} saved photo` })} onReplace={() => setCameraView(view)} onRemove={() => onRemoveSaved?.(view)} /> : <button type="button" onClick={() => requestPhoto(view)} className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-white/20 bg-night/50 text-xs font-semibold text-white/65"><Camera size={20} className="text-aqua" />{labels[view]}<span className="text-aqua">Take photo</span></button>}
+          {draft ? <div className="relative aspect-[3/4] overflow-hidden rounded-md bg-night"><img src={draft.previewUrl} alt={`${labels[view]} draft preview`} className="h-full w-full object-cover" /><span className="absolute bottom-1 left-1 rounded bg-night/80 px-1.5 py-0.5 text-[10px] text-aqua">Draft</span></div> : saved ? <SavedPhoto checkInId={checkInId} view={view} onView={(url) => setPreview({ view, url, title: `${labels[view]} saved photo` })} onReplace={() => setCameraView(view)} onRemove={() => onRemoveSaved?.(view)} /> : <button type="button" onClick={() => requestPhoto(view)} className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-white/20 bg-night/50 text-xs font-semibold text-white/65"><Camera size={20} className="text-aqua" />{labels[view]}<span className="text-aqua">Take photo</span></button>}
           {draft ? <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setCameraView(view)} className="min-h-11 w-full rounded-md bg-white/[0.08] px-2 text-xs font-semibold">Retake</button><button type="button" onClick={() => removeDraft(view)} className="min-h-11 w-full rounded-md bg-ember/10 px-2 text-xs font-semibold text-ember">Remove</button></div> : saved ? <p className="text-center text-[11px] text-white/45">Saved {labels[view].toLowerCase()} view</p> : null}
           <input data-photo-view={view} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) void acceptFile(view, file); event.currentTarget.value = ""; }} />
         </div>;
@@ -103,10 +104,12 @@ export function VisualPhotoSlots({ value, savedPhotos = {}, onChange, onRemoveSa
   </div>;
 }
 
-function SavedPhoto({ view, photo, onView, onReplace, onRemove }: { view: ProgressPhotoView; photo: VisualCheckInPhoto; onView: (url: string) => void; onReplace: () => void; onRemove: () => void }) {
-  const [url, setUrl] = useState("");
-  useEffect(() => { let active = true; fetch(`/api/body-checkins/${encodeURIComponent(photo.storagePath.split("/").at(-3) || "")}/photos/${view}`, { cache: "no-store" }).then((response) => response.ok ? response.json() as Promise<{ signedUrl: string }> : Promise.reject(new Error("unavailable"))).then((payload) => { if (active) setUrl(payload.signedUrl); }).catch(() => undefined); return () => { active = false; }; }, [photo.storagePath, view]);
-  return <div className="space-y-1"><button type="button" onClick={() => url && onView(url)} className="relative flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-md bg-night text-xs text-white/55">{url ? <img src={url} alt={`${labels[view]} saved photo`} className="h-full w-full object-cover" /> : "Saved photo"}</button><div className="grid grid-cols-2 gap-2"><button type="button" onClick={onReplace} className="min-h-11 w-full rounded-md bg-white/[0.08] px-2 text-xs font-semibold">Replace</button><button type="button" onClick={onRemove} className="min-h-11 w-full rounded-md bg-ember/10 px-2 text-xs font-semibold text-ember">Remove</button></div></div>;
+function SavedPhoto({ checkInId, view, onView, onReplace, onRemove }: { checkInId?: string; view: ProgressPhotoView; onView: (url: string) => void; onReplace: () => void; onRemove: () => void }) {
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const src = checkInId ? privateCheckInPhotoUrl(checkInId, view, retry) : "";
+  const unavailable = failed || !src;
+  return <div className="space-y-1"><button type="button" onClick={() => !unavailable && onView(src)} className="relative flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-md bg-night text-xs text-white/55">{unavailable ? "Photo unavailable" : <img src={src} alt={`${labels[view]} saved photo`} className="h-full w-full object-cover" onError={() => setFailed(true)} />}</button>{failed ? <button type="button" onClick={() => { setFailed(false); setRetry((current) => current + 1); }} className="min-h-11 w-full rounded-md bg-white/[0.08] px-2 text-xs font-semibold">Retry photo</button> : null}<div className="grid grid-cols-2 gap-2"><button type="button" onClick={onReplace} className="min-h-11 w-full rounded-md bg-white/[0.08] px-2 text-xs font-semibold">Replace</button><button type="button" onClick={onRemove} className="min-h-11 w-full rounded-md bg-ember/10 px-2 text-xs font-semibold text-ember">Remove</button></div></div>;
 }
 
 function CameraDialog({ view, onCaptured, onFallback, onClose }: { view: ProgressPhotoView; onCaptured: (photo: PreparedVisualPhoto) => void; onFallback: () => void; onClose: () => void }) {

@@ -30,6 +30,7 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onMeasureme
   const [automaticWeightLoading, setAutomaticWeightLoading] = useState(false);
   const [photoDraft, setPhotoDraft] = useState<Partial<Record<ProgressPhotoView, PreparedVisualPhoto>>>({});
   const [savedPhotos, setSavedPhotos] = useState<Partial<Record<ProgressPhotoView, VisualCheckInPhoto>>>(measurement?.visualPhotos || {});
+  const [activeCheckInId, setActiveCheckInId] = useState(measurement?.id || "");
   const [removedPhotos, setRemovedPhotos] = useState<ProgressPhotoView[]>([]);
   const [notes, setNotes] = useState(measurement?.notes || "");
   const [saving, setSaving] = useState(false);
@@ -38,6 +39,7 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onMeasureme
     if (!measurement) return;
     setDraft({ date: measurement.date, bodyWeight: String(measurement.bodyWeightKg * weightMultiplier), waist: String(measurement.waistCm * measurementMultiplier), neck: measurement.neckCm === undefined ? "" : String(measurement.neckCm * measurementMultiplier), chest: measurement.chestCm === undefined ? "" : String(measurement.chestCm * measurementMultiplier), hip: measurement.hipCm === undefined ? "" : String(measurement.hipCm * measurementMultiplier), leftUpperArm: measurement.leftUpperArmCm === undefined ? "" : String(measurement.leftUpperArmCm * measurementMultiplier), rightUpperArm: measurement.rightUpperArmCm === undefined ? "" : String(measurement.rightUpperArmCm * measurementMultiplier), leftThigh: measurement.leftThighCm === undefined ? "" : String(measurement.leftThighCm * measurementMultiplier), rightThigh: measurement.rightThighCm === undefined ? "" : String(measurement.rightThighCm * measurementMultiplier), bodyFat: measurement.bodyFatPct === undefined ? "" : String(measurement.bodyFatPct) });
     setSavedPhotos(measurement.visualPhotos || {});
+    setActiveCheckInId(measurement.id);
     setRemovedPhotos([]);
     setNotes(measurement.notes || "");
   }, [measurement?.id]);
@@ -128,6 +130,7 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onMeasureme
       }
 
       const id = measurement?.id || crypto.randomUUID();
+      setActiveCheckInId(id);
       const canonicalWeightKg = weight / weightMultiplier;
       const canonicalWaistCm = waist / measurementMultiplier;
       const hasDraftPhotos = Object.keys(photoDraft).length > 0;
@@ -194,7 +197,7 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onMeasureme
         <Field label="Body Fat Percentage (%)" value={draft.bodyFat} onChange={(value) => update("bodyFat", value)} />
       </div>
       <label className="mt-4 block text-sm"><span>Notes</span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Recovery, sleep, cravings, stress or injuries" className="mt-1 min-h-20 w-full rounded-md bg-night p-3" /></label>
-      <div className="mt-4 rounded-lg border border-white/10 bg-white/[0.04] p-3"><VisualPhotoSlots value={photoDraft} savedPhotos={savedPhotos} guidanceDismissed={Boolean(state.settings.photoGuidanceDismissed)} onGuidanceDismissedChange={onGuidanceDismissedChange} onChange={setPhotoDraft} onRemoveSaved={(view) => { setSavedPhotos((current) => { const next = { ...current }; delete next[view]; return next; }); setRemovedPhotos((current) => current.includes(view) ? current : [...current, view]); }} /></div>
+      <div className="mt-4 rounded-lg border border-white/10 bg-white/[0.04] p-3"><VisualPhotoSlots value={photoDraft} savedPhotos={savedPhotos} checkInId={activeCheckInId} guidanceDismissed={Boolean(state.settings.photoGuidanceDismissed)} onGuidanceDismissedChange={onGuidanceDismissedChange} onChange={setPhotoDraft} onRemoveSaved={(view) => { setSavedPhotos((current) => { const next = { ...current }; delete next[view]; return next; }); setRemovedPhotos((current) => current.includes(view) ? current : [...current, view]); }} /></div>
       {error && <p className="mt-3 text-sm text-ember">{error}</p>}
       <div className="mt-4 flex gap-2">
         <button type="button" onClick={() => { void save(); }} disabled={saving} className="h-11 rounded-md bg-moss px-4 font-bold text-night disabled:opacity-55">{saving ? "Saving..." : "Save"}</button>

@@ -17,7 +17,11 @@ assert.match(history, /Show fewer/, "long histories can return to the compact vi
 assert.match(history, /Math\.min\(previousMeasurements\.length, count \+ initialPreviousCount\)/, "each reveal adds five previous measurements");
 assert.doesNotMatch(history, /Back to latest|IntersectionObserver/, "Body does not introduce a one-off floating navigation control");
 assert.match(history, /aria-expanded=\{openPreviousId === measurement\.id\}/, "disclosure state is exposed accessibly");
-assert.match(history, /Photo metadata/, "expanded details retain photo metadata");
+assert.match(history, /Photo notes/, "expanded details retain legacy photo metadata alongside visual previews");
+assert.match(history, /PrivateCheckInPhoto/, "expanded details render saved private photo thumbnails rather than metadata text alone");
+assert.match(history, /Private progress photos/, "photo thumbnails retain their privacy context");
+assert.match(history, /min-\[420px\]:grid-cols-3/, "three photo thumbnails stay single-column on 320px and 390px screens");
+assert.doesNotMatch(history, /\[view, "Private photo"\]/, "saved photo metadata is no longer rendered as text-only placeholder rows");
 assert.match(history, /Body weight/, "required body weight renders");
 assert.match(history, /Waist/, "required waist renders");
 assert.match(history, /filter\(\(entry\).*Boolean\(entry\[1\]\)\)/, "optional measurements render only when valid and present");

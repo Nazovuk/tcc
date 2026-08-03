@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { assertNoHorizontalOverflow, establishedStateWithCoachReport, installBrowserFixture } from "./fixtures";
+import { assertNoHorizontalOverflow, establishedStateWithCoachReport, installBrowserFixture, stateWithPrivateProgressPhotos } from "./fixtures";
 
 const viewports = [
   { name: "small mobile", width: 320, height: 568 },
@@ -176,6 +176,45 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(visualProgress.getByRole("button", { name: "Latest" })).toHaveCount(0);
     await expect(visualProgress.getByRole("button", { name: "Previous" })).toHaveCount(0);
     await expect(visualProgress.getByRole("button", { name: "Baseline" })).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test("saved private check-in photos stay visible after reload and in Visual Progress", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installBrowserFixture(page, stateWithPrivateProgressPhotos(), { preserveStateOnReload: true });
+    const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+    await page.context().route(/\/api\/body-checkins\/[^/]+\/photos\/(?:front|side|back)(?:\?.*)?$/, async (route) => {
+      const request = route.request();
+      if (request.method() === "POST") {
+        const [, checkInId = "check-in"] = new URL(request.url()).pathname.match(/body-checkins\/([^/]+)/) || [];
+        const view = new URL(request.url()).pathname.split("/").at(-1) || "front";
+        await route.fulfill({ contentType: "application/json", body: JSON.stringify({ photo: { view, storagePath: `private/${checkInId}/${view}/saved.jpg`, capturedAt: "2026-08-03T12:00:00.000Z", width: 1, height: 1, fileSizeBytes: image.length, mimeType: "image/jpeg", pose: "unknown", lighting: "unknown", cameraHeight: "unknown", distance: "unknown", framing: "unknown" } }) });
+        return;
+      }
+      await route.fulfill({ contentType: "image/png", headers: { "cache-control": "private, no-store" }, body: image });
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Body", exact: true }).click();
+    await page.getByRole("button", { name: "Add Check-in" }).click();
+    await page.getByLabel("Date").fill("2026-08-03");
+    await page.getByLabel(/Body Weight/).fill("87.2");
+    await page.getByLabel(/Waist Circumference/).fill("90");
+    for (const view of ["front", "side", "back"]) await page.locator(`input[data-photo-view="${view}"]`).setInputFiles({ name: `${view}.png`, mimeType: "image/png", buffer: image });
+    await expect(page.getByAltText("Front draft preview")).toBeVisible();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+
+    const savedPhoto = page.getByAltText("front progress photo from 2026-08-03");
+    await expect(savedPhoto).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    await page.reload();
+    await page.getByRole("button", { name: "Body", exact: true }).click();
+    await expect(page.getByAltText("front progress photo from 2026-08-03")).toBeVisible();
+
+    await page.getByRole("button", { name: "Compare photos" }).click();
+    await expect(page.getByAltText(/Baseline Front progress photo/)).toBeVisible();
+    await expect(page.getByAltText(/Latest Front progress photo/)).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });
 

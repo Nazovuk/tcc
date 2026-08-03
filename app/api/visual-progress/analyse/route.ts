@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { requireAuthenticatedUser } from "@/lib/api-auth";
 import { aiRateLimitResponse, consumeAuthenticatedAIRateLimit, recordAISecurityEvent } from "@/lib/ai-request-security";
-import { normalizeVisualPhotos } from "@/lib/visual-progress";
+import { storedVisualPhotos } from "@/lib/private-checkin-photos";
 import { VISUAL_PHOTO_BUCKET } from "@/lib/visual-photo-storage";
 import { generateVisualProgressReport, VISUAL_PROGRESS_AI_SCHEMA_VERSION, VisualProgressProviderError, type VisualProgressContext } from "@/lib/visual-progress-ai";
 import { VISUAL_PROGRESS_PROMPT_ID, VISUAL_PROGRESS_PROMPT_VERSION } from "@/lib/ai/prompts/visual-progress";
@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
   const comparisonId = typeof input.comparisonCheckInId === "string" ? input.comparisonCheckInId : "";
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(baselineId) || !/^[A-Za-z0-9_-]{1,128}$/.test(comparisonId) || baselineId === comparisonId) return errorResponse("invalid-comparison", "Choose two different check-ins.", 400);
   const admin = createSupabaseAdminClient();
-  const { data: rows, error: lookupError } = await admin.from("body_measurements").select("client_id, local_date, measured_at, weight_kg, waist_cm, neck_cm, chest_cm, thigh_cm, photo_metadata").eq("user_id", authenticated.user.id).in("client_id", [baselineId, comparisonId]);
+  const { data: rows, error: lookupError } = await admin.from("body_measurements").select("client_id, local_date, measured_at, weight_kg, waist_cm, neck_cm, chest_cm, thigh_cm, photo_metadata, visual_photos").eq("user_id", authenticated.user.id).in("client_id", [baselineId, comparisonId]);
   if (lookupError) return errorResponse("photo-unavailable", "The selected check-ins could not be verified.", 500);
   const baselineRow = rows?.find((row) => row.client_id === baselineId);
   const comparisonRow = rows?.find((row) => row.client_id === comparisonId);
@@ -75,8 +75,8 @@ export async function POST(request: NextRequest) {
     return errorResponse("photo-unavailable", "The selected check-ins are not available for this account.", 404);
   }
   if (String(baselineRow.local_date) >= String(comparisonRow.local_date)) return errorResponse("invalid-date-order", "The baseline must be earlier than the comparison check-in.", 400);
-  const baselinePhotos = normalizeVisualPhotos(baselineRow.photo_metadata && typeof baselineRow.photo_metadata === "object" && "visualPhotos" in baselineRow.photo_metadata ? baselineRow.photo_metadata.visualPhotos : undefined, baselineId, String(baselineRow.local_date)) || {};
-  const comparisonPhotos = normalizeVisualPhotos(comparisonRow.photo_metadata && typeof comparisonRow.photo_metadata === "object" && "visualPhotos" in comparisonRow.photo_metadata ? comparisonRow.photo_metadata.visualPhotos : undefined, comparisonId, String(comparisonRow.local_date)) || {};
+  const baselinePhotos = storedVisualPhotos(baselineRow, baselineId, String(baselineRow.local_date));
+  const comparisonPhotos = storedVisualPhotos(comparisonRow, comparisonId, String(comparisonRow.local_date));
   const matchedViews = views.filter((view) => Boolean(baselinePhotos[view] && comparisonPhotos[view]));
   if (!matchedViews.length) return errorResponse("insufficient-photo-pairs", "At least one matching photo angle is required.", 400);
   const rateLimit = await consumeAuthenticatedAIRateLimit("visual-progress", authenticated.user.id);

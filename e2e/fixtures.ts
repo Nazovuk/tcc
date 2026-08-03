@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { AppState } from "@/lib/types";
 
 export const appStateStorageKey = "tcc-state-v1";
 
@@ -107,6 +108,19 @@ export function establishedStateWithCoachReport() {
   };
 }
 
+export function stateWithPrivateProgressPhotos(): AppState {
+  const state = structuredClone(establishedState) as unknown as AppState;
+  const baseline = state.bodyMeasurements?.[0];
+  if (!baseline) throw new Error("The browser fixture needs a baseline check-in.");
+  baseline.visualPhotos = {
+    front: { view: "front", storagePath: `private/${baseline.id}/front/baseline.jpg`, capturedAt: "2026-06-01T08:00:00.000Z", width: 1, height: 1, fileSizeBytes: 68, mimeType: "image/jpeg", pose: "unknown", lighting: "unknown", cameraHeight: "unknown", distance: "unknown", framing: "unknown" },
+    side: { view: "side", storagePath: `private/${baseline.id}/side/baseline.jpg`, capturedAt: "2026-06-01T08:00:00.000Z", width: 1, height: 1, fileSizeBytes: 68, mimeType: "image/jpeg", pose: "unknown", lighting: "unknown", cameraHeight: "unknown", distance: "unknown", framing: "unknown" },
+    back: { view: "back", storagePath: `private/${baseline.id}/back/baseline.jpg`, capturedAt: "2026-06-01T08:00:00.000Z", width: 1, height: 1, fileSizeBytes: 68, mimeType: "image/jpeg", pose: "unknown", lighting: "unknown", cameraHeight: "unknown", distance: "unknown", framing: "unknown" }
+  };
+  state.visualProgress = { baselineCheckInId: baseline.id };
+  return state;
+}
+
 const dailyHealth = {
   connected: true,
   date: "2026-08-02",
@@ -115,9 +129,9 @@ const dailyHealth = {
   snapshot: { steps: 8432, sleepMinutes: 452, sleepSessionMinutes: 468, sleepAsleepMinutes: 452, sleepAwakeMinutes: 16, sleepCalculationMethod: "stages", restingHeartRate: 56, sleepSessionCount: 1, sleepStagesAvailable: true, syncedAt: "2026-08-02T07:05:00.000Z", weight: { measuredAt: "2026-08-02T07:00:00.000Z", weightKg: 87.6, sourceLabel: "Google Health" } }
 };
 
-export async function installBrowserFixture(page: Page, state: unknown = establishedState) {
-  await page.addInitScript(({ storageKey, storedState, providerStatus }) => {
-    window.localStorage.setItem(storageKey, JSON.stringify(storedState));
+export async function installBrowserFixture(page: Page, state: unknown = establishedState, options: { preserveStateOnReload?: boolean } = {}) {
+  await page.addInitScript(({ storageKey, storedState, providerStatus, preserveStateOnReload }) => {
+    if (!preserveStateOnReload || !window.localStorage.getItem(storageKey)) window.localStorage.setItem(storageKey, JSON.stringify(storedState));
 
     const browserFetch = window.fetch.bind(window);
     window.fetch = async (input, init) => {
@@ -134,7 +148,8 @@ export async function installBrowserFixture(page: Page, state: unknown = establi
   }, {
     storageKey: appStateStorageKey,
     storedState: state,
-    providerStatus: { ok: true, personal: { gemini: { configured: true, needsAttention: false } }, managed: { gemini: { configured: false, needsAttention: false, available: false } } }
+    providerStatus: { ok: true, personal: { gemini: { configured: true, needsAttention: false } }, managed: { gemini: { configured: false, needsAttention: false, available: false } } },
+    preserveStateOnReload: Boolean(options.preserveStateOnReload)
   });
 
   await page.route("**/api/google-health/daily?*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(dailyHealth) }));

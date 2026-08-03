@@ -25,10 +25,13 @@ assert.match(editor, /photoResult\.failedMessages/, "failed photo views remain a
 assert.match(editor, /onMeasurementsSaved/, "measurements persist without closing the dialog before optional photo uploads complete");
 assert.match(editor, /if \(!hasDraftPhotos \|\| photoResult\.failed\.length === 0\) await onSave/, "partial photo failures keep the editor open for recovery");
 assert.match(editor, /setPhotoDraft\(\(current\) =>/, "successful photo drafts transition out of Draft state");
+assert.match(editor, /setActiveCheckInId\(id\)/, "a newly saved check-in immediately exposes its authenticated photo routes");
+assert.match(editor, /checkInId=\{activeCheckInId\}/, "saved photo slots use the stable check-in identity rather than a blob URL");
 assert.match(fs.readFileSync("components/visual-photo-slots.tsx", "utf8"), /grid grid-cols-1 gap-3 min-\[480px\]:grid-cols-3/);
 assert.match(fs.readFileSync("components/visual-photo-slots.tsx", "utf8"), /min-h-11 w-full.*Retake/);
 assert.match(fs.readFileSync("components/visual-photo-slots.tsx", "utf8"), /HEIC\/HEIF/);
 assert.match(fs.readFileSync("app/api/body-checkins/[checkInId]/photos/[view]/route.ts", "utf8"), /\[tcc-body-checkin\]/);
+assert.match(fs.readFileSync("app/api/body-checkins/[checkInId]/photos/[view]/route.ts", "utf8"), /visual_photos: \{ \.\.\.previous, \[owner\.view\]: metadata \}/, "successful uploads update canonical visual photo metadata");
 assert.match(fs.readFileSync("supabase/migrations/20260803100000_body_checkin_photo_service_role_grants.sql", "utf8"), /grant select, insert, update, delete/);
 
 console.log("measurement entry editor tests passed");

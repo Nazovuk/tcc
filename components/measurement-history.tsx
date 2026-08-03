@@ -2,6 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
+import { PrivateCheckInPhoto } from "@/components/private-checkin-photo";
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
 import { bodyCheckIns } from "@/lib/body-checkins";
 import { visualPhotoViews } from "@/lib/visual-progress";
@@ -57,13 +58,13 @@ function photoMetadataDetails(measurement: BodyMeasurement): [ProgressPhotoView,
     const consistency = [metadata.userMarkedComparability, metadata.lightingConsistency, metadata.postureConsistency].filter(Boolean).join(" · ");
     return [[view, consistency || "Recorded"] as [ProgressPhotoView, string]];
   });
-  const visual = visualPhotoViews(measurement).map((view) => [view, "Private photo"] as [ProgressPhotoView, string]);
-  return [...legacy, ...visual.filter(([view]) => !legacy.some(([legacyView]) => legacyView === view))];
+  return legacy;
 }
 
 function MeasurementDetails({ measurement, units }: { measurement: BodyMeasurement; units: DisplayUnits }) {
   const optional = measurementDetails(measurement, units);
   const photoMetadata = photoMetadataDetails(measurement);
+  const photoViews = visualPhotoViews(measurement);
   return <>
     <div className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
       <Detail label="Body weight" value={display(measurement.bodyWeightKg, units.weightMultiplier, units.weightUnit)} />
@@ -71,7 +72,8 @@ function MeasurementDetails({ measurement, units }: { measurement: BodyMeasureme
       {optional.map(([label, value]) => <Detail key={label} label={label} value={value} />)}
     </div>
     {typeof measurement.notes === "string" && measurement.notes.trim() ? <p className="mt-3 border-t border-white/10 pt-3 text-sm text-white/65">{measurement.notes}</p> : null}
-    {photoMetadata.length ? <div className="mt-3 border-t border-white/10 pt-3"><p className="text-xs font-bold uppercase tracking-[0.12em] text-white/50">Photo metadata</p><div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">{photoMetadata.map(([view, value]) => <Detail key={view} label={view} value={value} />)}</div></div> : null}
+    {photoViews.length ? <div className="mt-3 border-t border-white/10 pt-3"><p className="text-xs font-bold uppercase tracking-[0.12em] text-white/50">Private progress photos</p><div className="mt-2 grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">{photoViews.map((view) => <figure key={view} className="min-w-0"><PrivateCheckInPhoto checkInId={measurement.id} view={view} alt={`${view} progress photo from ${measurement.date}`} className="aspect-[3/4] rounded-md" /><figcaption className="mt-1 text-xs font-semibold capitalize text-white/65">{view}</figcaption></figure>)}</div></div> : null}
+    {photoMetadata.length ? <div className="mt-3 border-t border-white/10 pt-3"><p className="text-xs font-bold uppercase tracking-[0.12em] text-white/50">Photo notes</p><div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">{photoMetadata.map(([view, value]) => <Detail key={view} label={view} value={value} />)}</div></div> : null}
   </>;
 }
 
