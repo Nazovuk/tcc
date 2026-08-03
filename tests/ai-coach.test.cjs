@@ -157,11 +157,10 @@ function session(date, status = "done") {
   const fingerprint = fingerprintCoachInput(snapshot);
   const report = createMockAICoachReport(snapshot, fingerprint, "2026-07-29T12:00:00.000Z");
   assert.equal(isAICoachReport(report), true);
-  assert.equal(report.schemaVersion, 3);
-  assert.ok(report.recommendations.length <= 3, "priority actions remain capped");
+  assert.ok(report.priorityActions.length <= 3, "priority actions remain capped");
   assert.equal(reportUsesOnlySnapshotEvidence(report, snapshot), true, "report references remain within the evidence snapshot");
   assert.equal(providerReportIsSafeAndGrounded(report, snapshot), true, "well-formed bounded output is eligible for rendering");
-  assert.equal(report.photoAssessment.included, false);
+  assert.equal(report.schemaVersion, 4, "new reports use the compact executive-report schema");
   assert.equal("bodyFatPercentage" in report, false, "schema must not expose an exact body-fat field");
 
   const stored = saveAICoachReport(current.aiCoach, report);
@@ -197,7 +196,7 @@ function session(date, status = "done") {
 
   const unsupported = {
     ...report,
-    recommendations: [{ ...report.recommendations[0], evidenceIds: ["invented:evidence"], signalIds: [] }]
+    priorityActions: [{ ...report.priorityActions[0], evidenceIds: ["invented:evidence"], signalIds: [] }]
   };
   assert.equal(reportUsesOnlySnapshotEvidence(unsupported, snapshot), false, "invented evidence IDs are rejected");
   assert.equal(providerReportIsSafeAndGrounded(unsupported, snapshot), false, "unsupported claims cannot be rendered as trusted reports");
@@ -205,12 +204,12 @@ function session(date, status = "done") {
   assert.equal(providerReportIsSafeAndGrounded(medicalClaim, snapshot), false, "medical diagnosis claims are blocked after provider output");
   const attemptedProgrammeChange = {
     ...report,
-    recommendations: [{ ...report.recommendations[0], programmeChangeApplied: true }]
+    priorityActions: [{ ...report.priorityActions[0], programmeChangeApplied: true }]
   };
   assert.equal(isAICoachReportContent(attemptedProgrammeChange), false, "provider output claiming an applied programme change is rejected");
   assert.equal(providerReportIsSafeAndGrounded(attemptedProgrammeChange, snapshot), false, "programme changes are never accepted by application validation");
   const safetyLimited = createSafetyLimitedAICoachReportContent(snapshot);
-  assert.equal(safetyLimited.recommendations[0].programmeChangeApplied, false, "safety fallback never mutates a programme");
+  assert.equal(safetyLimited.priorityActions[0].programmeChangeApplied, false, "safety fallback never mutates a programme");
 }
 
 {
@@ -272,7 +271,7 @@ async function providerAndRouteTests() {
     async () => new Response(JSON.stringify({ output_text: JSON.stringify(content) }), { status: 200 }),
     50
   );
-  assert.equal((await validProvider.generate(payload)).summary, content.summary);
+  assert.equal((await validProvider.generate(payload)).executiveSummary, content.executiveSummary);
 
   const invalidProvider = new providerModule.OpenAICoachProvider(
     async () => new Response(JSON.stringify({ output_text: "{}" }), { status: 200 }),

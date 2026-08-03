@@ -1,6 +1,7 @@
 import {
   AICoachApiError,
   AICoachRequestPayload,
+  AI_COACH_SCHEMA_VERSION,
   createMockAICoachReport,
   isAICoachReport
 } from "@/lib/ai-coach";
@@ -84,7 +85,7 @@ function validSnapshot(snapshot: unknown): boolean {
   const evidenceCatalog = value.evidenceCatalog;
   const signals = value.signals;
   return Boolean(
-    value.schemaVersion === 3 &&
+    value.schemaVersion === AI_COACH_SCHEMA_VERSION &&
       typeof value.generatedForDate === "string" &&
       value.currentPeriod && typeof value.currentPeriod === "object" &&
       value.previousPeriod && typeof value.previousPeriod === "object" &&
@@ -141,7 +142,7 @@ async function generateReport(
       };
   diagnostics.stageStart("schema-validation");
   if (!isAICoachReport(report)) {
-    diagnostics.stageFailed("schema-validation", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationError: "final-report-schema-invalid", schemaVersion: 3, missingRequiredFieldCount: 0, invalidFieldCount: 1 });
+    diagnostics.stageFailed("schema-validation", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationError: "final-report-schema-invalid", schemaVersion: 4, missingRequiredFieldCount: 0, invalidFieldCount: 1 });
     throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider response did not match the required report schema.", {
       schemaCategory: "final-report-schema-invalid"
     });
@@ -158,8 +159,8 @@ async function generateReport(
   }
   diagnostics.stageSuccess("report-persistence", {
     durationMs: Date.now() - startedAt,
-    findingCount: report.keyFindings?.length || 0,
-    actionCount: report.recommendations.length,
+    findingCount: report.findings?.length || 0,
+    actionCount: report.priorityActions?.length || 0,
     fallbackUsed: report.reportOrigin === "fallback"
   });
   return report;
@@ -278,8 +279,8 @@ export async function POST(request: Request): Promise<Response> {
     const response = Response.json({ ok: true, report, cached: false });
     diagnostics.stageSuccess("response-build", {
       durationMs: Date.now() - startedAt,
-      findingCount: report.keyFindings?.length || 0,
-      actionCount: report.recommendations.length,
+      findingCount: report.findings?.length || 0,
+      actionCount: report.priorityActions?.length || 0,
       fallbackUsed: report.reportOrigin === "fallback"
     });
     return response;

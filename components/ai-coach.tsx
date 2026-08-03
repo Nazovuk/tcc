@@ -56,17 +56,11 @@ const GEMINI_DIAGNOSTIC_TESTS = [
   ["minimal-schema-additional-properties", "Additional properties", "Confirms additionalProperties: false support."],
   ["production-schema", "Production schema", "Confirms the current Gemini report envelope is accepted."],
   ["schema-isolation-identity", "Schema branch · identity", "Manual isolation: report identity and status fields."],
-  ["schema-isolation-headline", "Schema branch · summary", "Manual isolation: headline and executive summary."],
-  ["schema-isolation-evidence-coverage", "Schema branch · evidence coverage", "Manual isolation: evidence coverage object."],
-  ["schema-isolation-key-findings", "Schema branch · key findings", "Manual isolation: finding arrays and references."],
-  ["schema-isolation-recommendations", "Schema branch · recommendations", "Manual isolation: recommendation fields."],
-  ["schema-isolation-training", "Schema branch · training", "Manual isolation: training assessment fields."],
-  ["schema-isolation-body", "Schema branch · body", "Manual isolation: body and photo assessment fields."],
-  ["schema-isolation-adherence", "Schema branch · adherence", "Manual isolation: consistency assessment."],
-  ["schema-isolation-recovery", "Schema branch · recovery", "Manual isolation: recovery limitations."],
-  ["schema-isolation-data-quality", "Schema branch · data quality", "Manual isolation: data-quality section."],
-  ["schema-isolation-safety", "Schema branch · safety", "Manual isolation: safety fields."],
-  ["schema-isolation-limitations", "Schema branch · limitations", "Manual isolation: limitations and next review."]
+  ["schema-isolation-summary", "Schema branch · summary", "Manual isolation: executive summary."],
+  ["schema-isolation-findings", "Schema branch · findings", "Manual isolation: concise findings and references."],
+  ["schema-isolation-priority-actions", "Schema branch · actions", "Manual isolation: priority action fields."],
+  ["schema-isolation-coverage", "Schema branch · coverage", "Manual isolation: coverage list."],
+  ["schema-isolation-limitations", "Schema branch · limitations", "Manual isolation: limitations list."]
 ] as const;
 
 let providerStatusCache: ProviderStatus | undefined;
@@ -119,6 +113,18 @@ function statusTone(status: AICoachReport["overallStatus"]): string {
   return "border-ember/30 bg-ember/10 text-ember";
 }
 
+function reportSummary(report: AICoachReport): string {
+  return report.executiveSummary || report.summary || "No report summary is available.";
+}
+
+function reportActions(report: AICoachReport) {
+  return report.priorityActions || report.recommendations?.map((item) => ({
+    priority: item.priority,
+    action: item.action || item.recommendation,
+    reason: item.reason
+  })) || [];
+}
+
 export function AICoachTodayCard({
   report,
   onOpen
@@ -127,7 +133,7 @@ export function AICoachTodayCard({
   onOpen: () => void;
 }) {
   if (!report) return null;
-  const action = report.recommendations[0]?.recommendation || "Review the latest weekly report.";
+  const action = reportActions(report)[0]?.action || "Review the latest weekly report.";
   return (
     <button
       type="button"
@@ -180,7 +186,7 @@ export function AICoachProgressPanel({
     [baselineCheckInId, canonicalMetrics, photoMode, preferences.includeProgressPhotos]
   );
   const fingerprint = useMemo(
-    () => fingerprintCoachInput(snapshot, [...photoFingerprintDescriptors(photoSelection), { provider: preferences.provider || "gemini", model: preferences.aiCoachModel || preferences.providerModel || "gemini-3.6-flash", promptId: AI_COACH_PROMPT_ID, promptVersion: AI_COACH_PROMPT_VERSION, schemaVersion: 3 }]),
+    () => fingerprintCoachInput(snapshot, [...photoFingerprintDescriptors(photoSelection), { provider: preferences.provider || "gemini", model: preferences.aiCoachModel || preferences.providerModel || "gemini-3.6-flash", promptId: AI_COACH_PROMPT_ID, promptVersion: AI_COACH_PROMPT_VERSION, schemaVersion: 4 }]),
     [photoSelection, snapshot, preferences.aiCoachModel, preferences.provider, preferences.providerModel]
   );
   const storedLatest = latestAICoachReport(state.aiCoach);
@@ -383,20 +389,20 @@ export function AICoachProgressPanel({
               {latest.isMock ? <span className="text-xs font-bold">MOCK</span> : null}
               {latest.reportOrigin === "fallback" ? <span className="text-xs font-bold">SAFE SUMMARY</span> : null}
             </div>
-            <p className="mt-3 text-sm text-white/80">{latest.executiveSummary || latest.summary}</p>
+            <p className="mt-3 text-sm text-white/80">{reportSummary(latest)}</p>
             {latest.inputFingerprint === fingerprint ? <p className="mt-2 text-xs font-semibold text-aqua">Current selected data</p> : null}
             {stale ? <p className="mt-2 text-xs font-semibold text-ember">Based on older selected data.</p> : null}
           </div>
           <div>
             <p className="text-xs uppercase tracking-[0.14em] text-white/45">Next steps</p>
             <div className="mt-2 space-y-2">
-              {latest.recommendations.slice(0, 2).map((item) => (
-                <div key={`${item.priority}-${item.recommendation}`} className="rounded-md bg-night/60 p-3">
+              {reportActions(latest).slice(0, 2).map((item) => (
+                <div key={`${item.priority}-${item.action}`} className="rounded-md bg-night/60 p-3">
                   <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-semibold text-white">{item.title || item.recommendation}</p>
+                  <p className="text-sm font-semibold text-white">{item.action}</p>
                     <span className="text-xs text-aqua">{item.priority}</span>
                   </div>
-                  <p className="mt-1 text-xs text-white/55">{item.action || item.reason}</p>
+                  <p className="mt-1 text-xs text-white/55">{item.reason}</p>
                 </div>
               ))}
             </div>
@@ -625,9 +631,9 @@ function photoSource(metrics: BodyMetric[], checkInId: string, view: ProgressPho
 
 function FullReportDialog({
   report,
-  metrics,
-  consentAcceptedAt,
-  onRemovePhotoAnalysis,
+  metrics: _metrics,
+  consentAcceptedAt: _consentAcceptedAt,
+  onRemovePhotoAnalysis: _onRemovePhotoAnalysis,
   onClose
 }: {
   report: AICoachReport;
@@ -636,6 +642,26 @@ function FullReportDialog({
   onRemovePhotoAnalysis: () => void;
   onClose: () => void;
 }) {
+  if ((report.schemaVersion || 2) >= 4) {
+    return (
+      <ResponsiveDialog title="AI Coach report" description={`${report.periodStart} to ${report.periodEnd} · ${report.confidence} confidence`} onClose={onClose} footer={<button type="button" onClick={onClose} className="h-11 w-full rounded-md bg-white/10 font-bold">Close</button>}>
+        <div className="space-y-5">
+          <section className={`rounded-md border p-4 ${statusTone(report.overallStatus)}`}>
+            <p className="font-bold">{report.overallStatus}</p>
+            <p className="mt-2 text-sm text-white/85">{reportSummary(report)}</p>
+          </section>
+          {report.findings?.length ? <section><h3 className="font-bold">Top findings</h3><div className="mt-2 space-y-2">{report.findings.map((item) => <div key={`${item.title}-${item.statement}`} className="rounded-md bg-white/[0.06] p-3"><p className="font-semibold">{item.title}</p><p className="mt-1 text-sm text-white/70">{item.statement}</p></div>)}</div></section> : null}
+          <section><h3 className="font-bold">Priority actions</h3><div className="mt-2 space-y-2">{reportActions(report).map((item, index) => <div key={`${item.priority}-${item.action}-${index}`} className="rounded-md bg-night/60 p-3"><p className="text-xs font-bold text-aqua">{item.priority}</p><p className="mt-1 font-semibold">{item.action}</p><p className="mt-1 text-sm text-white/65">{item.reason}</p></div>)}</div></section>
+          {report.dataCoverage?.length ? <ReportListSection title="Data coverage" items={report.dataCoverage} /> : null}
+          {report.limitations?.length ? <ReportListSection title="Limitations" items={report.limitations} /> : null}
+        </div>
+      </ResponsiveDialog>
+    );
+  }
+  const legacyReport = report as AICoachReport & Required<Pick<AICoachReport,
+    "summary" | "evidence" | "progressAssessment" | "trainingAssessment" | "volumeAssessment" | "bodyAssessment" |
+    "photoAssessment" | "recoveryLimitations" | "recommendations" | "keepUnchanged" | "missingData" | "safetyNotes"
+  >>;
   return (
     <div className="fixed inset-0 z-50 bg-night">
       <div className="mx-auto flex h-full w-full max-w-md flex-col sm:max-w-lg">
@@ -662,12 +688,12 @@ function FullReportDialog({
           <div className={`rounded-lg border p-4 ${statusTone(report.overallStatus)}`}>
             <p className="text-sm font-semibold">{report.periodStart} to {report.periodEnd}</p>
             <p className="mt-1 text-xs text-white/55">{report.confidence} confidence · generated {new Date(report.generatedAt).toLocaleString()}</p>
-            <p className="mt-3 text-sm font-semibold text-white">{report.headline || report.overallStatus}</p>
-            <p className="mt-2 text-sm text-white/80">{report.executiveSummary || report.summary}</p>
+            <p className="mt-3 text-sm font-semibold text-white">{legacyReport.headline || legacyReport.overallStatus}</p>
+            <p className="mt-2 text-sm text-white/80">{reportSummary(legacyReport)}</p>
           </div>
-          {report.keyFindings?.length ? (
+          {legacyReport.keyFindings?.length ? (
             <ReportSection title="Key findings">
-              {report.keyFindings.map((item) => (
+              {legacyReport.keyFindings.map((item) => (
                 <div key={item.id} className="rounded-md bg-white/[0.05] p-3">
                   <div className="flex items-start justify-between gap-2"><p className="text-sm font-bold">{item.title}</p><span className="text-xs text-aqua">{item.confidence}</span></div>
                   <p className="mt-2 text-sm text-white/70">{item.statement}</p>
@@ -676,7 +702,7 @@ function FullReportDialog({
             </ReportSection>
           ) : null}
           <ReportSection title="Evidence">
-            {report.evidence.map((item, index) => (
+            {legacyReport.evidence.map((item, index) => (
               <div key={`${item.kind}-${index}`} className="rounded-md bg-white/[0.05] p-3">
                 <p className="text-xs font-bold text-aqua">{item.kind}</p>
                 <p className="mt-1 text-sm">{item.statement}</p>
@@ -684,27 +710,27 @@ function FullReportDialog({
               </div>
             ))}
           </ReportSection>
-          <ReportTextSection title="Progress assessment" text={report.progressAssessment} />
-          <ReportTextSection title="Training assessment" text={report.trainingAssessment} />
-          <ReportTextSection title="Volume assessment" text={report.volumeAssessment} />
-          <ReportTextSection title="Body assessment" text={report.bodyAssessment} />
-          {report.adherenceAssessment ? <ReportTextSection title="Adherence assessment" text={report.adherenceAssessment} /> : null}
-          {report.dataQuality ? <ReportTextSection title="Data quality" text={report.dataQuality} /> : null}
+          <ReportTextSection title="Progress assessment" text={legacyReport.progressAssessment} />
+          <ReportTextSection title="Training assessment" text={legacyReport.trainingAssessment} />
+          <ReportTextSection title="Volume assessment" text={legacyReport.volumeAssessment} />
+          <ReportTextSection title="Body assessment" text={legacyReport.bodyAssessment} />
+          {legacyReport.adherenceAssessment ? <ReportTextSection title="Adherence assessment" text={legacyReport.adherenceAssessment} /> : null}
+          {legacyReport.dataQuality ? <ReportTextSection title="Data quality" text={legacyReport.dataQuality} /> : null}
           <ReportSection title="Photo assessment">
             <div className="rounded-md bg-white/[0.05] p-3 text-sm">
               <p className="font-semibold">
-                {report.photoAssessment.included
-                  ? `${report.photoAssessment.comparability} comparability`
+                {legacyReport.photoAssessment.included
+                  ? `${legacyReport.photoAssessment.comparability} comparability`
                   : "Photos not included"}
               </p>
               <p className="mt-1 text-xs text-white/45">
-                Consent: {report.photoAssessment.included && consentAcceptedAt ? `confirmed ${new Date(consentAcceptedAt).toLocaleString()}` : "not used"}
+                Consent: {legacyReport.photoAssessment.included && _consentAcceptedAt ? `confirmed ${new Date(_consentAcceptedAt).toLocaleString()}` : "not used"}
               </p>
             </div>
-            {report.photoAssessment.photosUsed.length ? (
+            {legacyReport.photoAssessment.photosUsed.length ? (
               <div className="grid grid-cols-3 gap-2">
-                {report.photoAssessment.photosUsed.map((photo, index) => {
-                  const source = photoSource(metrics, photo.checkInId, photo.view);
+                {legacyReport.photoAssessment.photosUsed.map((photo, index) => {
+                  const source = photoSource(_metrics, photo.checkInId, photo.view);
                   return (
                     <div key={`${photo.checkInId}-${photo.view}-${photo.role}-${index}`}>
                       <div className="aspect-[3/4] overflow-hidden rounded-md bg-night/70">
@@ -720,19 +746,19 @@ function FullReportDialog({
                 })}
               </div>
             ) : null}
-            {report.photoAssessment.observations.map((item) => (
+            {legacyReport.photoAssessment.observations.map((item) => (
               <p key={item} className="rounded-md bg-white/[0.05] p-3 text-sm text-white/70">{item}</p>
             ))}
             <p className="rounded-md bg-white/[0.05] p-3 text-sm text-white/70">
-              {report.photoAssessment.relationshipToMeasurements}
+              {legacyReport.photoAssessment.relationshipToMeasurements}
             </p>
-            {report.photoAssessment.limitations.map((item) => (
+            {legacyReport.photoAssessment.limitations.map((item) => (
               <p key={item} className="rounded-md bg-ember/10 p-3 text-sm text-ember">{item}</p>
             ))}
-            {report.photoAssessment.included ? (
+            {legacyReport.photoAssessment.included ? (
               <button
                 type="button"
-                onClick={onRemovePhotoAnalysis}
+                onClick={_onRemovePhotoAnalysis}
                 className="h-11 w-full rounded-md bg-white/[0.08] text-sm font-bold"
               >
                 Remove photo analysis from report
@@ -740,7 +766,7 @@ function FullReportDialog({
             ) : null}
           </ReportSection>
           <ReportSection title="Recommendations">
-            {report.recommendations.map((item, index) => (
+            {legacyReport.recommendations.map((item, index) => (
               <div key={`${item.recommendation}-${index}`} className="rounded-md bg-white/[0.05] p-3">
                 <div className="flex justify-between gap-2">
                   <p className="text-sm font-bold">{item.title || item.recommendation}</p>
@@ -755,12 +781,12 @@ function FullReportDialog({
               </div>
             ))}
           </ReportSection>
-          <ReportListSection title="Keep unchanged" items={report.keepUnchanged} />
-          <ReportListSection title="Recovery limitations" items={report.recoveryLimitations} />
-          <ReportListSection title="Missing data" items={report.missingData} />
-          {report.limitations ? <ReportListSection title="Limitations" items={report.limitations} /> : null}
-          {report.safetyFlags?.length ? <ReportListSection title="Safety flags" items={report.safetyFlags} /> : null}
-          <ReportListSection title="Safety notes" items={report.safetyNotes} />
+          <ReportListSection title="Keep unchanged" items={legacyReport.keepUnchanged} />
+          <ReportListSection title="Recovery limitations" items={legacyReport.recoveryLimitations} />
+          <ReportListSection title="Missing data" items={legacyReport.missingData} />
+          {legacyReport.limitations ? <ReportListSection title="Limitations" items={legacyReport.limitations} /> : null}
+          {legacyReport.safetyFlags?.length ? <ReportListSection title="Safety flags" items={legacyReport.safetyFlags} /> : null}
+          <ReportListSection title="Safety notes" items={legacyReport.safetyNotes} />
         </div>
       </div>
     </div>

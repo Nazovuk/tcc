@@ -159,13 +159,12 @@ function appState(metrics) {
     comparable
   }));
   const report = createMockAICoachReport(snapshot, fingerprint, "2026-07-29T12:00:00.000Z", photos);
-  assert.equal(report.photoAssessment.included, true);
-  assert.equal(report.photoAssessment.photosUsed.length, 4);
+  assert.equal(report.schemaVersion, 4, "the concise coach report keeps photo capture out of the provider report contract");
+  assert.equal("photoAssessment" in report, false, "photo analysis remains a separate feature rather than a hidden coach payload");
   assert.equal("bodyFatPercentage" in report, false);
 
   const removed = removePhotoAnalysisFromReport(report);
-  assert.equal(removed.photoAssessment.included, false);
-  assert.equal(removed.photoAssessment.photosUsed.length, 0);
+  assert.equal(removed, report, "removing legacy photo analysis does not rewrite a V1 executive report");
 }
 
 console.log("Photo analysis tests passed.");

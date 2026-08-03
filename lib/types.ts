@@ -362,6 +362,24 @@ export interface AICoachPhotoAssessment {
   photosUsed: AICoachPhotoUsed[];
 }
 
+/** The compact, provider-produced finding used by the V1 executive briefing. */
+export interface AICoachV1Finding {
+  title: string;
+  statement: string;
+  evidenceIds: string[];
+  signalIds: string[];
+}
+
+/** The coach can suggest actions but can never apply a programme change. */
+export interface AICoachPriorityAction {
+  priority: AICoachPriority;
+  action: string;
+  reason: string;
+  evidenceIds: string[];
+  signalIds: string[];
+  programmeChangeApplied: false;
+}
+
 export interface AICoachReport {
   id: string;
   generatedAt: string;
@@ -369,28 +387,36 @@ export interface AICoachReport {
   periodEnd: string;
   overallStatus: AICoachOverallStatus;
   confidence: AICoachConfidence;
-  summary: string;
-  evidence: AICoachEvidence[];
-  progressAssessment: string;
-  trainingAssessment: string;
-  volumeAssessment: string;
-  bodyAssessment: string;
-  photoAssessment: AICoachPhotoAssessment;
-  recoveryLimitations: string[];
-  recommendations: AICoachRecommendation[];
-  keepUnchanged: string[];
-  missingData: string[];
-  safetyNotes: string[];
+  /** Schema v4 executive briefing fields. */
+  executiveSummary?: string;
+  findings?: AICoachV1Finding[];
+  priorityActions?: AICoachPriorityAction[];
+  dataCoverage?: string[];
+  limitations?: string[];
+  /**
+   * Legacy schema v2/v3 fields remain optional only so existing report
+   * history remains readable. New provider output must not include them.
+   */
+  summary?: string;
+  evidence?: AICoachEvidence[];
+  progressAssessment?: string;
+  trainingAssessment?: string;
+  volumeAssessment?: string;
+  bodyAssessment?: string;
+  photoAssessment?: AICoachPhotoAssessment;
+  recoveryLimitations?: string[];
+  recommendations?: AICoachRecommendation[];
+  keepUnchanged?: string[];
+  missingData?: string[];
+  safetyNotes?: string[];
   inputFingerprint: string;
   isMock: boolean;
   /** Schema v3 intelligence fields. Schema v2 reports remain readable. */
   headline?: string;
-  executiveSummary?: string;
   evidenceCoverage?: AICoachEvidenceCoverage;
   keyFindings?: AICoachFinding[];
   adherenceAssessment?: string;
   dataQuality?: string;
-  limitations?: string[];
   safetyFlags?: string[];
   nextReviewTrigger?: string;
   provider?: "gemini" | "openai";

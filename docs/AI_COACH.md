@@ -103,20 +103,16 @@ A valid report contains:
 
 - Covered period
 - Overall status and confidence
-- Summary
-- Typed evidence
-- Progress, training, volume, body and photo assessments
-- Recovery limitations
-- Structured recommendations with evidence, priority, confirmation requirement and review date
-- Items to keep unchanged
-- Missing data
-- Safety notes
+- Executive summary
+- Up to three evidence-referenced findings
+- One to three evidence-referenced priority actions
+- Short data coverage and limitations lists
 
 Allowed overall statuses are `Good progress`, `Slow progress`, `Stalled`, `Possible recovery issue` and `Insufficient data`. Confidence is `Low`, `Moderate` or `High`.
 
 Provider output is rejected unless it matches this schema. Malformed text is never rendered as trusted coaching. A failed refresh does not delete or replace the latest valid report.
 
-Schema v3 adds a headline, executive summary, evidence coverage, evidence-indexed findings, adherence and data-quality assessments, limitations, safety flags, next-review trigger, and bounded priority actions. Reports retain provider, model, prompt, and schema provenance. The compact UI shows the headline, up to three actions, coverage, cached status, and status change from the previous report when one exists. Full detail retains the expandable evidence, training, recovery, body, adherence, data-quality, limitation, and safety sections.
+Schema v4 is the V1 executive briefing. It deliberately replaces the previous large provider contract with an executive summary, up to three findings, one to three priority actions, short data coverage, and short limitations. Each finding and action must reference the supplied evidence or signal IDs; `programmeChangeApplied` is always `false`. Legacy schema v2/v3 reports remain readable. Reports retain provider, model, prompt, and schema provenance.
 
 ## Cost Control and Caching
 

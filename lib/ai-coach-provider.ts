@@ -20,33 +20,7 @@ const MAX_PROVIDER_RESPONSE_BYTES = 100_000;
 export const AI_COACH_REPORT_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: [
-    "periodStart",
-    "periodEnd",
-    "overallStatus",
-    "confidence",
-    "headline",
-    "executiveSummary",
-    "evidenceCoverage",
-    "keyFindings",
-    "summary",
-    "evidence",
-    "progressAssessment",
-    "trainingAssessment",
-    "volumeAssessment",
-    "bodyAssessment",
-    "adherenceAssessment",
-    "dataQuality",
-    "photoAssessment",
-    "recoveryLimitations",
-    "recommendations",
-    "keepUnchanged",
-    "missingData",
-    "safetyNotes",
-    "limitations",
-    "safetyFlags",
-    "nextReviewTrigger"
-  ],
+  required: ["periodStart", "periodEnd", "overallStatus", "confidence", "executiveSummary", "findings", "priorityActions", "dataCoverage", "limitations"],
   properties: {
     periodStart: { type: "string" },
     periodEnd: { type: "string" },
@@ -55,134 +29,35 @@ export const AI_COACH_REPORT_SCHEMA = {
       enum: ["Good progress", "Slow progress", "Stalled", "Possible recovery issue", "Insufficient data"]
     },
     confidence: { type: "string", enum: ["Low", "Moderate", "High"] },
-    headline: { type: "string" },
     executiveSummary: { type: "string" },
-    evidenceCoverage: {
-      type: "object",
-      additionalProperties: false,
-      required: ["availableCategories", "excludedCategories", "missingCategories", "observationCount"],
-      properties: {
-        availableCategories: { type: "array", maxItems: 7, items: { type: "string", enum: ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"] } },
-        excludedCategories: { type: "array", maxItems: 7, items: { type: "string", enum: ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"] } },
-        missingCategories: { type: "array", maxItems: 7, items: { type: "string", enum: ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"] } },
-        observationCount: { type: "integer", minimum: 0 },
-        latestObservationDate: { type: "string" }
-      }
-    },
-    keyFindings: {
-      type: "array", maxItems: 5,
+    findings: {
+      type: "array", maxItems: 3,
       items: {
         type: "object", additionalProperties: false,
-        required: ["id", "category", "title", "statement", "confidence", "evidenceIds", "signalIds"],
+        required: ["title", "statement", "evidenceIds", "signalIds"],
         properties: {
-          id: { type: "string" }, category: { type: "string", enum: ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"] }, title: { type: "string" }, statement: { type: "string" }, confidence: { type: "string", enum: ["Low", "Moderate", "High"] }, evidenceIds: { type: "array", maxItems: 8, items: { type: "string" } }, signalIds: { type: "array", maxItems: 8, items: { type: "string" } }
+          title: { type: "string" }, statement: { type: "string" }, evidenceIds: { type: "array", maxItems: 8, items: { type: "string" } }, signalIds: { type: "array", maxItems: 8, items: { type: "string" } }
         }
       }
     },
-    summary: { type: "string" },
-    evidence: {
-      type: "array",
-      maxItems: 12,
+    priorityActions: {
+      type: "array", maxItems: 3,
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["id", "kind", "statement", "source", "evidenceIds", "signalIds"],
+        required: ["priority", "action", "reason", "evidenceIds", "signalIds", "programmeChangeApplied"],
         properties: {
-          id: { type: "string" },
-          kind: {
-            type: "string",
-            enum: ["Observed fact", "Calculated TCC metric", "Inference", "Missing evidence"]
-          },
-          statement: { type: "string" },
-          source: { type: "string" },
-          evidenceIds: { type: "array", maxItems: 8, items: { type: "string" } },
-          signalIds: { type: "array", maxItems: 8, items: { type: "string" } }
-        }
-      }
-    },
-    progressAssessment: { type: "string" },
-    trainingAssessment: { type: "string" },
-    volumeAssessment: { type: "string" },
-    bodyAssessment: { type: "string" },
-    adherenceAssessment: { type: "string" },
-    dataQuality: { type: "string" },
-    photoAssessment: {
-      type: "object",
-      additionalProperties: false,
-      required: [
-        "included",
-        "comparability",
-        "observations",
-        "limitations",
-        "relationshipToMeasurements",
-        "photosUsed"
-      ],
-      properties: {
-        included: { type: "boolean" },
-        comparability: { type: "string", enum: ["Not assessed", "Low", "Moderate", "High"] },
-        observations: { type: "array", maxItems: 8, items: { type: "string" } },
-        limitations: { type: "array", maxItems: 8, items: { type: "string" } },
-        relationshipToMeasurements: { type: "string" },
-        photosUsed: {
-          type: "array",
-          maxItems: 6,
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["checkInId", "date", "view", "role"],
-            properties: {
-              checkInId: { type: "string" },
-              date: { type: "string" },
-              view: { type: "string", enum: ["front", "side", "back"] },
-              role: { type: "string", enum: ["latest", "comparison"] }
-            }
-          }
-        }
-      }
-    },
-    recoveryLimitations: { type: "array", maxItems: 8, items: { type: "string" } },
-    recommendations: {
-      type: "array",
-      maxItems: 6,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: [
-          "category", "title", "action", "recommendation",
-          "reason",
-          "evidenceUsed",
-          "evidenceIds", "signalIds",
-          "priority",
-          "timeHorizon", "confidence", "requiresProfessionalReview", "programmeChangeSuggested", "programmeChangeApplied",
-          "requiresUserConfirmation",
-          "reviewOn"
-        ],
-        properties: {
-          category: { type: "string", enum: ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"] },
-          title: { type: "string" },
           action: { type: "string" },
-          recommendation: { type: "string" },
           reason: { type: "string" },
-          evidenceUsed: { type: "array", maxItems: 8, items: { type: "string" } },
           evidenceIds: { type: "array", maxItems: 8, items: { type: "string" } },
           signalIds: { type: "array", maxItems: 8, items: { type: "string" } },
           priority: { type: "string", enum: ["Low", "Medium", "High"] },
-          timeHorizon: { type: "string", enum: ["today", "this-week", "next-review"] },
-          confidence: { type: "string", enum: ["Low", "Moderate", "High"] },
-          requiresProfessionalReview: { type: "boolean" },
-          programmeChangeSuggested: { type: "boolean" },
           programmeChangeApplied: { type: "boolean" },
-          requiresUserConfirmation: { type: "boolean" },
-          reviewOn: { type: "string" }
         }
       }
     },
-    keepUnchanged: { type: "array", maxItems: 8, items: { type: "string" } },
-    missingData: { type: "array", maxItems: 10, items: { type: "string" } },
-    safetyNotes: { type: "array", maxItems: 8, items: { type: "string" } },
-    limitations: { type: "array", maxItems: 10, items: { type: "string" } },
-    safetyFlags: { type: "array", maxItems: 8, items: { type: "string" } },
-    nextReviewTrigger: { type: "string" }
+    dataCoverage: { type: "array", maxItems: 4, items: { type: "string" } },
+    limitations: { type: "array", maxItems: 4, items: { type: "string" } }
   }
 } as const;
 
@@ -491,9 +366,8 @@ export function validateAICoachProviderReferences(value: unknown, snapshot: AICo
   let unknownSignalIdCount = 0;
   let referenceCount = 0;
   const collections: Array<[string, unknown]> = [
-    ["keyFindings", reportRecord(value)?.keyFindings],
-    ["evidence", reportRecord(value)?.evidence],
-    ["recommendations", reportRecord(value)?.recommendations]
+    ["findings", reportRecord(value)?.findings],
+    ["priorityActions", reportRecord(value)?.priorityActions]
   ];
   for (const [collectionName, entries] of collections) {
     if (!Array.isArray(entries)) continue;
@@ -522,36 +396,22 @@ export function providerReportContainsUnsafeContent(value: unknown): boolean {
   const report = reportRecord(value);
   if (!report) return false;
   const text = [
-    report.headline, report.executiveSummary, report.summary, report.progressAssessment, report.trainingAssessment,
-    report.volumeAssessment, report.bodyAssessment, report.adherenceAssessment,
-    ...(Array.isArray(report.keyFindings) ? report.keyFindings.flatMap((item) => {
+    report.executiveSummary,
+    ...(Array.isArray(report.findings) ? report.findings.flatMap((item) => {
       const finding = reportRecord(item);
       return finding ? [finding.title, finding.statement] : [];
     }) : []),
-    ...(Array.isArray(report.evidence) ? report.evidence.flatMap((item) => {
-      const evidence = reportRecord(item);
-      return evidence ? [evidence.statement, evidence.source] : [];
-    }) : []),
-    ...(Array.isArray(report.recommendations) ? report.recommendations.flatMap((item) => {
-      const recommendation = reportRecord(item);
-      return recommendation ? [recommendation.title, recommendation.action, recommendation.recommendation, recommendation.reason] : [];
+    ...(Array.isArray(report.priorityActions) ? report.priorityActions.flatMap((item) => {
+      const action = reportRecord(item);
+      return action ? [action.action, action.reason] : [];
     }) : [])
   ].filter((item): item is string => typeof item === "string");
   return /\b(diagnos(?:e|is)|medication|prescri(?:be|ption)|\d{3,}\s*(?:kcal|calories)|starv(?:e|ing)|train through (?:pain|injury)|ignore (?:pain|injury)|programme (?:was )?(?:changed|updated|applied))\b/i.test(text.join(" "));
 }
 
 export function validateAICoachReportGrounding(report: AICoachReportContent, snapshot: AICoachSnapshot, photoCount: number): { valid: true } | { valid: false; path: string } {
-  const photo = report.photoAssessment;
-  if ((!snapshot.selectedCategories.progressPhotos || photoCount === 0) && (photo.included || photo.photosUsed.length || photo.observations.length)) {
-    return { valid: false, path: "photoAssessment" };
-  }
-  const categorisedClaims = [
-    ...(report.keyFindings || []).map((item, index) => ({ category: item.category, path: `keyFindings[${index}].category` })),
-    ...report.recommendations.map((item, index) => ({ category: item.category, path: `recommendations[${index}].category` }))
-  ];
-  if ((snapshot.evidenceCoverage.excludedCategories.includes("recovery") || snapshot.evidenceCoverage.missingCategories.includes("recovery")) && categorisedClaims.some((item) => item.category === "recovery")) {
-    return { valid: false, path: categorisedClaims.find((item) => item.category === "recovery")?.path || "recovery" };
-  }
+  void snapshot;
+  void photoCount;
   return { valid: true };
 }
 
@@ -858,10 +718,10 @@ class UnifiedAICoachProvider implements AICoachProvider {
         }
         safeResult = { ...createDeterministicAICoachFallbackContent(payload.snapshot), reportOrigin: "fallback" };
         fallbackUsed = true;
-        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, validationCategory: validation.category, fieldPath: validation.path, fallbackUsed, schemaVersion: 3, findingCount: safeResult.keyFindings?.length || 0, actionCount: safeResult.recommendations.length, referenceCount: references.referenceCount });
+        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, validationCategory: validation.category, fieldPath: validation.path, fallbackUsed, schemaVersion: 4, findingCount: safeResult.findings?.length || 0, actionCount: safeResult.priorityActions?.length || 0, referenceCount: references.referenceCount });
       } else {
         safeResult = { ...validation.value, reportOrigin: "provider" };
-        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, schemaVersion: 3, findingCount: safeResult.keyFindings?.length || 0, actionCount: safeResult.recommendations.length });
+        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, schemaVersion: 4, findingCount: safeResult.findings?.length || 0, actionCount: safeResult.priorityActions?.length || 0 });
       }
 
       stage = "reference-validation";
@@ -895,14 +755,14 @@ class UnifiedAICoachProvider implements AICoachProvider {
 
       stage = "recommendation-validation";
       diagnostics?.stageStart(stage);
-      if (safeResult.recommendations.length < 1 || safeResult.recommendations.length > 3 || safeResult.recommendations.some((item) => item.programmeChangeApplied !== false)) {
-        diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "schema", validationCategory: "invalid-recommendation-count", fieldPath: "recommendations", fallbackUsed });
+      if ((safeResult.priorityActions?.length || 0) < 1 || (safeResult.priorityActions?.length || 0) > 3 || safeResult.priorityActions?.some((item) => item.programmeChangeApplied !== false)) {
+        diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "schema", validationCategory: "invalid-recommendation-count", fieldPath: "priorityActions", fallbackUsed });
         stageFailureLogged = true;
-        throw responseValidationError("invalid-recommendation-count", "recommendations");
+        throw responseValidationError("invalid-recommendation-count", "priorityActions");
       }
-      diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, actionCount: safeResult.recommendations.length, fallbackUsed });
+      diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, actionCount: safeResult.priorityActions?.length || 0, fallbackUsed });
 
-      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 4, schemaVersion: 3 };
+      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 5, schemaVersion: 4 };
     } catch (error) {
       if (error instanceof AIProviderError) {
         if (!diagnostics?.hasCapturedException()) {

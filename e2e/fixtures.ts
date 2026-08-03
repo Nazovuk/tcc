@@ -84,18 +84,11 @@ const coachFixtureReport = {
   periodEnd: "2026-08-02",
   overallStatus: "Good progress",
   confidence: "Moderate",
-  headline: "Training evidence supports a steady week.",
   executiveSummary: "One completed workout and recent body check-ins support a cautious, evidence-grounded review.",
-  summary: "Training evidence supports a steady week.",
-  evidenceCoverage: { availableCategories: ["training", "adherence", "body", "programme"], excludedCategories: ["safety"], missingCategories: ["recovery"], observationCount: 4, latestObservationDate: "2026-08-01" },
-  keyFindings: [{ id: "finding-adherence", category: "adherence", title: "Training is recorded", statement: "One completed workout is recorded in the current period.", confidence: "Moderate", evidenceIds: ["adherence:current-period"], signalIds: ["adherence:stable-or-improving"] }],
-  evidence: [{ id: "evidence-period", kind: "Calculated TCC metric", statement: "One completed workout is recorded.", source: "TCC workout history", evidenceIds: ["adherence:current-period"], signalIds: ["adherence:stable-or-improving"] }],
-  progressAssessment: "Progression remains unchanged in this fixture.",
-  trainingAssessment: "Training history is present.", volumeAssessment: "Volume is available.", bodyAssessment: "Recorded measurements are available.", adherenceAssessment: "One completed workout is recorded in the current period.", dataQuality: "Recovery data is not included in this report.",
-  photoAssessment: { included: false, comparability: "Not assessed", observations: [], limitations: ["Photos were not included."], relationshipToMeasurements: "No visual comparison was made.", photosUsed: [] },
-  recoveryLimitations: ["Recovery data is not included."],
-  recommendations: [{ category: "adherence", title: "Complete the next scheduled workout", action: "Complete the next scheduled workout before changing programme variables.", recommendation: "Complete the next scheduled workout.", reason: "The current evidence is limited to one completed workout.", evidenceUsed: ["Current-period adherence"], evidenceIds: ["adherence:current-period"], signalIds: ["adherence:stable-or-improving"], priority: "Medium", timeHorizon: "this-week", confidence: "Moderate", requiresProfessionalReview: false, programmeChangeSuggested: false, programmeChangeApplied: false, requiresUserConfirmation: false, reviewOn: "2026-08-09" }],
-  keepUnchanged: ["Workout programme"], missingData: ["Recovery data"], safetyNotes: ["No medical diagnosis or programme rewrite was made."], limitations: ["Recovery evidence is not included."], safetyFlags: [], nextReviewTrigger: "2026-08-09", inputFingerprint: "tcc-e2e0000", isMock: false, provider: "gemini", model: "gemini-3.6-flash", promptId: "ai-coach-weekly-report", promptVersion: 2, schemaVersion: 3
+  findings: [{ title: "Training is recorded", statement: "One completed workout is recorded in the current period.", evidenceIds: ["adherence:current-period"], signalIds: ["adherence:stable-or-improving"] }],
+  priorityActions: [{ priority: "Medium", action: "Complete the next scheduled workout before changing programme variables.", reason: "The current evidence is limited to one completed workout.", evidenceIds: ["adherence:current-period"], signalIds: ["adherence:stable-or-improving"], programmeChangeApplied: false }],
+  dataCoverage: ["workouts", "measurements", "consistency", "volume audit"],
+  limitations: ["Recovery evidence is not included."], inputFingerprint: "tcc-e2e0000", isMock: false, provider: "gemini", model: "gemini-3.6-flash", promptId: "ai-coach-weekly-report", promptVersion: 5, schemaVersion: 4
 };
 
 export function establishedStateWithCoachReport() {

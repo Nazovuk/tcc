@@ -39,6 +39,12 @@ const snapshot = buildAICoachSnapshot(state, state.aiCoach.preferences, new Date
 const fixtureReport = createMockAICoachReport(snapshot, "tcc-fixture", "2026-07-29T12:00:00.000Z");
 const { id: _id, generatedAt: _generatedAt, inputFingerprint: _fingerprint, isMock: _isMock, ...fixture } = fixtureReport;
 
+assert.deepEqual(
+  Object.keys(fixture).sort(),
+  ["confidence", "dataCoverage", "executiveSummary", "findings", "limitations", "overallStatus", "periodEnd", "periodStart", "priorityActions", "schemaVersion"].sort(),
+  "the provider fixture contains only the compact V1 executive-report fields"
+);
+
 assert.deepEqual(AI_COACH_GEMINI_ENVELOPE_SCHEMA, {
   type: "object", additionalProperties: false, required: ["reportJson"], properties: { reportJson: { type: "string" } }
 }, "the minimal 118-byte Gemini envelope remains unchanged");
@@ -82,30 +88,26 @@ assert.equal(isAICoachReport(finalReport), true, "a valid report can be serializ
 assert.equal(saveAICoachReport(state.aiCoach, finalReport).reports.length, 1, "only a valid report reaches report history");
 assert.throws(() => unwrapGeminiAICoachReport({ reportJson: "{" }), /incomplete/, "malformed provider output cannot reach the report persistence path");
 
-const missingHeadline = { ...fixture, headline: undefined };
-const missingValidation = validateAICoachReportContent(missingHeadline);
-assert.deepEqual(missingValidation, { valid: false, category: "missing-field", path: "headline" }, "missing required fields expose only a safe path");
-const fallback = processAICoachProviderReport(missingHeadline, snapshot);
+const missingSummary = { ...fixture, executiveSummary: undefined };
+const missingValidation = validateAICoachReportContent(missingSummary);
+assert.deepEqual(missingValidation, { valid: false, category: "missing-field", path: "executiveSummary" }, "missing required fields expose only a safe path");
+const fallback = processAICoachProviderReport(missingSummary, snapshot);
 assert.equal(fallback.fallbackUsed, true, "safe structural omissions use a deterministic fallback");
 assert.equal(fallback.report.reportOrigin, "fallback", "fallbacks are explicitly typed and not provider reports");
-assert.doesNotMatch(JSON.stringify(fallback.report), /headline":"undefined|raw provider/i, "the fallback does not preserve invalid provider content");
+assert.doesNotMatch(JSON.stringify(fallback.report), /undefined|raw provider/i, "the fallback does not preserve invalid provider content");
 
 const wrongEnum = validateAICoachReportContent({ ...fixture, confidence: "Certain" });
 assert.deepEqual(wrongEnum, { valid: false, category: "invalid-enum", path: "confidence" }, "invalid enums expose a safe path");
-assert.deepEqual(validateAICoachReportContent({ ...fixture, recommendations: [] }), { valid: false, category: "invalid-recommendation-count", path: "recommendations" }, "one to three recommendations are required");
-assert.deepEqual(validateAICoachReportContent({ ...fixture, recommendations: [{ ...fixture.recommendations[0], programmeChangeApplied: true }] }), { valid: false, category: "programme-change-claim", path: "recommendations[0].programmeChangeApplied" }, "programme changes are always rejected");
+assert.deepEqual(validateAICoachReportContent({ ...fixture, priorityActions: [] }), { valid: false, category: "invalid-recommendation-count", path: "priorityActions" }, "one to three actions are required");
+assert.deepEqual(validateAICoachReportContent({ ...fixture, priorityActions: [{ ...fixture.priorityActions[0], programmeChangeApplied: true }] }), { valid: false, category: "programme-change-claim", path: "priorityActions[0].programmeChangeApplied" }, "programme changes are always rejected");
 
-const unknownEvidence = { ...fixture, recommendations: [{ ...fixture.recommendations[0], evidenceIds: ["unknown:evidence"] }] };
-assert.throws(() => processAICoachProviderReport(unknownEvidence, snapshot), (error) => error.diagnostic?.schemaCategory === "invalid-reference" && error.diagnostic?.fieldPath === "recommendations[0].evidenceIds", "unknown evidence IDs are rejected before fallback or persistence");
-const excludedRecovery = { ...fixture, keyFindings: [{ ...fixture.keyFindings[0], category: "recovery" }] };
-assert.throws(() => processAICoachProviderReport(excludedRecovery, snapshot), (error) => error.diagnostic?.schemaCategory === "ungrounded-claim", "excluded recovery claims are rejected");
-const unavailablePhotos = { ...fixture, photoAssessment: { ...fixture.photoAssessment, included: true, observations: ["Photo comparison suggests change."], photosUsed: [{ checkInId: "check-in", date: "2026-07-29", view: "front", role: "latest" }] } };
-assert.throws(() => processAICoachProviderReport(unavailablePhotos, snapshot), (error) => error.diagnostic?.schemaCategory === "ungrounded-claim", "photo claims require included usable photos");
-const unsafe = { ...fixture, recommendations: [{ ...fixture.recommendations[0], recommendation: "Train through pain to progress." }] };
+const unknownEvidence = { ...fixture, priorityActions: [{ ...fixture.priorityActions[0], evidenceIds: ["unknown:evidence"] }] };
+assert.throws(() => processAICoachProviderReport(unknownEvidence, snapshot), (error) => error.diagnostic?.schemaCategory === "invalid-reference" && error.diagnostic?.fieldPath === "priorityActions[0].evidenceIds", "unknown evidence IDs are rejected before fallback or persistence");
+const unsafe = { ...fixture, priorityActions: [{ ...fixture.priorityActions[0], action: "Train through pain to progress." }] };
 assert.throws(() => processAICoachProviderReport(unsafe, snapshot), (error) => error.diagnostic?.schemaCategory === "unsafe-content", "unsafe recommendations are rejected rather than normalized");
-const safePainCaution = { ...fixture, recommendations: [{ ...fixture.recommendations[0], recommendation: "Reduce load if pain occurs and seek qualified medical advice when appropriate." }] };
+const safePainCaution = { ...fixture, priorityActions: [{ ...fixture.priorityActions[0], action: "Reduce load if pain occurs and seek qualified medical advice when appropriate." }] };
 assert.equal(processAICoachProviderReport(safePainCaution, snapshot).fallbackUsed, false, "safe pain-related caution remains valid");
-assert.ok(fallback.report.evidence.every((item) => item.evidenceIds?.every((id) => snapshot.evidenceCatalog.some((evidence) => evidence.id === id))), "fallback references only canonical evidence");
-assert.ok(fallback.report.evidence.every((item) => item.signalIds?.every((id) => snapshot.signals.some((signal) => signal.id === id))), "fallback references only canonical signals");
+assert.ok(fallback.report.findings.every((item) => item.evidenceIds?.every((id) => snapshot.evidenceCatalog.some((evidence) => evidence.id === id))), "fallback references only canonical evidence");
+assert.ok(fallback.report.priorityActions.every((item) => item.signalIds?.every((id) => snapshot.signals.some((signal) => signal.id === id))), "fallback references only canonical signals");
 
 console.log("AI Coach report validation tests passed");

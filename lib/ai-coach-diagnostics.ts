@@ -15,6 +15,7 @@ export type AICoachDiagnosticStage =
   | "grounding-validation"
   | "safety-validation"
   | "recommendation-validation"
+  | "priority-action-validation"
   | "report-persistence"
   | "cache-persistence"
   | "response-build";

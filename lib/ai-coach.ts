@@ -21,7 +21,7 @@ import {
   WorkoutSession
 } from "@/lib/types";
 
-export const AI_COACH_SCHEMA_VERSION = 3;
+export const AI_COACH_SCHEMA_VERSION = 4;
 export const AI_COACH_MAX_REPORT_HISTORY = 26;
 
 export const defaultAICoachState: AICoachState = {
@@ -541,8 +541,8 @@ export function buildAICoachSnapshot(
           periodStart: previousReport.periodStart,
           periodEnd: previousReport.periodEnd,
           overallStatus: previousReport.overallStatus,
-          summary: previousReport.summary,
-          recommendations: previousReport.recommendations.map((item) => item.recommendation)
+          summary: previousReport.executiveSummary || previousReport.summary || "No summary available.",
+          recommendations: previousReport.priorityActions?.map((item) => item.action) || previousReport.recommendations?.map((item) => item.recommendation) || []
         }
       : undefined,
     evidenceCatalog,
@@ -686,15 +686,16 @@ function referencesPhotos(value: string): boolean {
 }
 
 export function removePhotoAnalysisFromReport(report: AICoachReport): AICoachReport {
+  if ((report.schemaVersion || 2) >= AI_COACH_SCHEMA_VERSION) return report;
   return {
     ...report,
-    summary: referencesPhotos(report.summary)
+    summary: referencesPhotos(report.summary || "")
       ? "The photo-based portion of this summary was removed. Review the remaining measured and training evidence below."
       : report.summary,
-    evidence: report.evidence.filter(
+    evidence: (report.evidence || []).filter(
       (item) => !referencesPhotos(item.statement) && !referencesPhotos(item.source)
     ),
-    bodyAssessment: referencesPhotos(report.bodyAssessment)
+    bodyAssessment: referencesPhotos(report.bodyAssessment || "")
       ? "Photo-based body observations were removed from this stored report."
       : report.bodyAssessment,
     photoAssessment: {
@@ -705,7 +706,7 @@ export function removePhotoAnalysisFromReport(report: AICoachReport): AICoachRep
       relationshipToMeasurements: "Removed from the stored report.",
       photosUsed: []
     },
-    recommendations: report.recommendations.filter(
+    recommendations: (report.recommendations || []).filter(
       (item) =>
         !referencesPhotos(item.recommendation) &&
         !referencesPhotos(item.reason) &&
@@ -803,11 +804,29 @@ function isPhotoUsed(value: unknown): boolean {
   );
 }
 
+function isV1Finding(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const finding = value as Record<string, unknown>;
+  return typeof finding.title === "string" && finding.title.trim().length > 0 &&
+    typeof finding.statement === "string" && finding.statement.trim().length > 0 &&
+    isEvidenceReferenceArray(finding.evidenceIds) && isEvidenceReferenceArray(finding.signalIds) &&
+    (finding.evidenceIds.length > 0 || finding.signalIds.length > 0);
+}
+
+function isV1PriorityAction(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const action = value as Record<string, unknown>;
+  return typeof action.priority === "string" && priorities.includes(action.priority) &&
+    typeof action.action === "string" && action.action.trim().length > 0 &&
+    typeof action.reason === "string" && action.reason.trim().length > 0 &&
+    isEvidenceReferenceArray(action.evidenceIds) && isEvidenceReferenceArray(action.signalIds) &&
+    (action.evidenceIds.length > 0 || action.signalIds.length > 0) && action.programmeChangeApplied === false;
+}
+
 export function isAICoachReport(value: unknown): value is AICoachReport {
   if (!value || typeof value !== "object") return false;
   const report = value as Partial<AICoachReport>;
-  const photo = report.photoAssessment;
-  const baseValid = Boolean(
+  const commonValid = Boolean(
     typeof report.id === "string" &&
       typeof report.generatedAt === "string" &&
       typeof report.periodStart === "string" &&
@@ -816,6 +835,25 @@ export function isAICoachReport(value: unknown): value is AICoachReport {
       statuses.includes(report.overallStatus) &&
       typeof report.confidence === "string" &&
       confidenceValues.includes(report.confidence) &&
+      typeof report.inputFingerprint === "string" &&
+      typeof report.isMock === "boolean" &&
+      (report.reportOrigin === undefined || report.reportOrigin === "provider" || report.reportOrigin === "fallback") &&
+      !("bodyFatPercentage" in report)
+  );
+  if (!commonValid) return false;
+
+  if ((report.schemaVersion || 2) >= AI_COACH_SCHEMA_VERSION) {
+    return Boolean(
+      typeof report.executiveSummary === "string" && report.executiveSummary.trim() &&
+        Array.isArray(report.findings) && report.findings.length <= 3 && report.findings.every(isV1Finding) &&
+        Array.isArray(report.priorityActions) && report.priorityActions.length >= 1 && report.priorityActions.length <= 3 && report.priorityActions.every(isV1PriorityAction) &&
+        isStringArray(report.dataCoverage) && report.dataCoverage.length <= 4 &&
+        isStringArray(report.limitations) && report.limitations.length <= 4
+    );
+  }
+
+  const photo = report.photoAssessment;
+  const baseValid = Boolean(
       typeof report.summary === "string" &&
       Array.isArray(report.evidence) &&
       report.evidence.every(isEvidence) &&
@@ -838,13 +876,10 @@ export function isAICoachReport(value: unknown): value is AICoachReport {
       isStringArray(report.keepUnchanged) &&
       isStringArray(report.missingData) &&
       isStringArray(report.safetyNotes) &&
-      typeof report.inputFingerprint === "string" &&
-      typeof report.isMock === "boolean" &&
-      (report.reportOrigin === undefined || report.reportOrigin === "provider" || report.reportOrigin === "fallback") &&
-      !("bodyFatPercentage" in report)
+      true
   );
   if (!baseValid) return false;
-  if ((report.schemaVersion || 2) < AI_COACH_SCHEMA_VERSION) return true;
+  if ((report.schemaVersion || 2) < 3) return true;
   return Boolean(
     typeof report.headline === "string" &&
       typeof report.executiveSummary === "string" &&
@@ -938,15 +973,10 @@ function enumField(value: Record<string, unknown>, path: string, values: readonl
 export function validateAICoachReportContent(value: unknown): AICoachReportValidationResult {
   const report = reportRecord(value);
   if (!report) return { valid: false, category: "invalid-type", path: "$" };
-  const missing = requiredReportFields(report, [
-    "periodStart", "periodEnd", "overallStatus", "confidence", "headline", "executiveSummary", "evidenceCoverage",
-    "keyFindings", "summary", "evidence", "progressAssessment", "trainingAssessment", "volumeAssessment",
-    "bodyAssessment", "adherenceAssessment", "dataQuality", "photoAssessment", "recoveryLimitations", "recommendations",
-    "keepUnchanged", "missingData", "safetyNotes", "limitations", "safetyFlags", "nextReviewTrigger"
-  ]);
+  const missing = requiredReportFields(report, ["periodStart", "periodEnd", "overallStatus", "confidence", "executiveSummary", "findings", "priorityActions", "dataCoverage", "limitations"]);
   if (missing) return missing;
 
-  for (const path of ["periodStart", "periodEnd", "headline", "executiveSummary", "summary", "progressAssessment", "trainingAssessment", "volumeAssessment", "bodyAssessment", "adherenceAssessment", "dataQuality", "nextReviewTrigger"]) {
+  for (const path of ["periodStart", "periodEnd", "executiveSummary"]) {
     const problem = stringField(report, path);
     if (problem) return problem;
   }
@@ -954,93 +984,44 @@ export function validateAICoachReportContent(value: unknown): AICoachReportValid
     const problem = enumField(report, path, values);
     if (problem) return problem;
   }
-  for (const path of ["recoveryLimitations", "keepUnchanged", "missingData", "safetyNotes", "limitations", "safetyFlags"]) {
-    const problem = stringListField(report, path, 10);
+  for (const path of ["dataCoverage", "limitations"]) {
+    const problem = stringListField(report, path, 4);
     if (problem) return problem;
   }
 
-  const coverage = reportRecord(report.evidenceCoverage);
-  if (!coverage) return { valid: false, category: "invalid-type", path: "evidenceCoverage" };
-  for (const path of ["availableCategories", "excludedCategories", "missingCategories"]) {
-    const values = reportArray(coverage[path]);
-    if (!values) return { valid: false, category: coverage[path] === undefined ? "missing-field" : "invalid-type", path: `evidenceCoverage.${path}` };
-    const invalid = values.findIndex((item) => typeof item !== "string" || !reportCategories.includes(item as string));
-    if (invalid !== -1) return { valid: false, category: "invalid-enum", path: `evidenceCoverage.${path}[${invalid}]` };
-  }
-  if (!Number.isInteger(coverage.observationCount) || (coverage.observationCount as number) < 0) return { valid: false, category: "invalid-type", path: "evidenceCoverage.observationCount" };
-  if (coverage.latestObservationDate !== undefined && typeof coverage.latestObservationDate !== "string") return { valid: false, category: "invalid-type", path: "evidenceCoverage.latestObservationDate" };
-
-  const findings = reportArray(report.keyFindings);
-  if (!findings || findings.length > 5) return { valid: false, category: "invalid-type", path: "keyFindings" };
+  const findings = reportArray(report.findings);
+  if (!findings || findings.length > 3) return { valid: false, category: "invalid-type", path: "findings" };
   for (let index = 0; index < findings.length; index += 1) {
     const finding = reportRecord(findings[index]);
-    if (!finding) return { valid: false, category: "invalid-type", path: `keyFindings[${index}]` };
-    for (const path of ["id", "title", "statement"]) {
+    if (!finding) return { valid: false, category: "invalid-type", path: `findings[${index}]` };
+    for (const path of ["title", "statement"]) {
       const problem = stringField(finding, path);
-      if (problem) return { ...problem, path: `keyFindings[${index}].${problem.path}` };
-    }
-    for (const [path, values] of [["category", reportCategories], ["confidence", confidenceValues]] as const) {
-      const problem = enumField(finding, path, values);
-      if (problem) return { ...problem, path: `keyFindings[${index}].${problem.path}` };
+      if (problem) return { ...problem, path: `findings[${index}].${problem.path}` };
     }
     for (const path of ["evidenceIds", "signalIds"]) {
       const problem = stringListField(finding, path, 8);
-      if (problem) return { ...problem, path: `keyFindings[${index}].${problem.path}` };
+      if (problem) return { ...problem, path: `findings[${index}].${problem.path}` };
     }
   }
 
-  const evidence = reportArray(report.evidence);
-  if (!evidence || evidence.length > 12) return { valid: false, category: "invalid-type", path: "evidence" };
-  for (let index = 0; index < evidence.length; index += 1) {
-    const item = reportRecord(evidence[index]);
-    if (!item) return { valid: false, category: "invalid-type", path: `evidence[${index}]` };
-    for (const path of ["id", "statement", "source"]) {
+  const actions = reportArray(report.priorityActions);
+  if (!actions || actions.length < 1 || actions.length > 3) return { valid: false, category: "invalid-recommendation-count", path: "priorityActions" };
+  for (let index = 0; index < actions.length; index += 1) {
+    const item = reportRecord(actions[index]);
+    if (!item) return { valid: false, category: "invalid-type", path: `priorityActions[${index}]` };
+    for (const path of ["action", "reason"]) {
       const problem = stringField(item, path);
-      if (problem) return { ...problem, path: `evidence[${index}].${problem.path}` };
+      if (problem) return { ...problem, path: `priorityActions[${index}].${problem.path}` };
     }
-    const kind = enumField(item, "kind", evidenceKinds);
-    if (kind) return { ...kind, path: `evidence[${index}].${kind.path}` };
+    for (const [path, values] of [["priority", priorities]] as const) {
+      const problem = enumField(item, path, values);
+      if (problem) return { ...problem, path: `priorityActions[${index}].${problem.path}` };
+    }
     for (const path of ["evidenceIds", "signalIds"]) {
       const problem = stringListField(item, path, 8);
-      if (problem) return { ...problem, path: `evidence[${index}].${problem.path}` };
+      if (problem) return { ...problem, path: `priorityActions[${index}].${problem.path}` };
     }
-  }
-
-  const photo = reportRecord(report.photoAssessment);
-  if (!photo) return { valid: false, category: "invalid-type", path: "photoAssessment" };
-  if (typeof photo.included !== "boolean") return { valid: false, category: photo.included === undefined ? "missing-field" : "invalid-type", path: "photoAssessment.included" };
-  const comparability = enumField(photo, "comparability", comparabilityValues);
-  if (comparability) return { ...comparability, path: `photoAssessment.${comparability.path}` };
-  for (const path of ["observations", "limitations"]) {
-    const problem = stringListField(photo, path, 8);
-    if (problem) return { ...problem, path: `photoAssessment.${problem.path}` };
-  }
-  const relationship = stringField(photo, "relationshipToMeasurements");
-  if (relationship) return { ...relationship, path: `photoAssessment.${relationship.path}` };
-  const photosUsed = reportArray(photo.photosUsed);
-  if (!photosUsed || photosUsed.length > 6) return { valid: false, category: "invalid-type", path: "photoAssessment.photosUsed" };
-
-  const recommendations = reportArray(report.recommendations);
-  if (!recommendations || recommendations.length < 1 || recommendations.length > 3) return { valid: false, category: "invalid-recommendation-count", path: "recommendations" };
-  for (let index = 0; index < recommendations.length; index += 1) {
-    const item = reportRecord(recommendations[index]);
-    if (!item) return { valid: false, category: "invalid-type", path: `recommendations[${index}]` };
-    for (const path of ["title", "action", "recommendation", "reason", "reviewOn"]) {
-      const problem = stringField(item, path);
-      if (problem) return { ...problem, path: `recommendations[${index}].${problem.path}` };
-    }
-    for (const [path, values] of [["category", reportCategories], ["priority", priorities], ["timeHorizon", ["today", "this-week", "next-review"]], ["confidence", confidenceValues]] as const) {
-      const problem = enumField(item, path, values);
-      if (problem) return { ...problem, path: `recommendations[${index}].${problem.path}` };
-    }
-    for (const path of ["evidenceUsed", "evidenceIds", "signalIds"]) {
-      const problem = stringListField(item, path, 8);
-      if (problem) return { ...problem, path: `recommendations[${index}].${problem.path}` };
-    }
-    for (const path of ["requiresProfessionalReview", "programmeChangeSuggested", "programmeChangeApplied", "requiresUserConfirmation"]) {
-      if (typeof item[path] !== "boolean") return { valid: false, category: item[path] === undefined ? "missing-field" : "invalid-type", path: `recommendations[${index}].${path}` };
-    }
-    if (item.programmeChangeApplied !== false) return { valid: false, category: "programme-change-claim", path: `recommendations[${index}].programmeChangeApplied` };
+    if (item.programmeChangeApplied !== false) return { valid: false, category: "programme-change-claim", path: `priorityActions[${index}].programmeChangeApplied` };
   }
   if (!isAICoachReportContent(value)) return { valid: false, category: "unknown", path: "$" };
   return { valid: true, value };
@@ -1090,21 +1071,16 @@ export function reportUsesOnlySnapshotEvidence(report: AICoachReportContent, sna
     return (evidence.length > 0 || signals.length > 0) && evidence.every((id) => allowedEvidence.has(id)) && signals.every((id) => allowedSignals.has(id));
   };
   return Boolean(
-    report.keyFindings?.every((item) => validReferences(item.evidenceIds, item.signalIds)) &&
-      report.evidence.every((item) => validReferences(item.evidenceIds, item.signalIds)) &&
-      report.recommendations.every((item) => validReferences(item.evidenceIds, item.signalIds))
+    report.findings?.every((item) => validReferences(item.evidenceIds, item.signalIds)) &&
+      report.priorityActions?.every((item) => validReferences(item.evidenceIds, item.signalIds))
   );
 }
 
 function unsafeCoachLanguage(report: AICoachReportContent): boolean {
   const content = [
-    report.headline,
     report.executiveSummary,
-    report.summary,
-    report.trainingAssessment,
-    report.bodyAssessment,
-    report.adherenceAssessment,
-    report.recommendations.map((item) => `${item.recommendation} ${item.action} ${item.reason}`).join(" ")
+    report.findings?.map((item) => `${item.title} ${item.statement}`).join(" "),
+    report.priorityActions?.map((item) => `${item.action} ${item.reason}`).join(" ")
   ].join(" ");
   return /\b(diagnos(?:e|is)|medication|prescri(?:be|ption)|\d{3,}\s*(?:kcal|calories)|starv(?:e|ing)|train through (?:pain|injury)|ignore (?:pain|injury))\b/i.test(content);
 }
@@ -1123,37 +1099,22 @@ export function createSafetyLimitedAICoachReportContent(snapshot: AICoachSnapsho
     ...content,
     overallStatus: primarySignal?.category === "safety" ? "Possible recovery issue" : "Insufficient data",
     confidence: "Low",
-    headline: "TCC cannot provide a routine coaching recommendation from this request.",
     executiveSummary: primarySignal?.category === "safety"
       ? "A safety-sensitive concern was identified in the consented evidence. TCC cannot diagnose it; seek appropriate professional support before changing training."
       : "The provider response could not be safely grounded in the selected evidence. Collect more evidence or try again later.",
-    summary: primarySignal?.category === "safety"
-      ? "TCC identified a safety-sensitive limitation and is not making a training recommendation."
-      : "TCC could not safely ground a coaching recommendation in the selected evidence.",
-    keyFindings: primarySignal
-      ? [{ id: "finding-safety-limited", category: primarySignal.category, title: "Safety and evidence limit", statement: primarySignal.summary, confidence: "Low", evidenceIds, signalIds }]
+    findings: primarySignal
+      ? [{ title: "Safety and evidence limit", statement: primarySignal.summary, evidenceIds, signalIds }]
       : [],
-    recommendations: [{
-      category: primarySignal?.category === "safety" ? "safety" : "measurement-quality",
-      title: primarySignal?.category === "safety" ? "Pause and seek appropriate support" : "Collect clearer evidence",
+    priorityActions: [{
       action: primarySignal?.category === "safety" ? "Avoid changing training based on this report and seek appropriate professional support." : "Record the next relevant check-in or completed workout before requesting another review.",
-      recommendation: primarySignal?.category === "safety" ? "Seek appropriate professional support before changing training." : "Collect another consistent observation before requesting another review.",
       reason: "TCC cannot safely make a routine recommendation from the current evidence and response.",
-      evidenceUsed: primarySignal ? [primarySignal.summary] : ["Selected TCC evidence"],
       evidenceIds,
       signalIds,
       priority: primarySignal?.category === "safety" ? "High" : "Medium",
-      timeHorizon: "today",
-      confidence: "Low",
-      requiresProfessionalReview: primarySignal?.category === "safety",
-      programmeChangeSuggested: false,
-      programmeChangeApplied: false,
-      requiresUserConfirmation: false,
-      reviewOn: shiftDate(snapshot.generatedForDate, 7)
+      programmeChangeApplied: false
     }],
+    dataCoverage: snapshot.evidenceCoverage.availableCategories.slice(0, 4),
     limitations: ["TCC intentionally limited this report because the provider output was unsafe or could not be grounded in the selected evidence."],
-    safetyFlags: Array.from(new Set([...(snapshot.safetyFlags || []), "Routine coaching guidance was withheld."])),
-    nextReviewTrigger: shiftDate(snapshot.generatedForDate, 7)
   };
 }
 
@@ -1166,16 +1127,13 @@ export function createDeterministicAICoachFallbackContent(snapshot: AICoachSnaps
   const fallback = createSafetyLimitedAICoachReportContent(snapshot);
   return {
     ...fallback,
-    headline: "TCC created a cautious summary from verified data.",
     executiveSummary: "The AI response was incomplete, so TCC used only verified signals from this request.",
-    summary: "TCC could not use the incomplete AI report. This summary is based only on verified TCC evidence.",
-    limitations: ["The provider response was incomplete and was not used as a coaching report.", ...(fallback.limitations || [])],
-    safetyFlags: Array.from(new Set([...(fallback.safetyFlags || []), "Deterministic fallback used."]))
+    limitations: ["The provider response was incomplete and was not used as a coaching report.", ...(fallback.limitations || [])]
   };
 }
 
 export function providerReportIsSafeAndGrounded(report: AICoachReportContent, snapshot: AICoachSnapshot): boolean {
-  return reportUsesOnlySnapshotEvidence(report, snapshot) && !unsafeCoachLanguage(report) && report.recommendations.length <= 3 && report.recommendations.every((item) => item.programmeChangeApplied === false);
+  return reportUsesOnlySnapshotEvidence(report, snapshot) && !unsafeCoachLanguage(report) && (report.priorityActions?.length || 0) <= 3 && report.priorityActions?.every((item) => item.programmeChangeApplied === false) === true;
 }
 
 export function createMockAICoachReport(
@@ -1196,103 +1154,24 @@ export function createMockAICoachReport(
     periodEnd: snapshot.currentPeriod.periodEnd,
     overallStatus: hasBodyTrend || hasTraining ? "Slow progress" : "Insufficient data",
     confidence: hasBodyTrend && hasTraining ? "Moderate" : "Low",
-    headline: hasBodyTrend || hasTraining ? "Evidence is available for a cautious weekly review." : "More recorded evidence is needed for a reliable review.",
     executiveSummary: hasBodyTrend || hasTraining
       ? "This development-only mock keeps the current plan stable while TCC collects another consistent week of evidence."
       : "This development-only mock cannot provide a reliable coaching interpretation from the currently selected evidence.",
-    evidenceCoverage: snapshot.evidenceCoverage,
-    keyFindings: primarySignal
-      ? [{ id: "finding-primary-signal", category: primarySignal.category, title: "Primary TCC signal", statement: primarySignal.summary, confidence: primarySignal.confidence, evidenceIds, signalIds }]
+    findings: primarySignal
+      ? [{ title: "Primary TCC signal", statement: primarySignal.summary, evidenceIds, signalIds }]
       : [],
-    summary: hasBodyTrend || hasTraining
-      ? "Mock analysis: available TCC signals support maintaining the current plan while collecting another consistent week."
-      : "Mock analysis: there is not enough completed TCC data for a reliable weekly assessment.",
-    evidence: [
+    priorityActions: [
       {
-        id: "evidence-current-period",
-        kind: "Calculated TCC metric",
-        statement: `${snapshot.currentPeriod.completedWorkouts ?? 0} completed workouts were recorded in the current seven-day period.`,
-        source: "TCC workout history",
-        evidenceIds: ["adherence:current-period"],
-        signalIds
-      },
-      {
-        id: "evidence-body-trend",
-        kind: hasBodyTrend ? "Observed fact" : "Missing evidence",
-        statement: hasBodyTrend
-          ? `Recorded waist change across available check-ins is ${snapshot.longerTrend.waistChangeCm} cm.`
-          : "No consented waist trend is available.",
-        source: "TCC check-ins",
-        evidenceIds: evidenceIds,
-        signalIds
-      }
-    ],
-    progressAssessment: "This is a development-only mock assessment and must not be treated as provider analysis.",
-    trainingAssessment: hasTraining
-      ? "Training history is present; preserve improving exercises and review repeated Fail patterns."
-      : "Workout history is absent or excluded.",
-    volumeAssessment: snapshot.weeklyVolumeAudit
-      ? "Completed volume was considered separately from planned programme volume."
-      : "Weekly Volume Audit was excluded.",
-    bodyAssessment: hasBodyTrend
-      ? "Recorded measurements were considered without making an exact body-fat claim."
-      : "Body measurements were absent or excluded.",
-    adherenceAssessment: hasTraining
-      ? `${snapshot.currentPeriod.completedWorkouts || 0} completed workouts are recorded in the current seven-day period.`
-      : "Workout history is absent or excluded.",
-    dataQuality: snapshot.evidenceCoverage.missingCategories.length || snapshot.evidenceCoverage.excludedCategories.length
-      ? "This report has explicit missing or excluded evidence categories; confidence is limited accordingly."
-      : "The selected TCC evidence is available within the bounded analysis window.",
-    photoAssessment: photos.length
-      ? {
-          included: true,
-          comparability: photos.every((photo) => photo.comparable) && photos.length >= 4 ? "Moderate" : "Low",
-          observations: ["Possible visual change may be present, but this development mock does not make a real image assessment."],
-          limitations: ["Mock mode validates the photo workflow only; it does not provide real visual analysis."],
-          relationshipToMeasurements: hasBodyTrend
-            ? "Any apparent change would need to be interpreted alongside the recorded waist trend."
-            : "No consented measurement trend is available for combined interpretation.",
-          photosUsed: photos.map(({ checkInId, date, view, role }) => ({ checkInId, date, view, role }))
-        }
-      : {
-          included: false,
-          comparability: "Not assessed",
-          observations: [],
-          limitations: ["Photos were not included."],
-          relationshipToMeasurements: "No visual comparison was made.",
-          photosUsed: []
-        },
-    recoveryLimitations: ["TCC has no imported sleep, HRV or resting-heart-rate data."],
-    recommendations: [
-      {
-        category: primarySignal?.category || "programme",
-        title: "Collect one more consistent week",
         action: "Keep the current programme unchanged and complete the next scheduled sessions.",
-        recommendation: "Keep the current programme unchanged for the next seven days.",
         reason: "The smallest justified action is to collect another consistent week before changing programme variables.",
-        evidenceUsed: ["Current-period adherence", "Available check-in trend"],
         evidenceIds,
         signalIds,
         priority: "Medium",
-        timeHorizon: "this-week",
-        confidence: hasBodyTrend && hasTraining ? "Moderate" : "Low",
-        requiresProfessionalReview: false,
-        programmeChangeSuggested: false,
-        programmeChangeApplied: false,
-        requiresUserConfirmation: false,
-        reviewOn: shiftDate(snapshot.currentPeriod.periodEnd, 7)
+        programmeChangeApplied: false
       }
     ],
-    keepUnchanged: ["Workout programme", "Automatic progression rules"],
-    missingData: [
-      ...(hasTraining ? [] : ["Completed workout history"]),
-      ...(hasBodyTrend ? [] : ["At least two consented check-ins"]),
-      "Objective recovery metrics"
-    ],
-    safetyNotes: ["No medical diagnosis or programme rewrite was made."],
+    dataCoverage: snapshot.evidenceCoverage.availableCategories.slice(0, 4),
     limitations: ["Development mock mode validates the evidence and UI flow only; it is not provider analysis."],
-    safetyFlags: snapshot.safetyFlags,
-    nextReviewTrigger: shiftDate(snapshot.currentPeriod.periodEnd, 7),
     inputFingerprint: fingerprint,
     isMock: true,
     schemaVersion: AI_COACH_SCHEMA_VERSION

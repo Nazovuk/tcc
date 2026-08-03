@@ -286,9 +286,9 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByRole("heading", { name: "Progress" })).toBeVisible();
     await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toBeVisible();
     await page.getByRole("button", { name: "View report" }).click();
-    await expect(page.getByText("Key findings")).toBeVisible();
-    await expect(page.getByText("Evidence", { exact: true })).toBeVisible();
-    await expect(page.getByText("Data quality")).toBeVisible();
+    await expect(page.getByText("Top findings")).toBeVisible();
+    await expect(page.getByText("Priority actions")).toBeVisible();
+    await expect(page.getByText("Data coverage")).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });
 

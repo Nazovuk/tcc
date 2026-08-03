@@ -13,16 +13,10 @@ export const GEMINI_DIAGNOSTIC_TEST_IDS = [
   "minimal-schema-additional-properties",
   "production-schema",
   "schema-isolation-identity",
-  "schema-isolation-headline",
-  "schema-isolation-evidence-coverage",
-  "schema-isolation-key-findings",
-  "schema-isolation-recommendations",
-  "schema-isolation-training",
-  "schema-isolation-body",
-  "schema-isolation-adherence",
-  "schema-isolation-recovery",
-  "schema-isolation-data-quality",
-  "schema-isolation-safety",
+  "schema-isolation-summary",
+  "schema-isolation-findings",
+  "schema-isolation-priority-actions",
+  "schema-isolation-coverage",
   "schema-isolation-limitations"
 ] as const;
 
@@ -65,17 +59,11 @@ type SchemaIsolationBranch = {
 const reportProperties = AI_COACH_REPORT_SCHEMA.properties as Record<string, GeminiSchema>;
 const schemaIsolationBranches: Record<Extract<GeminiDiagnosticTestId, `schema-isolation-${string}`>, SchemaIsolationBranch> = {
   "schema-isolation-identity": { property: "identity", schema: { type: "object", additionalProperties: false, required: ["periodStart", "periodEnd", "overallStatus", "confidence"], properties: { periodStart: reportProperties.periodStart, periodEnd: reportProperties.periodEnd, overallStatus: reportProperties.overallStatus, confidence: reportProperties.confidence } } },
-  "schema-isolation-headline": { property: "summary", schema: { type: "object", additionalProperties: false, required: ["headline", "executiveSummary"], properties: { headline: reportProperties.headline, executiveSummary: reportProperties.executiveSummary } } },
-  "schema-isolation-evidence-coverage": { property: "evidenceCoverage", schema: reportProperties.evidenceCoverage },
-  "schema-isolation-key-findings": { property: "keyFindings", schema: reportProperties.keyFindings },
-  "schema-isolation-recommendations": { property: "recommendations", schema: reportProperties.recommendations },
-  "schema-isolation-training": { property: "training", schema: { type: "object", additionalProperties: false, required: ["progressAssessment", "trainingAssessment", "volumeAssessment"], properties: { progressAssessment: reportProperties.progressAssessment, trainingAssessment: reportProperties.trainingAssessment, volumeAssessment: reportProperties.volumeAssessment } } },
-  "schema-isolation-body": { property: "body", schema: { type: "object", additionalProperties: false, required: ["bodyAssessment", "photoAssessment"], properties: { bodyAssessment: reportProperties.bodyAssessment, photoAssessment: reportProperties.photoAssessment } } },
-  "schema-isolation-adherence": { property: "adherence", schema: { type: "object", additionalProperties: false, required: ["adherenceAssessment"], properties: { adherenceAssessment: reportProperties.adherenceAssessment } } },
-  "schema-isolation-recovery": { property: "recovery", schema: { type: "object", additionalProperties: false, required: ["recoveryLimitations"], properties: { recoveryLimitations: reportProperties.recoveryLimitations } } },
-  "schema-isolation-data-quality": { property: "dataQuality", schema: reportProperties.dataQuality },
-  "schema-isolation-safety": { property: "safety", schema: { type: "object", additionalProperties: false, required: ["safetyNotes", "safetyFlags"], properties: { safetyNotes: reportProperties.safetyNotes, safetyFlags: reportProperties.safetyFlags } } },
-  "schema-isolation-limitations": { property: "limitations", schema: { type: "object", additionalProperties: false, required: ["limitations", "nextReviewTrigger"], properties: { limitations: reportProperties.limitations, nextReviewTrigger: reportProperties.nextReviewTrigger } } }
+  "schema-isolation-summary": { property: "executiveSummary", schema: reportProperties.executiveSummary },
+  "schema-isolation-findings": { property: "findings", schema: reportProperties.findings },
+  "schema-isolation-priority-actions": { property: "priorityActions", schema: reportProperties.priorityActions },
+  "schema-isolation-coverage": { property: "dataCoverage", schema: reportProperties.dataCoverage },
+  "schema-isolation-limitations": { property: "limitations", schema: reportProperties.limitations }
 };
 
 function isDiagnosticTestId(value: unknown): value is GeminiDiagnosticTestId {
