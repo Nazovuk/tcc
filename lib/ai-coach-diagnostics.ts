@@ -43,6 +43,25 @@ type AICoachDiagnosticInput = {
   findingCount?: number;
   actionCount?: number;
   fallbackUsed?: boolean;
+  candidateCount?: number;
+  finishReason?: string;
+  outputTokenCount?: number;
+  maxOutputTokens?: number;
+  responseTextPresent?: boolean;
+  outerResponseType?: string;
+  outerResponseCharacterLength?: number;
+  outerParseSuccess?: boolean;
+  reportJsonPresent?: boolean;
+  reportJsonType?: string;
+  reportJsonCharacterLength?: number;
+  innerParseSuccess?: boolean;
+  jsonParseErrorPosition?: number;
+  firstNonWhitespaceCharacter?: string;
+  lastNonWhitespaceCharacter?: string;
+  markdownFenceDetected?: boolean;
+  doubleDecodeRequired?: boolean;
+  responseTruncated?: boolean;
+  safetyBlocked?: boolean;
 };
 
 type AICoachExceptionDiagnosticInput = {
@@ -73,6 +92,16 @@ function safeFieldPath(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const candidate = value.trim();
   return /^[A-Za-z0-9._[\]-]{1,180}$/.test(candidate) ? candidate : "unclassified";
+}
+
+function safeStructuralValue(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const candidate = value.trim();
+  return /^[A-Za-z0-9._:-]{1,120}$/.test(candidate) ? candidate : "unclassified";
+}
+
+function safeBoundaryCharacter(value: string | undefined): string | undefined {
+  return value && /^[\[{\}\]"]$/.test(value) ? value : value ? "other" : undefined;
 }
 
 function safeProviderText(value: string | undefined): string | undefined {
@@ -156,7 +185,26 @@ export function createAICoachDiagnostics(input: {
       ...(typeof details.findingCount === "number" ? { findingCount: details.findingCount } : {}),
       ...(typeof details.actionCount === "number" ? { actionCount: details.actionCount } : {}),
       ...(typeof details.fallbackUsed === "boolean" ? { fallbackUsed: details.fallbackUsed } : {}),
-      ...(safeCode(details.validationCategory) ? { validationCategory: safeCode(details.validationCategory) } : {})
+      ...(safeCode(details.validationCategory) ? { validationCategory: safeCode(details.validationCategory) } : {}),
+      ...(typeof details.candidateCount === "number" ? { candidateCount: details.candidateCount } : {}),
+      ...(safeStructuralValue(details.finishReason) ? { finishReason: safeStructuralValue(details.finishReason) } : {}),
+      ...(typeof details.outputTokenCount === "number" ? { outputTokenCount: details.outputTokenCount } : {}),
+      ...(typeof details.maxOutputTokens === "number" ? { maxOutputTokens: details.maxOutputTokens } : {}),
+      ...(typeof details.responseTextPresent === "boolean" ? { responseTextPresent: details.responseTextPresent } : {}),
+      ...(safeStructuralValue(details.outerResponseType) ? { outerResponseType: safeStructuralValue(details.outerResponseType) } : {}),
+      ...(typeof details.outerResponseCharacterLength === "number" ? { outerResponseCharacterLength: details.outerResponseCharacterLength } : {}),
+      ...(typeof details.outerParseSuccess === "boolean" ? { outerParseSuccess: details.outerParseSuccess } : {}),
+      ...(typeof details.reportJsonPresent === "boolean" ? { reportJsonPresent: details.reportJsonPresent } : {}),
+      ...(safeStructuralValue(details.reportJsonType) ? { reportJsonType: safeStructuralValue(details.reportJsonType) } : {}),
+      ...(typeof details.reportJsonCharacterLength === "number" ? { reportJsonCharacterLength: details.reportJsonCharacterLength } : {}),
+      ...(typeof details.innerParseSuccess === "boolean" ? { innerParseSuccess: details.innerParseSuccess } : {}),
+      ...(typeof details.jsonParseErrorPosition === "number" ? { jsonParseErrorPosition: details.jsonParseErrorPosition } : {}),
+      ...(safeBoundaryCharacter(details.firstNonWhitespaceCharacter) ? { firstNonWhitespaceCharacter: safeBoundaryCharacter(details.firstNonWhitespaceCharacter) } : {}),
+      ...(safeBoundaryCharacter(details.lastNonWhitespaceCharacter) ? { lastNonWhitespaceCharacter: safeBoundaryCharacter(details.lastNonWhitespaceCharacter) } : {}),
+      ...(typeof details.markdownFenceDetected === "boolean" ? { markdownFenceDetected: details.markdownFenceDetected } : {}),
+      ...(typeof details.doubleDecodeRequired === "boolean" ? { doubleDecodeRequired: details.doubleDecodeRequired } : {}),
+      ...(typeof details.responseTruncated === "boolean" ? { responseTruncated: details.responseTruncated } : {}),
+      ...(typeof details.safetyBlocked === "boolean" ? { safetyBlocked: details.safetyBlocked } : {})
     });
   };
 

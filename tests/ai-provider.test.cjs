@@ -18,6 +18,18 @@ const provenanceMigration = fs.readFileSync("supabase/migrations/20260802113000_
 const diagnosticRoute = fs.readFileSync("app/api/ai-provider/diagnose/route.ts", "utf8");
 const diagnosticRunner = fs.readFileSync("lib/ai-provider-diagnostic.ts", "utf8");
 
+const responseShape = providerModule.readGeminiStructuredResponse({
+  text: '{"reportJson":"{\\\"headline\\\":\\\"safe\\\"}"}',
+  candidates: [{ finishReason: "STOP", tokenCount: 42 }],
+  usageMetadata: { candidatesTokenCount: 43 }
+});
+assert.deepEqual(
+  { candidateCount: responseShape.candidateCount, finishReason: responseShape.finishReason, outputTokenCount: responseShape.outputTokenCount, safetyBlocked: responseShape.safetyBlocked },
+  { candidateCount: 1, finishReason: "STOP", outputTokenCount: 42, safetyBlocked: false },
+  "Gemini response extraction keeps only the transport text and safe structural completion metadata"
+);
+assert.equal(providerModule.isGeminiStructuredResponse(responseShape), true, "the explicit AI Coach transport response is distinguishable from parsed provider output");
+
 process.env.AI_PROVIDER_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 const encrypted = credentials.encryptProviderKey("test-provider-key", "gemini-2.5-flash");
 assert.equal(credentials.decryptProviderKey(encrypted), "test-provider-key", "provider credentials round-trip through AES-GCM");
@@ -145,7 +157,10 @@ assert.match(registry, /recommendedFeatures/);
 assert.match(registry, /deprecated/);
 assert.match(registry, /visual-progress/);
 assert.match(promptRegistry, /promptVersion: 1/);
-assert.match(promptRegistry, /ai-coach-weekly-report.*promptVersion: 3.*schemaVersion: 3/);
+assert.match(promptRegistry, /ai-coach-weekly-report.*promptVersion: 4.*schemaVersion: 3/);
+assert.match(provider, /returnGeminiStructuredResponse/, "AI Coach can keep a Gemini response server-side until its explicit transport parser runs");
+assert.match(provider, /candidateCount: candidates\.length/, "Gemini structural diagnostics retain candidate metadata without logging response content");
+assert.doesNotMatch(provider, /console\.(log|info|debug).*responseText/s, "the provider adapter never logs Gemini response text");
 assert.match(promptBuilder, /VISUAL_PROGRESS_PROMPT_ID/);
 assert.match(provenanceMigration, /add column if not exists prompt_id/);
 assert.match(provenanceMigration, /prompt_version/);

@@ -44,7 +44,7 @@ AI_COACH_MOCK_MODE=true
 
 Legacy `AI_COACH_API_KEY` and `AI_COACH_MODEL` remain accepted as OpenAI-only compatibility aliases. Do not use `NEXT_PUBLIC_` for any provider key. New users default to `Use my own API key`; existing saved provider modes are preserved. A managed provider key alone never enables TCC AI. Managed mode requires `TCC_MANAGED_AI_ENABLED=true` and an explicit server-side demo entitlement in `TCC_MANAGED_AI_USER_IDS`; the browser receives only concise availability/readiness status. User keys are encrypted server-side and the browser sees only masked status. Future demo access must also add per-user quota checks before managed mode is enabled broadly.
 
-The AI request boundary is: TCC evidence -> feature Prompt Builder -> provider-neutral request contract -> provider adapter -> structured response validator -> TCC normaliser. Prompt IDs and integer versions live in `lib/ai/prompts/registry.ts`; versions change only when supplied instructions or context materially change. Report schema versions change only when the persisted report shape changes.
+The AI request boundary is: TCC evidence -> feature Prompt Builder -> provider-neutral request contract -> provider adapter -> structured response validator -> TCC normaliser. Gemini AI Coach output uses a small JSON transport envelope: TCC parses the outer response text, requires a non-empty `reportJson` string, then parses that inner JSON once with one controlled double-decoding case before canonical validation. Malformed, truncated, safety-blocked, and empty responses are rejected without caching or persistence. Operational diagnostics record only structural completion metadata such as candidate count, finish reason, token count, and string lengths; they never record response content. Prompt IDs and integer versions live in `lib/ai/prompts/registry.ts`; versions change only when supplied instructions or context materially change. Report schema versions change only when the persisted report shape changes.
 
 ## B1 Intelligence Contract
 
@@ -56,7 +56,7 @@ Before a provider is called, TCC calculates deterministic, provenance-labelled s
 
 Recovery data is currently not part of the AI Coach sharing permissions, even when Google Health data exists elsewhere in TCC. The snapshot explicitly declares recovery unavailable rather than inferring or leaking it. Workout, body, notes, volume audit, and progress-photo data remain independently permission-gated.
 
-Prompt: `ai-coach-weekly-report` v3. Report schema: v3. Older v2 local reports remain readable as legacy reports; they are not rewritten.
+Prompt: `ai-coach-weekly-report` v4. Report schema: v3. Older v2 and v3 local reports remain readable as legacy reports; they are not rewritten.
 
 ## Consent Model
 

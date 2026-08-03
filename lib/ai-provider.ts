@@ -28,6 +28,15 @@ export type AIProviderImage = { mimeType: "image/jpeg" | "image/png" | "image/we
 export type AIProviderResolution = { provider: AIProviderName; model: string; apiKey: string; source: "personal" | "managed" };
 export type ManagedAIEligibility = { globallyEnabled: boolean; providerConfigured: boolean; currentUserEntitled: boolean; quotaAvailable: boolean; ready: boolean; reason: "available" | "not-enabled" | "provider-not-configured" | "not-entitled" | "quota-reached" | "needs-attention" };
 
+export type GeminiStructuredResponse = {
+  kind: "gemini-structured-response";
+  responseText?: string;
+  candidateCount: number;
+  finishReason?: string;
+  outputTokenCount?: number;
+  safetyBlocked: boolean;
+};
+
 const DEFAULT_PROVIDER_TIMEOUT_MS = 25_000;
 const GEMINI_PROVIDER_TIMEOUT_MS = 55_000;
 
@@ -93,6 +102,43 @@ function parseJsonText(text: string): unknown {
   try { return JSON.parse(text); } catch { throw new AIProviderError("invalid-response", "The AI provider returned invalid JSON."); }
 }
 
+function objectRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+/**
+ * Keeps the SDK response content server-side while preserving only the metadata
+ * required for feature-specific structured parsing and safe diagnostics.
+ */
+export function readGeminiStructuredResponse(value: unknown): GeminiStructuredResponse {
+  const response = objectRecord(value);
+  const candidates = Array.isArray(response?.candidates) ? response.candidates : [];
+  const firstCandidate = objectRecord(candidates[0]);
+  const usageMetadata = objectRecord(response?.usageMetadata);
+  const promptFeedback = objectRecord(response?.promptFeedback);
+  const finishReason = typeof firstCandidate?.finishReason === "string" ? firstCandidate.finishReason : undefined;
+  const candidateTokens = typeof firstCandidate?.tokenCount === "number"
+    ? firstCandidate.tokenCount
+    : typeof usageMetadata?.candidatesTokenCount === "number"
+      ? usageMetadata.candidatesTokenCount
+      : undefined;
+  return {
+    kind: "gemini-structured-response",
+    responseText: typeof response?.text === "string" ? response.text : undefined,
+    candidateCount: candidates.length,
+    finishReason,
+    outputTokenCount: candidateTokens,
+    safetyBlocked: Boolean(promptFeedback?.blockReason) || finishReason === "SAFETY"
+  };
+}
+
+export function isGeminiStructuredResponse(value: unknown): value is GeminiStructuredResponse {
+  const response = objectRecord(value);
+  return response?.kind === "gemini-structured-response"
+    && typeof response.candidateCount === "number"
+    && typeof response.safetyBlocked === "boolean";
+}
+
 function safeDiagnosticText(value: unknown): string | undefined {
   if (typeof value !== "string" || !value.trim()) return undefined;
   return value.replace(/(key|token|secret|authorization)\s*[:=]\s*[^,\s]+/gi, "$1=[redacted]").slice(0, 500);
@@ -129,7 +175,7 @@ export function providerErrorDiagnostic(error: unknown): AIProviderDiagnostic {
   return diagnostic;
 }
 
-export async function generateStructuredJson(input: { resolution: AIProviderResolution; system: string; prompt: string; schema: Record<string, unknown>; images?: AIProviderImage[]; fetchImplementation?: typeof fetch; diagnostics?: AICoachDiagnostics }): Promise<unknown> {
+export async function generateStructuredJson(input: { resolution: AIProviderResolution; system: string; prompt: string; schema: Record<string, unknown>; images?: AIProviderImage[]; fetchImplementation?: typeof fetch; diagnostics?: AICoachDiagnostics; maxOutputTokens?: number; returnGeminiStructuredResponse?: boolean }): Promise<unknown> {
   const controller = new AbortController();
   const timeoutMs = input.resolution.provider === "gemini" ? GEMINI_PROVIDER_TIMEOUT_MS : DEFAULT_PROVIDER_TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -144,15 +190,26 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
       const response = await ai.models.generateContent({
         model: input.resolution.model,
         contents: [{ role: "user", parts }],
-      config: { systemInstruction: input.system, responseMimeType: "application/json", responseJsonSchema: input.schema, maxOutputTokens: 3000, abortSignal: controller.signal }
+      config: { systemInstruction: input.system, responseMimeType: "application/json", responseJsonSchema: input.schema, maxOutputTokens: input.maxOutputTokens || 3000, abortSignal: controller.signal }
       });
+      const structuredResponse = readGeminiStructuredResponse(response);
       stage = "gemini-response";
       input.diagnostics?.stageSuccess("gemini-request", { durationMs: Date.now() - startedAt });
       input.diagnostics?.stageStart("gemini-response");
-      input.diagnostics?.stageSuccess("gemini-response", { durationMs: Date.now() - startedAt });
+      input.diagnostics?.stageSuccess("gemini-response", {
+        durationMs: Date.now() - startedAt,
+        candidateCount: structuredResponse.candidateCount,
+        finishReason: structuredResponse.finishReason,
+        outputTokenCount: structuredResponse.outputTokenCount,
+        maxOutputTokens: input.maxOutputTokens || 3000,
+        responseTextPresent: typeof structuredResponse.responseText === "string",
+        outerResponseCharacterLength: structuredResponse.responseText?.length,
+        safetyBlocked: structuredResponse.safetyBlocked
+      });
+      if (input.returnGeminiStructuredResponse) return structuredResponse;
       stage = "structured-parsing";
       input.diagnostics?.stageStart("structured-parsing");
-      const parsed = parseJsonText(response.text || "");
+      const parsed = parseJsonText(structuredResponse.responseText || "");
       input.diagnostics?.stageSuccess("structured-parsing", { durationMs: Date.now() - startedAt, schemaVersion: 3 });
       return parsed;
     }
@@ -215,8 +272,8 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
   } finally { clearTimeout(timer); }
 }
 
-export function generateAIRequest(input: { resolution: AIProviderResolution; request: AIRequestContract; fetchImplementation?: typeof fetch; diagnostics?: AICoachDiagnostics }): Promise<unknown> {
-  return generateStructuredJson({ resolution: input.resolution, system: input.request.systemInstruction, prompt: input.request.userContent, schema: input.request.responseSchema, images: input.request.images, fetchImplementation: input.fetchImplementation, diagnostics: input.diagnostics });
+export function generateAIRequest(input: { resolution: AIProviderResolution; request: AIRequestContract; fetchImplementation?: typeof fetch; diagnostics?: AICoachDiagnostics; returnGeminiStructuredResponse?: boolean }): Promise<unknown> {
+  return generateStructuredJson({ resolution: input.resolution, system: input.request.systemInstruction, prompt: input.request.userContent, schema: input.request.responseSchema, images: input.request.images, fetchImplementation: input.fetchImplementation, diagnostics: input.diagnostics, maxOutputTokens: input.request.maxOutputTokens, returnGeminiStructuredResponse: input.returnGeminiStructuredResponse });
 }
 
 export async function validateProviderCredential(provider: AIProviderName, apiKey: string, model: string): Promise<void> {
