@@ -179,6 +179,20 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("mobile photo source choice keeps selfie, rear camera, and device fallback actions reachable", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Body", exact: true }).click();
+    await page.getByRole("button", { name: "Add Check-in" }).click();
+    await page.getByRole("button", { name: /Front.*Add photo/ }).click();
+    await expect(page.getByRole("button", { name: "Use selfie camera" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use rear camera" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Choose photo from device" })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    await page.getByRole("button", { name: "Close Add Front photo" }).click();
+  });
+
   test("saved private check-in photos stay visible after reload and in Visual Progress", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installBrowserFixture(page, stateWithPrivateProgressPhotos(), { preserveStateOnReload: true });
@@ -193,6 +207,10 @@ test.describe("TCC browser smoke and responsive quality", () => {
       }
       await route.fulfill({ contentType: "image/png", headers: { "cache-control": "private, no-store" }, body: image });
     });
+    await page.context().route(/\/api\/body-checkins\/[^/]+$/, async (route) => {
+      if (route.request().method() !== "DELETE") return route.fallback();
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify({ deleted: true, cleanupIncomplete: false }) });
+    });
 
     await page.goto("/");
     await page.getByRole("button", { name: "Body", exact: true }).click();
@@ -202,10 +220,14 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.getByLabel(/Waist Circumference/).fill("90");
     for (const view of ["front", "side", "back"]) await page.locator(`input[data-photo-view="${view}"]`).setInputFiles({ name: `${view}.png`, mimeType: "image/png", buffer: image });
     await expect(page.getByAltText("Front draft preview")).toBeVisible();
+    await expect(page.getByAltText("Side draft preview")).toBeVisible();
+    await expect(page.getByAltText("Back draft preview")).toBeVisible();
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
     const savedPhoto = page.getByAltText("front progress photo from 2026-08-03");
     await expect(savedPhoto).toBeVisible();
+    await expect(page.getByAltText("side progress photo from 2026-08-03")).toBeVisible();
+    await expect(page.getByAltText("back progress photo from 2026-08-03")).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
     await page.reload();
@@ -216,6 +238,19 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByAltText(/Baseline Front progress photo/)).toBeVisible();
     await expect(page.getByAltText(/Latest Front progress photo/)).toBeVisible();
     await assertNoHorizontalOverflow(page);
+
+    await page.getByRole("button", { name: "Close Compare photos" }).click();
+    await page.getByRole("button", { name: "Edit Check-in", exact: true }).first().click();
+    await page.getByRole("button", { name: "Delete check-in", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Delete check-in" })).toBeVisible();
+    await expect(page.getByText(/all private progress photos from 3 August 2026/)).toBeVisible();
+    await page.getByRole("button", { name: "Delete check-in", exact: true }).click();
+    await expect(page.getByText("Check-in deleted for 2026-08-03.")).toBeVisible();
+    await expect(page.getByAltText("front progress photo from 2026-08-03")).toHaveCount(0);
+
+    await page.reload();
+    await page.getByRole("button", { name: "Body", exact: true }).click();
+    await expect(page.getByText("3 Aug 2026", { exact: true })).toHaveCount(0);
   });
 
   test("AI Coach entry renders the evidence-grounded report without calling a live provider", async ({ page }) => {

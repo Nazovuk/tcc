@@ -2,7 +2,7 @@ require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { bodyCheckIns, bodyTrendValues, normalizeBodyCheckIns } = require("../lib/body-checkins.ts");
+const { bodyCheckIns, bodyTrendValues, normalizeBodyCheckIns, removeBodyCheckIn } = require("../lib/body-checkins.ts");
 const { migratePackage2State } = require("../lib/state-migration.ts");
 
 const legacy = {
@@ -50,6 +50,12 @@ assert.deepEqual(bodyTrendValues(migrated.bodyMeasurements, "weight"), [{ date: 
 assert.deepEqual(bodyTrendValues(migrated.bodyMeasurements, "bodyFat"), [{ date: "2026-07-12", value: 18 }], "body-fat trends omit absent values rather than inventing them");
 assert.equal(normalizeBodyCheckIns([], [{ ...legacy, chestCm: "bad" }]).length, 1, "malformed optional legacy values do not discard a valid check-in");
 assert.equal(normalizeBodyCheckIns([], [{ ...legacy, weightKg: Number.NaN }]).length, 0, "invalid required legacy values fail safely");
+
+const deleted = removeBodyCheckIn({ ...migrated, bodyMeasurements: canonical, tombstones: [], visualProgress: { baselineCheckInId: "modern-check-in" } }, "modern-check-in", "2026-08-03T10:00:00.000Z", "tombstone-1");
+assert.deepEqual(deleted.bodyMeasurements.map((checkIn) => checkIn.id), ["legacy-check-in"], "local deletion removes only the selected canonical check-in");
+assert.equal(deleted.tombstones[0].clientEntityId, "modern-check-in", "local deletion creates the matching tombstone for Cloud Sync");
+assert.equal(deleted.visualProgress.baselineCheckInId, null, "deleting the visual baseline clears only that derived reference");
+assert.equal(deleted.metrics.length, 0, "local deletion leaves the legacy writable collection retired");
 
 const page = fs.readFileSync("app/page.tsx", "utf8");
 assert.match(page, /bodyMeasurements: \[[\s\S]*bodyWeightKg: metric\.weightKg/, "advanced check-ins save into the canonical collection");

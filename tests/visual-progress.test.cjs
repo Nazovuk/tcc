@@ -11,6 +11,9 @@ const second = { id: "check-in-2", date: "2026-08-01", bodyWeightKg: 79, waistCm
 assert.equal(visualPhotoCount(first), 2);
 assert.equal(visualPhotoCount({ visualPhotos: { front: {} } }), 0, "invalid storage metadata is ignored");
 assert.equal(normalizeVisualPhotos(first.visualPhotos, first.id, first.date).front.storagePath, first.visualPhotos.front.storagePath);
+const threeViews = normalizeVisualPhotos({ front: photo("check-in-3", "front"), side: photo("check-in-3", "side"), back: photo("check-in-3", "back") }, "check-in-3", "2026-08-03");
+assert.deepEqual(Object.keys(threeViews), ["front", "side", "back"], "three distinct view assignments are preserved during metadata normalization");
+assert.equal(new Set(Object.values(threeViews).map((entry) => entry.storagePath)).size, 3, "Front, Side and Back retain distinct private object paths");
 assert.equal(normalizeVisualPhotos({ front: { ...photo(first.id, "front"), storagePath: "other-user/not-the-check-in/front/file" } }, first.id, first.date), undefined, "unrelated photo paths are rejected");
 assert.equal(privateCheckInPhotoUrl(first.id, "front"), `/api/body-checkins/${first.id}/photos/front`, "saved photo URLs use the authenticated route rather than raw storage paths");
 assert.equal(privateCheckInPhotoUrl(first.id, "front", 1), `/api/body-checkins/${first.id}/photos/front?retry=1`, "retries request a fresh private image response");

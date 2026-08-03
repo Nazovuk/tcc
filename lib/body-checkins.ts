@@ -107,6 +107,20 @@ export function canonicalBodyCheckIns(state: Pick<AppState, "bodyMeasurements">)
   return normalizeBodyCheckIns(state.bodyMeasurements, []);
 }
 
+/** Removes one canonical check-in locally and records the tombstone Cloud Sync uses to prevent resurrection. */
+export function removeBodyCheckIn(state: AppState, checkInId: string, deletedAt: string, tombstoneId: string): AppState {
+  return {
+    ...state,
+    metrics: [],
+    bodyMeasurements: (state.bodyMeasurements || []).filter((checkIn) => checkIn.id !== checkInId),
+    tombstones: [
+      ...(state.tombstones || []).filter((tombstone) => tombstone.clientEntityId !== checkInId),
+      { id: tombstoneId, entityType: "body_measurement", clientEntityId: checkInId, deletedAt }
+    ],
+    visualProgress: state.visualProgress?.baselineCheckInId === checkInId ? { baselineCheckInId: null } : state.visualProgress
+  };
+}
+
 /** Compatibility adapter for legacy visual helpers while reads move to canonical check-ins. */
 export function checkInAsLegacyMetric(checkIn: BodyMeasurement): BodyMetric {
   return {

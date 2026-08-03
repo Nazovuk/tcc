@@ -38,7 +38,7 @@ import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from 
 import { providerReadinessLabel, resolveAIProviderReadiness, type ProviderStatus } from "@/lib/ai-provider-readiness";
 import { initialAssessmentNeedsDateConfirmation } from "@/lib/body-weight";
 import { hasEstablishedTrainingHistory } from "@/lib/initial-assessment";
-import { bodyCheckIns, checkInsAsLegacyMetrics, normalizeBodyCheckIns } from "@/lib/body-checkins";
+import { bodyCheckIns, checkInsAsLegacyMetrics, normalizeBodyCheckIns, removeBodyCheckIn } from "@/lib/body-checkins";
 import {
   localDateKey,
   nextProgrammedWorkout,
@@ -731,6 +731,10 @@ export default function Home() {
           deleteMetric={deleteMetric}
           onOpenInitialAssessment={() => setInitialAssessmentDialogOpen(true)}
           onSaveBodyMeasurement={(measurement) => setState((current) => ({ ...current, bodyMeasurements: [...(Array.isArray(current.bodyMeasurements) ? current.bodyMeasurements : []).filter((item) => item.id !== measurement.id), measurement], metrics: [] }))}
+          onDeleteBodyMeasurement={(measurement) => setState((current) => {
+            const deletedAt = new Date().toISOString();
+            return { ...removeBodyCheckIn(current, measurement.id, deletedAt, crypto.randomUUID()), backup: recordMeaningfulChange(current.backup, deletedAt) };
+          })}
           onSetPhotoGuidance={(dismissed) => setState((current) => ({ ...current, settings: { ...current.settings, photoGuidanceDismissed: dismissed } }))}
           onSetVisualBaseline={(checkInId) => setState((current) => ({ ...current, visualProgress: { baselineCheckInId: checkInId }, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
           onConfigureProvider={() => { setActiveTab("settings"); setAiProviderRequest(Date.now()); }}
@@ -1665,11 +1669,12 @@ function MetricsScreen({
   checkInNotice,
   deleteMetric,
   onOpenInitialAssessment,
-  onSaveBodyMeasurement
-  ,onSetPhotoGuidance
-  ,onSetVisualBaseline
-  ,onConfigureProvider
-  ,onSaveGoal
+  onSaveBodyMeasurement,
+  onDeleteBodyMeasurement,
+  onSetPhotoGuidance,
+  onSetVisualBaseline,
+  onConfigureProvider,
+  onSaveGoal
 }: {
   state: AppState;
   metricDraft: MetricDraft;
@@ -1679,6 +1684,7 @@ function MetricsScreen({
   deleteMetric: (metric: BodyMetric) => void;
   onOpenInitialAssessment: () => void;
   onSaveBodyMeasurement: (measurement: BodyMeasurement) => void;
+  onDeleteBodyMeasurement: (measurement: BodyMeasurement) => void;
   onSetPhotoGuidance: (dismissed: boolean) => void;
   onSetVisualBaseline: (checkInId: string | null) => void;
   onConfigureProvider: () => void;
@@ -1689,6 +1695,9 @@ function MetricsScreen({
   const [editingMetricId, setEditingMetricId] = useState<string>();
   const [measurementEditorOpen, setMeasurementEditorOpen] = useState(false);
   const [editingMeasurement, setEditingMeasurement] = useState<BodyMeasurement>();
+  const [deletingMeasurement, setDeletingMeasurement] = useState<BodyMeasurement>();
+  const [deletingCheckIn, setDeletingCheckIn] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [checkInMessage, setCheckInMessage] = useState<string>();
   const checkInFormRef = useRef<HTMLFormElement>(null);
   const canonicalMetrics = checkInsAsLegacyMetrics(bodyCheckIns(state));
@@ -1770,6 +1779,24 @@ function MetricsScreen({
     window.setTimeout(() => setSubmitting(false), 0);
   }
 
+  async function deleteCheckIn() {
+    if (!deletingMeasurement || deletingCheckIn) return;
+    setDeletingCheckIn(true);
+    setDeleteError("");
+    try {
+      const response = await fetch(`/api/body-checkins/${encodeURIComponent(deletingMeasurement.id)}`, { method: "DELETE" });
+      const payload = await response.json().catch(() => ({})) as { cleanupIncomplete?: boolean; error?: { message?: string } };
+      if (!response.ok) throw new Error(payload.error?.message || "The check-in could not be deleted. Please try again.");
+      onDeleteBodyMeasurement(deletingMeasurement);
+      setCheckInMessage(payload.cleanupIncomplete ? "The check-in was deleted, but one photo could not be cleaned up." : `Check-in deleted for ${deletingMeasurement.date}.`);
+      setDeletingMeasurement(undefined);
+    } catch (reason) {
+      setDeleteError(reason instanceof Error ? reason.message : "The check-in could not be deleted. Please try again.");
+    } finally {
+      setDeletingCheckIn(false);
+    }
+  }
+
   return (
     <section className="tcc-dashboard-width space-y-4 pt-4 pb-40">
       <TccPageHeader title="Body" description="Keep your baseline and dated measurements together in one place." action={<button type="button" onClick={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} className="tcc-btn tcc-btn-primary tcc-focus">Add Check-in</button>} />
@@ -1780,7 +1807,8 @@ function MetricsScreen({
         <MeasurementHistory state={state} onAddMeasurement={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onOpenMeasurement={(measurement) => { setCheckInMessage(undefined); setEditingMeasurement(measurement); setMeasurementEditorOpen(true); }} showAddAction={false} />
       </div>
       {checkInMessage ? <p role="status" className="rounded-md border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">{checkInMessage}</p> : null}
-      {measurementEditorOpen ? <ResponsiveDialog title={editingMeasurement ? "Edit Check-in" : "Add Check-in"} description="Record measurements, notes and optional private progress photos together." onClose={() => setMeasurementEditorOpen(false)}><MeasurementEntryEditor state={state} measurement={editingMeasurement} onGuidanceDismissedChange={onSetPhotoGuidance} onMeasurementsSaved={onSaveBodyMeasurement} onSave={async (measurement) => { await onSaveBodyMeasurement(measurement); setCheckInMessage(editingMeasurement ? `Check-in updated for ${measurement.date}.` : `Check-in saved for ${measurement.date}.`); setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} onCancel={() => { setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} /></ResponsiveDialog> : null}
+      {measurementEditorOpen ? <ResponsiveDialog title={editingMeasurement ? "Edit Check-in" : "Add Check-in"} description="Record measurements, notes and optional private progress photos together." onClose={() => setMeasurementEditorOpen(false)}><MeasurementEntryEditor state={state} measurement={editingMeasurement} onGuidanceDismissedChange={onSetPhotoGuidance} onMeasurementsSaved={onSaveBodyMeasurement} onSave={async (measurement) => { await onSaveBodyMeasurement(measurement); setCheckInMessage(editingMeasurement ? `Check-in updated for ${measurement.date}.` : `Check-in saved for ${measurement.date}.`); setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} onRequestDelete={(measurement) => { setMeasurementEditorOpen(false); setEditingMeasurement(undefined); setDeleteError(""); setDeletingMeasurement(measurement); }} onCancel={() => { setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} /></ResponsiveDialog> : null}
+      {deletingMeasurement ? <ResponsiveDialog title="Delete check-in" description={`Delete this check-in? Measurements, notes and all private progress photos from ${formatLongDate(deletingMeasurement.date)} will be permanently removed.`} onClose={() => { if (!deletingCheckIn) setDeletingMeasurement(undefined); }} footer={<div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setDeletingMeasurement(undefined)} disabled={deletingCheckIn} className="tcc-btn tcc-btn-secondary tcc-focus h-11">Cancel</button><button type="button" onClick={() => void deleteCheckIn()} disabled={deletingCheckIn} className="tcc-btn tcc-focus h-11 bg-ember text-white disabled:opacity-55">{deletingCheckIn ? "Deleting..." : "Delete check-in"}</button></div>}><p className="text-sm text-white/70">This cannot be undone.</p>{deleteError ? <p role="alert" className="mt-3 text-sm text-ember">{deleteError}</p> : null}</ResponsiveDialog> : null}
       {false && <details className="rounded-lg border border-white/10 bg-white/[0.05] p-4">
         <summary className="advanced-checkin-summary flex min-h-14 cursor-pointer items-start gap-3 rounded-md px-1 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aqua">
           <ChevronRight size={19} className="advanced-checkin-chevron mt-0.5 shrink-0 text-aqua" aria-hidden="true" />
