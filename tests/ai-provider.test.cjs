@@ -26,6 +26,15 @@ assert.throws(() => credentials.encryptProviderKey("test-provider-key", "gemini-
 const diagnostic = providerModule.providerErrorDiagnostic({ status: 401, code: "PERMISSION_DENIED", message: "API key=AIza-secret-value", error: { details: "token: secret-value" } });
 assert.deepEqual(diagnostic, { code: "PERMISSION_DENIED", status: 401, message: "API key=[redacted]", details: "token=[redacted]" }, "provider diagnostics redact credential-like values");
 
+assert.equal(coachProviderModule.mapAIProviderError(new providerModule.AIProviderError("provider-error", "quota", { status: 429, code: "RESOURCE_EXHAUSTED" })).code, "RATE_LIMITED");
+assert.equal(coachProviderModule.mapAIProviderError(new providerModule.AIProviderError("provider-error", "down", { status: 503, code: "UNAVAILABLE" })).code, "PROVIDER_UNAVAILABLE");
+assert.equal(coachProviderModule.mapAIProviderError(new providerModule.AIProviderError("provider-error", "auth", { status: 401, code: "UNAUTHENTICATED" })).code, "AUTHENTICATION_REQUIRED");
+assert.equal(coachProviderModule.mapAIProviderError(new providerModule.AIProviderError("provider-error", "permission", { status: 403, code: "PERMISSION_DENIED" })).code, "PERMISSION_DENIED");
+assert.equal(coachProviderModule.mapAIProviderError(new providerModule.AIProviderError("timeout", "slow")).code, "PROVIDER_TIMEOUT");
+assert.equal(coachProviderModule.mapAIProviderError(new providerModule.AIProviderError("invalid-response", "bad output")).code, "INVALID_PROVIDER_RESPONSE");
+assert.equal(coachProviderModule.mapAIProviderError(new providerModule.AIProviderError("unsupported-model", "bad model")).code, "INVALID_PROVIDER_REQUEST");
+assert.doesNotMatch(JSON.stringify(coachProviderModule.mapAIProviderError(new providerModule.AIProviderError("provider-error", "quota", { status: 429, code: "RESOURCE_EXHAUSTED" }))), /quota|token|secret|prompt/i, "browser-facing mapped errors never expose provider details");
+
 assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues(coachProviderModule.AI_COACH_REPORT_SCHEMA), [], "AI Coach provider schema uses only Gemini-supported keywords");
 assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues({ anyOf: [{ $ref: "#/$defs/example" }] }), [], "documented anyOf and $ref remain available to provider schemas");
 assert.match(JSON.stringify(coachProviderModule.AI_COACH_REPORT_SCHEMA), /programmeChangeApplied/);
@@ -68,7 +77,7 @@ assert.match(route, /AI provider credential operation failed/);
 assert.match(route, /maskProviderKey\(apiKey\)/);
 assert.doesNotMatch(coachRoute, /In-app AI analysis requires a separately configured AI API connection\./, "AI Coach does not gate personal credentials behind the obsolete managed-provider warning");
 assert.doesNotMatch(coachRoute, /if \(!configuration\.configured\)/, "AI Coach does not preflight only managed environment credentials");
-assert.match(coachRoute, /error\.code === "NOT_CONFIGURED" \? 503/, "a genuine unresolved provider returns a typed configuration result");
+assert.match(coachRoute, /error\.code === "NOT_CONFIGURED" \|\| error\.code === "PROVIDER_UNAVAILABLE" \? 503/, "a genuine unresolved provider returns a typed configuration result");
 assert.match(appPage, /providerReadiness = resolveAIProviderReadiness/);
 assert.match(appPage, /aiStatus = !aiEnabled \? "Off" : providerReadinessLabel\(providerReadiness\)/);
 assert.doesNotMatch(appPage, /selectedCapability/, "Settings must use the shared readiness resolver rather than a second provider-status calculation");

@@ -167,7 +167,19 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
     stage = "gemini-response";
     input.diagnostics?.stageStart("gemini-response");
     input.diagnostics?.stageSuccess("gemini-response", { durationMs: Date.now() - startedAt, providerStatus: response.status });
-    if (!response.ok) throw new AIProviderError("provider-error", `The AI provider returned HTTP ${response.status}.`, { status: response.status });
+    if (!response.ok) {
+      let bodyDiagnostic: AIProviderDiagnostic = {};
+      try {
+        const body = JSON.parse(raw) as unknown;
+        bodyDiagnostic = providerErrorDiagnostic(body);
+      } catch {
+        // Keep the provider body out of logs and browser responses when it is not JSON.
+      }
+      throw new AIProviderError("provider-error", `The AI provider returned HTTP ${response.status}.`, {
+        ...bodyDiagnostic,
+        status: response.status
+      });
+    }
     stage = "structured-parsing";
     input.diagnostics?.stageStart("structured-parsing");
     const parsed = parseJsonText(raw) as { output_text?: unknown; output?: Array<{ content?: Array<{ type?: string; text?: unknown }> }> };

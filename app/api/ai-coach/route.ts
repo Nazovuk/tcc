@@ -40,6 +40,16 @@ function safeCoachExceptionDiagnostic(error: unknown) {
     ? "AI Coach is not configured."
     : error.code === "PROVIDER_TIMEOUT"
       ? "The AI provider timed out."
+      : error.code === "RATE_LIMITED"
+        ? "Gemini's usage limit has been reached."
+        : error.code === "AUTHENTICATION_REQUIRED"
+          ? "The AI connection needs attention."
+          : error.code === "PERMISSION_DENIED"
+            ? "The AI connection does not have permission for this analysis."
+            : error.code === "PROVIDER_UNAVAILABLE"
+              ? "The AI provider is temporarily unavailable."
+              : error.code === "INVALID_PROVIDER_REQUEST"
+                ? "The AI provider rejected the analysis format."
       : error.code === "INVALID_PROVIDER_RESPONSE"
         ? "The AI provider response failed validation."
         : "The AI provider request failed.";
@@ -260,7 +270,13 @@ export async function POST(request: Request): Promise<Response> {
       return errorResponse(
         error.code,
         error.message,
-        error.code === "NOT_CONFIGURED" ? 503 : error.code === "PROVIDER_TIMEOUT" ? 504 : 502
+        error.code === "NOT_CONFIGURED" || error.code === "PROVIDER_UNAVAILABLE" ? 503
+          : error.code === "PROVIDER_TIMEOUT" ? 504
+            : error.code === "RATE_LIMITED" ? 429
+              : error.code === "AUTHENTICATION_REQUIRED" ? 401
+                : error.code === "PERMISSION_DENIED" ? 403
+                  : error.code === "INVALID_PROVIDER_REQUEST" ? 400
+                    : 502
       );
     }
     return errorResponse("PROVIDER_ERROR", "AI analysis failed. Your previous valid report is still available.", 502);

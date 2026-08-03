@@ -237,7 +237,16 @@ export function findGeminiSchemaCompatibilityIssues(schema: unknown): string[] {
 
 export class AICoachProviderError extends Error {
   constructor(
-    public readonly code: "NOT_CONFIGURED" | "PROVIDER_TIMEOUT" | "PROVIDER_ERROR" | "INVALID_PROVIDER_RESPONSE",
+    public readonly code:
+      | "NOT_CONFIGURED"
+      | "PROVIDER_TIMEOUT"
+      | "RATE_LIMITED"
+      | "AUTHENTICATION_REQUIRED"
+      | "PERMISSION_DENIED"
+      | "PROVIDER_UNAVAILABLE"
+      | "INVALID_PROVIDER_REQUEST"
+      | "PROVIDER_ERROR"
+      | "INVALID_PROVIDER_RESPONSE",
     message: string,
     public readonly diagnostic?: {
       providerStatus?: number;
@@ -247,6 +256,32 @@ export class AICoachProviderError extends Error {
   ) {
     super(message);
   }
+}
+
+export function mapAIProviderError(error: AIProviderError): AICoachProviderError {
+  const status = error.diagnostic?.status;
+  if (error.code === "timeout") {
+    return new AICoachProviderError("PROVIDER_TIMEOUT", "The AI analysis took too long. Please try again.", { providerStatus: status, providerCode: error.diagnostic?.code });
+  }
+  if (error.code === "invalid-response") {
+    return new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI report could not be validated safely.", { providerStatus: status, providerCode: error.diagnostic?.code });
+  }
+  if (error.code === "unsupported-model") {
+    return new AICoachProviderError("INVALID_PROVIDER_REQUEST", "Gemini rejected the analysis format.", { providerStatus: status, providerCode: error.diagnostic?.code });
+  }
+  if (status === 429) {
+    return new AICoachProviderError("RATE_LIMITED", "Gemini's usage limit has been reached. Try again after the quota resets.", { providerStatus: status, providerCode: error.diagnostic?.code });
+  }
+  if (status === 401) {
+    return new AICoachProviderError("AUTHENTICATION_REQUIRED", "Your AI connection needs attention in Settings.", { providerStatus: status, providerCode: error.diagnostic?.code });
+  }
+  if (status === 403) {
+    return new AICoachProviderError("PERMISSION_DENIED", "Your AI connection does not have permission to run this analysis.", { providerStatus: status, providerCode: error.diagnostic?.code });
+  }
+  if (typeof status === "number" && status >= 500) {
+    return new AICoachProviderError("PROVIDER_UNAVAILABLE", "Gemini is temporarily unavailable. Please try again.", { providerStatus: status, providerCode: error.diagnostic?.code });
+  }
+  return new AICoachProviderError("PROVIDER_ERROR", "The AI provider request failed. Your previous report is still available.", { providerStatus: status, providerCode: error.diagnostic?.code });
 }
 
 export interface AICoachProvider {
@@ -441,11 +476,7 @@ class UnifiedAICoachProvider implements AICoachProvider {
             providerCode: error.code
           });
         }
-        const code = error.code === "invalid-response" ? "INVALID_PROVIDER_RESPONSE" : error.code === "timeout" ? "PROVIDER_TIMEOUT" : "PROVIDER_ERROR";
-        throw new AICoachProviderError(code, error.message, {
-          providerStatus: error.diagnostic?.status,
-          providerCode: error.diagnostic?.code
-        });
+        throw mapAIProviderError(error);
       }
       if (error instanceof AICoachProviderError) throw error;
       diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "unknown", validationCategory: "uncaught-exception" });
