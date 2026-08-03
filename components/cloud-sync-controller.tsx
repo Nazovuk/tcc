@@ -5,6 +5,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   cloudQueueTelemetry,
   cloudSchemaIsReady,
+  decideCloudBootstrap,
   enqueueCloudMutation,
   fetchCloudState,
   hydrateCloudState,
@@ -41,10 +42,6 @@ function durableFingerprint(state: AppState) {
     userProfile: state.userProfile || null,
     aiCoachPreferences: state.aiCoach.preferences
   });
-}
-
-function hasLocalTrainingData(state: AppState) {
-  return state.sessions.length > 0 || bodyCheckIns(state).length > 1 || Object.keys(state.exerciseNotes).length > 0;
 }
 
 function mutationSummary(state: AppState) {
@@ -156,10 +153,12 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       initialFingerprint.current = durableFingerprint(latestState.current);
       previousSummary.current = mutationSummary(latestState.current);
       const owner = window.localStorage.getItem(OWNER_KEY);
-      if (!owner && !hasLocalTrainingData(latestState.current)) {
+      const queue = await cloudQueueTelemetry(data.user.id);
+      const decision = decideCloudBootstrap(owner, data.user.id, queue.pendingCount);
+      if (decision === "hydrate-cloud") {
         hydrateWithoutQueue(snapshot);
         window.localStorage.setItem(OWNER_KEY, data.user.id);
-      } else if (!owner || owner === data.user.id) {
+      } else if (decision === "preserve-local") {
         window.localStorage.setItem(OWNER_KEY, data.user.id);
       } else {
         onAccountIsolation();

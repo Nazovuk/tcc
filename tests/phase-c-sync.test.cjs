@@ -24,6 +24,12 @@ assert.match(controller, /REFRESH_INTERVAL_MS = 5 \* 60_000/, "background refres
 assert.match(controller, /Sync pending changes before loading cloud data/, "manual load refuses to overwrite pending local changes");
 assert.match(controller, /OWNER_KEY/, "hydrated cache ownership is tracked per signed-in account");
 assert.match(controller, /onAccountIsolation\(\)/, "a second account cannot retain another account's in-memory cache");
+assert.match(controller, /decideCloudBootstrap/, "bootstrap explicitly decides between cloud hydration, pending-local preservation and account isolation");
+assert.match(controller, /decision === "hydrate-cloud"/, "existing sessions hydrate the authoritative cloud snapshot");
+assert.match(controller, /decision === "preserve-local"/, "pending local mutations are not overwritten during bootstrap");
+assert.match(cloudSync, /cloud_user_state.*workout_sessions.*exercise_results.*body_measurements.*tcc_tombstones/s, "server capability checks the canonical cloud resources");
+assert.match(cloudSync, /indexedDbIsAvailable/, "IndexedDB readiness is separate from server capability");
+assert.doesNotMatch(cloudSync, /cloud_sync_queue|cloud_sync_conflicts/, "IndexedDB queue handling does not require PostgreSQL queue or conflict tables");
 assert.doesNotMatch(controller, /Google Health|fitness\.activity|fitness\.body/i, "Phase C introduces no Google Health code");
 
 console.log("phase C sync tests passed");

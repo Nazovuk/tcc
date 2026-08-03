@@ -94,6 +94,7 @@ assert.deepEqual(missingValidation, { valid: false, category: "missing-field", p
 const fallback = processAICoachProviderReport(missingSummary, snapshot);
 assert.equal(fallback.fallbackUsed, true, "safe structural omissions use a deterministic fallback");
 assert.equal(fallback.report.reportOrigin, "fallback", "fallbacks are explicitly typed and not provider reports");
+assert.equal(saveAICoachReport(state.aiCoach, { ...fallback.report, id: "fallback-report", generatedAt: "2026-07-29T12:00:00.000Z" }).reports.length, 0, "failed or incomplete provider attempts are not persisted as normal report history");
 assert.doesNotMatch(JSON.stringify(fallback.report), /undefined|raw provider/i, "the fallback does not preserve invalid provider content");
 
 const wrongEnum = validateAICoachReportContent({ ...fixture, confidence: "Certain" });

@@ -11,6 +11,48 @@ export const CLOUD_SCHEMA_VERSION = 1;
 export const CLOUD_QUEUE_DATABASE = "tcc-cloud-sync-v1";
 const CLOUD_QUEUE_STORE = "mutations";
 
+export type CloudBootstrapDecision = "hydrate-cloud" | "preserve-local" | "isolate-account";
+export type CloudCapabilityState = "checking" | "ready" | "signed-out" | "server-schema-unavailable" | "permission-error" | "temporarily-unavailable" | "local-storage-unavailable";
+export type CloudCapability = {
+  state: CloudCapabilityState;
+  serverReady: boolean;
+  indexedDbReady: boolean;
+  failedResource?: string;
+};
+
+const CLOUD_RESOURCES = ["cloud_user_state", "workout_sessions", "exercise_results", "body_measurements", "tcc_tombstones"] as const;
+
+export function indexedDbIsAvailable(): boolean {
+  return typeof indexedDB !== "undefined";
+}
+
+function capabilityErrorState(error: unknown): CloudCapabilityState {
+  const value = error as { code?: unknown; status?: unknown };
+  if (value?.code === "42501" || value?.status === 401 || value?.status === 403) return "permission-error";
+  if (value?.code === "42P01" || value?.code === "PGRST205") return "server-schema-unavailable";
+  return "temporarily-unavailable";
+}
+
+export async function cloudCapabilityStatus(client: SupabaseClient): Promise<CloudCapability> {
+  const indexedDbReady = indexedDbIsAvailable();
+  for (const resource of CLOUD_RESOURCES) {
+    const { error } = await client.from(resource).select("user_id", { head: true, count: "exact" }).limit(0);
+    if (error) return { state: capabilityErrorState(error), serverReady: false, indexedDbReady, failedResource: resource };
+  }
+  return { state: indexedDbReady ? "ready" : "local-storage-unavailable", serverReady: true, indexedDbReady };
+}
+
+/**
+ * Authenticated cloud state is authoritative at bootstrap unless this account
+ * has locally queued mutations. A different owner must never see the prior
+ * account's in-memory or localStorage state.
+ */
+export function decideCloudBootstrap(ownerId: string | null, userId: string, pendingCount: number): CloudBootstrapDecision {
+  if (ownerId && ownerId !== userId) return "isolate-account";
+  if (pendingCount > 0) return "preserve-local";
+  return "hydrate-cloud";
+}
+
 export interface CloudDataSummary {
   sessions: number;
   exerciseResults: number;
@@ -238,8 +280,7 @@ export async function syncLocalState(client: SupabaseClient, userId: string, sta
 }
 
 export async function cloudSchemaIsReady(client: SupabaseClient) {
-  const { error } = await client.from("cloud_user_state").select("user_id").limit(1);
-  return !error;
+  return (await cloudCapabilityStatus(client)).serverReady;
 }
 
 export async function fetchCloudState(client: SupabaseClient, userId: string) {
@@ -293,7 +334,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
   }));
   const payloadCheckIns = normalizeBodyCheckIns(payload.bodyMeasurements, rawPayload.metrics);
   const bodyMeasurements = normalizeBodyCheckIns(
-    [...(current.bodyMeasurements || []), ...payloadCheckIns, ...cloudCheckIns].filter((checkIn) => !deletedIds.has(checkIn.id)),
+    [...payloadCheckIns, ...cloudCheckIns].filter((checkIn) => !deletedIds.has(checkIn.id)),
     []
   );
   const hasProgrammePayload = Array.isArray(rawPayload.programmes) || Array.isArray(rawPayload.templates);

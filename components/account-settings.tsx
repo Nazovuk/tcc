@@ -11,7 +11,7 @@ import { cloudSyncEvents } from "@/components/cloud-sync-controller";
 import { GoogleHealthSettingsPanel } from "@/components/google-health-settings";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import type { AuthViewState } from "@/lib/auth";
-import { clearCloudMutations, cloudSchemaIsReady, fetchCloudState, hydrateCloudState, summarizeLocalData, syncLocalState, type CloudDataStatus, type CloudImportReport, type CloudSyncTelemetry } from "@/lib/cloud-sync";
+import { clearCloudMutations, cloudCapabilityStatus, fetchCloudState, hydrateCloudState, indexedDbIsAvailable, summarizeLocalData, syncLocalState, type CloudCapability, type CloudDataStatus, type CloudImportReport, type CloudSyncTelemetry } from "@/lib/cloud-sync";
 import type { AppState } from "@/lib/types";
 
 function userLabel(user: User) {
@@ -30,7 +30,7 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
   const [clearLocalOpen, setClearLocalOpen] = useState(false);
   const [clearLocalConfirmation, setClearLocalConfirmation] = useState("");
   const [activeDialog, setActiveDialog] = useState<"account" | "cloud" | "health" | null>(null);
-  const [cloudReady, setCloudReady] = useState<boolean | null>(null);
+  const [cloudReady, setCloudReady] = useState<CloudCapability | null>(null);
   const [healthStatus, setHealthStatus] = useState<{ state: "not-connected" | "connected" | "reconnect-required" | "configuration-error"; lastHealthSyncAt?: string | null } | null>(null);
 
   useEffect(() => {
@@ -63,9 +63,9 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
   useEffect(() => {
     if (!compact || !user) { setCloudReady(null); return; }
     const client = createSupabaseBrowserClient();
-    if (!client) { setCloudReady(false); return; }
+    if (!client) { setCloudReady({ state: "temporarily-unavailable", serverReady: false, indexedDbReady: indexedDbIsAvailable() }); return; }
     let active = true;
-    void cloudSchemaIsReady(client).then((ready) => { if (active) setCloudReady(ready); });
+    void cloudCapabilityStatus(client).then((status) => { if (active) setCloudReady(status); });
     return () => { active = false; };
   }, [compact, user]);
 
@@ -144,7 +144,7 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
   if (compact) {
     const accountLabel = !capability.configured ? "Cloud sign-in unavailable" : viewState === "signed-in" && user ? `Signed in as ${userLabel(user)}` : viewState === "loading" ? "Checking account" : "Sign in to TCC";
     const accountStatus = !capability.configured || viewState === "signed-out" ? "Off" : viewState === "error" ? "Needs attention" : viewState === "signed-in" ? "On" : "Loading";
-    const cloudStatus = !user ? "Off" : cloudReady === false ? "Off" : cloudReady === null ? "Loading" : "On";
+    const cloudStatus = !user ? "Off" : cloudReady === null ? "Loading" : cloudReady.serverReady ? "On" : "Needs attention";
     const healthStatusLabel = !user || !healthStatus || healthStatus.state === "not-connected" ? "Off" : healthStatus.state === "connected" ? "On" : "Needs attention";
     const badge = (value: string) => value === "On" ? <TccBadge tone="success">On</TccBadge> : value === "Needs attention" ? <TccBadge tone="attention">Needs attention</TccBadge> : value === "Loading" ? <span className="text-xs text-white/55">Loading</span> : <TccBadge tone="neutral">Off</TccBadge>;
     return <>
@@ -152,7 +152,7 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
         <div className="flex items-start justify-between gap-3"><div><h3 id="accounts-connections-title" className="font-bold text-white">Accounts &amp; Connections</h3><p className="mt-1 text-xs text-white/60">Manage sign-in, cloud data and health connections.</p></div><Cloud size={19} className="shrink-0 text-aqua" aria-hidden="true" /></div>
         <div className="mt-3 divide-y divide-white/10">
           <button type="button" onClick={() => setActiveDialog("account")} className="tcc-focus flex min-h-16 w-full items-center gap-3 py-3 text-left" aria-label="Open TCC Account details"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua"><Cloud size={17} aria-hidden="true" /></div><span className="min-w-0 flex-1"><span className="block font-semibold text-white">TCC Account</span><span className="block truncate text-xs text-white/55">{accountLabel}</span></span>{badge(accountStatus)}<ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>
-          <button type="button" onClick={() => setActiveDialog("cloud")} className="tcc-focus flex min-h-16 w-full items-center gap-3 py-3 text-left" aria-label="Open Cloud Sync details"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua"><RefreshCcw size={17} aria-hidden="true" /></div><span className="min-w-0 flex-1"><span className="block font-semibold text-white">Cloud Sync</span><span className="block truncate text-xs text-white/55">{cloudReady ? "Your TCC data is synchronised" : "Available after sign-in"}</span></span>{badge(cloudStatus)}<ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>
+          <button type="button" onClick={() => setActiveDialog("cloud")} className="tcc-focus flex min-h-16 w-full items-center gap-3 py-3 text-left" aria-label="Open Cloud Sync details"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua"><RefreshCcw size={17} aria-hidden="true" /></div><span className="min-w-0 flex-1"><span className="block font-semibold text-white">Cloud Sync</span><span className="block truncate text-xs text-white/55">{cloudReady?.serverReady ? "Your TCC data is synchronised" : "Available after sign-in"}</span></span>{badge(cloudStatus)}<ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>
           <button type="button" onClick={() => setActiveDialog("health")} className="tcc-focus flex min-h-16 w-full items-center gap-3 py-3 text-left" aria-label="Open Google Health details"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua"><HeartPulse size={17} aria-hidden="true" /></div><span className="min-w-0 flex-1"><span className="block font-semibold text-white">Google Health</span><span className="block truncate text-xs text-white/55">{healthStatus?.lastHealthSyncAt ? `Updated ${new Date(healthStatus.lastHealthSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Health data updates automatically when synced"}</span></span>{badge(healthStatusLabel)}<ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>
         </div>
       </section>
@@ -228,7 +228,7 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
 }
 
 function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user: User; state: AppState; onHydrate: (state: AppState) => void; onExportBackup: () => void }) {
-  const [ready, setReady] = useState<boolean | null>(null);
+  const [ready, setReady] = useState<CloudCapability | null>(null);
   const [status, setStatus] = useState<CloudDataStatus>("signed-in-unsynced");
   const [report, setReport] = useState<CloudImportReport | null>(null);
   const [message, setMessage] = useState("");
@@ -242,10 +242,10 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
     const client = createSupabaseBrowserClient();
     if (!client) return;
     let active = true;
-    cloudSchemaIsReady(client).then(async (schemaReady) => {
+    cloudCapabilityStatus(client).then(async (capabilityStatus) => {
       if (!active) return;
-      setReady(schemaReady);
-      if (!schemaReady) return;
+      setReady(capabilityStatus);
+      if (!capabilityStatus.serverReady) return;
       try {
         const snapshot = await fetchCloudState(client, user.id);
         if (!active) return;
@@ -304,7 +304,7 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
     } finally { setWorking(false); }
   }
 
-  if (ready === false) return <p className="rounded-md border border-white/10 bg-night/50 p-3 text-xs text-white/60">Cloud migration is prepared but unavailable until the Phase B Supabase migration is applied.</p>;
+  if (ready && !ready.serverReady) return <p className="rounded-md border border-ember/25 bg-ember/10 p-3 text-xs text-ember">Cloud Sync is temporarily unavailable ({ready.state}). Your local data is unchanged.</p>;
   if (ready === null) return <p className="text-xs text-white/55">Checking cloud migration availability...</p>;
 
   return <div className="space-y-3 rounded-md border border-aqua/20 bg-night/45 p-3 text-xs">

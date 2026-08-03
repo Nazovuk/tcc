@@ -53,7 +53,8 @@ assert.doesNotMatch(accountPanel, /scopes\s*:/, "sign-in requests no Google Heal
 assert.match(accountPanel, /Your TCC workout and body data are still stored only on this device/, "signed-in UI remains truthful before Phase B sync");
 assert.match(accountPanel, /deleteConfirmation !== "DELETE"/, "account deletion has explicit confirmation");
 assert.equal((accountPanel.match(/Cloud synchronisation: Not enabled yet/g) || []).length, 1, "only the non-migrated branch renders the inactive cloud status");
-assert.match(accountPanel, /status === "synced"[\s\S]*Cloud synchronisation: Active[\s\S]*<\/> : <>[\s\S]*Cloud synchronisation: Not enabled yet/, "cloud status branches are mutually exclusive and switch immediately after migration");
+assert.match(accountPanel, /cloudReady\?\.serverReady/, "cloud status uses the typed capability result");
+assert.match(accountPanel, /Cloud Sync is temporarily unavailable/, "cloud failures use an accurate capability message rather than a false migration warning");
 
 const callback = fs.readFileSync("app/auth/callback/route.ts", "utf8");
 assert.match(callback, /exchangeCodeForSession/, "callback exchanges the OAuth code server-side");

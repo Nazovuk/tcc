@@ -619,7 +619,7 @@ export function normalizeAICoachState(value?: Partial<AICoachState>): AICoachSta
       lastCheckedAt: undefined
     },
     reports: Array.isArray(value?.reports)
-      ? value.reports.filter(isAICoachReport).slice(-AI_COACH_MAX_REPORT_HISTORY)
+      ? value.reports.filter((report) => isAICoachReport(report) && report.reportOrigin !== "fallback").slice(-AI_COACH_MAX_REPORT_HISTORY)
       : []
   };
 }
@@ -668,7 +668,7 @@ export function decideAICoachRun(
 }
 
 export function saveAICoachReport(state: AICoachState, report: AICoachReport): AICoachState {
-  if (!state.preferences.retainAnalysisHistory) return state;
+  if (!state.preferences.retainAnalysisHistory || report.reportOrigin === "fallback") return state;
   return {
     ...state,
     reports: [...state.reports.filter((item) => item.id !== report.id), report]

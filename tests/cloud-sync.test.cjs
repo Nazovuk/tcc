@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const { defaultAICoachState } = require("../lib/ai-coach.ts");
 const { initialProgressionState } = require("../lib/training.ts");
 const { defaultSettings, workoutTemplates } = require("../data/seed.ts");
-const { hydrateCloudState, prepareCloudImport, stableCloudId, summarizeLocalData } = require("../lib/cloud-sync.ts");
+const { cloudCapabilityStatus, decideCloudBootstrap, hydrateCloudState, prepareCloudImport, stableCloudId, summarizeLocalData } = require("../lib/cloud-sync.ts");
 
 const exercises = workoutTemplates.flatMap((template) => template.exercises);
 const progression = Object.fromEntries(exercises.map((exercise) => [exercise.id, initialProgressionState(exercise)]));
@@ -55,6 +55,23 @@ const summary = summarizeLocalData(fixture);
 assert.deepEqual(summary, { sessions: 1, exerciseResults: 1, bodyMeasurements: 1, progressPhotosKeptLocal: 0, invalidRecords: 0 }, "local summary preserves durable count categories");
 assert.equal(stableCloudId("session", "same-local-id"), stableCloudId("session", "same-local-id"), "stable IDs repeat deterministically");
 assert.notEqual(stableCloudId("session", "same-local-id"), stableCloudId("result", "same-local-id"), "stable IDs are namespace scoped");
+assert.equal(decideCloudBootstrap(null, "user-1", 0), "hydrate-cloud", "a fresh authenticated session hydrates the cloud snapshot even when local legacy data exists");
+assert.equal(decideCloudBootstrap("user-1", "user-1", 0), "hydrate-cloud", "an existing session refreshes the same account from cloud instead of retaining stale local state");
+assert.equal(decideCloudBootstrap("user-1", "user-1", 1), "preserve-local", "pending local mutations are preserved until they are delivered");
+assert.equal(decideCloudBootstrap("user-1", "user-2", 0), "isolate-account", "a different account cannot inherit the prior account cache");
+assert.doesNotMatch(fs.readFileSync("lib/cloud-sync.ts", "utf8"), /cloud_sync_queue|cloud_sync_conflicts/, "canonical cloud sync has no PostgreSQL queue or conflict-table dependency");
+global.indexedDB = {};
+const capabilityResources = [];
+const capabilityClient = { from(resource) { capabilityResources.push(resource); return { select() { return { limit: async () => ({ error: null }) }; } }; } };
+void cloudCapabilityStatus(capabilityClient).then((capability) => {
+  assert.equal(capability.state, "ready", "cloud capability is ready when repository-backed resources are readable");
+  assert.equal(capability.serverReady, true, "server capability is independent from an empty IndexedDB queue");
+  assert.deepEqual(capabilityResources, ["cloud_user_state", "workout_sessions", "exercise_results", "body_measurements", "tcc_tombstones"], "capability checks only canonical server resources");
+}).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
+delete global.indexedDB;
 
 const prepared = prepareCloudImport(fixture, "00000000-0000-4000-a000-000000000001", "Europe/London");
 const cloudPayloadFixture = JSON.stringify(prepared.cloudState.state_payload);
@@ -82,6 +99,9 @@ assert.equal(hydrated.bodyMeasurements[0].chestCm, 101, "cloud hydration preserv
 assert.equal(hydrated.bodyMeasurements[0].leftThighCm, 58, "legacy thigh data remains available in the canonical shape");
 assert.equal(hydrated.userProfile.avatarDataUrl, fixture.userProfile.avatarDataUrl, "avatar survives cloud hydration");
 assert.equal(hydrateCloudState(hydrated, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements }).sessions.length, 1, "repeat hydration does not duplicate sessions");
+const staleLocal = { ...fixture, bodyMeasurements: [{ id: "local-only", date: "2026-08-01", bodyWeightKg: 70, waistCm: 80 }] };
+const cloudOnly = hydrateCloudState(staleLocal, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
+assert.equal(cloudOnly.bodyMeasurements.some((item) => item.id === "local-only"), false, "authoritative cloud bootstrap does not retain stale local-only check-ins");
 
 const migration = fs.readFileSync("supabase/migrations/20260729210000_phase_b_cloud_sync.sql", "utf8");
 ["cloud_user_state", "workout_sessions", "exercise_results", "body_measurements", "tcc_tombstones"].forEach((table) => {
