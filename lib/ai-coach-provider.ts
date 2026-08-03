@@ -177,6 +177,20 @@ export const AI_COACH_REPORT_SCHEMA = {
   }
 } as const;
 
+/**
+ * Gemini is given a deliberately small transport contract. The embedded report
+ * still has to pass AI_COACH_REPORT_SCHEMA-equivalent runtime, grounding and
+ * safety validation before TCC can use or persist it.
+ */
+export const AI_COACH_GEMINI_ENVELOPE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["reportJson"],
+  properties: {
+    reportJson: { type: "string" }
+  }
+} as const;
+
 const GEMINI_UNSUPPORTED_SCHEMA_KEYWORDS = new Set(["const", "maxLength", "minLength", "pattern", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "uniqueItems", "contains", "minProperties", "maxProperties", "allOf", "not", "if", "then", "else", "default", "examples"]);
 
 export type GeminiSchemaComplexity = {
@@ -233,6 +247,21 @@ export function findGeminiSchemaCompatibilityIssues(schema: unknown): string[] {
   };
   visit(schema, "$schema");
   return issues;
+}
+
+export function unwrapGeminiAICoachReport(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value) || typeof (value as Record<string, unknown>).reportJson !== "string") {
+    throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider returned an invalid report envelope.", {
+      schemaCategory: "provider-report-envelope-invalid"
+    });
+  }
+  try {
+    return JSON.parse((value as { reportJson: string }).reportJson) as unknown;
+  } catch {
+    throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider report was not valid JSON.", {
+      schemaCategory: "provider-report-envelope-json-invalid"
+    });
+  }
 }
 
 export class AICoachProviderError extends Error {
@@ -445,9 +474,16 @@ class UnifiedAICoachProvider implements AICoachProvider {
         const match = photo.dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
         return match ? { mimeType: match[1] as "image/jpeg" | "image/png" | "image/webp", bytes: Buffer.from(match[2], "base64") } : undefined;
       }).filter((photo): photo is AIImageInput => photo !== undefined);
-      const request = buildAICoachPrompt({ snapshot: payload.snapshot, images, responseSchema: AI_COACH_REPORT_SCHEMA as Record<string, unknown> });
+      const useGeminiEnvelope = resolution.provider === "gemini";
+      const request = buildAICoachPrompt({
+        snapshot: payload.snapshot,
+        images,
+        responseSchema: (useGeminiEnvelope ? AI_COACH_GEMINI_ENVELOPE_SCHEMA : AI_COACH_REPORT_SCHEMA) as Record<string, unknown>,
+        useJsonStringEnvelope: useGeminiEnvelope
+      });
       diagnostics?.stageSuccess("prompt-construction", { durationMs: Date.now() - startedAt });
-      const result = await generateAIRequest({ resolution, request, fetchImplementation: this.fetchImplementation, diagnostics });
+      const generated = await generateAIRequest({ resolution, request, fetchImplementation: this.fetchImplementation, diagnostics });
+      const result = useGeminiEnvelope ? unwrapGeminiAICoachReport(generated) : generated;
       stage = "schema-validation";
       diagnostics?.stageStart("schema-validation");
       if (!isAICoachReportContent(result)) {

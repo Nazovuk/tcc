@@ -179,18 +179,43 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
-  test("mobile photo source choice keeps selfie, rear camera, and device fallback actions reachable", async ({ page }) => {
+  test("mobile photo source choice keeps the primary camera, selfie, and device fallback actions reachable", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 720 });
     await installBrowserFixture(page);
     await page.goto("/");
     await page.getByRole("button", { name: "Body", exact: true }).click();
     await page.getByRole("button", { name: "Add Check-in" }).click();
     await page.getByRole("button", { name: /Front.*Add photo/ }).click();
+    await expect(page.getByText("How would you like to take this photo?")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use camera", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Use selfie camera" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Use rear camera" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use rear camera" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Choose photo from device" })).toBeVisible();
     await assertNoHorizontalOverflow(page);
     await page.getByRole("button", { name: "Close Add Front photo" }).click();
+  });
+
+  test("Progress > Body keeps private visual comparison available without duplicating check-in entry", async ({ page }) => {
+    const state = stateWithPrivateProgressPhotos();
+    const latest = state.bodyMeasurements?.at(-1);
+    if (!latest) throw new Error("Progress fixture needs a latest check-in.");
+    latest.visualPhotos = {
+      front: { view: "front", storagePath: `private/${latest.id}/front/latest.jpg`, capturedAt: "2026-08-01T08:00:00.000Z", width: 1, height: 1, fileSizeBytes: 68, mimeType: "image/jpeg", pose: "unknown", lighting: "unknown", cameraHeight: "unknown", distance: "unknown", framing: "unknown" },
+      side: { view: "side", storagePath: `private/${latest.id}/side/latest.jpg`, capturedAt: "2026-08-01T08:00:00.000Z", width: 1, height: 1, fileSizeBytes: 68, mimeType: "image/jpeg", pose: "unknown", lighting: "unknown", cameraHeight: "unknown", distance: "unknown", framing: "unknown" }
+    };
+    await installBrowserFixture(page, state);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("tab", { name: "Body" }).click();
+
+    const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
+    await expect(visualProgress).toBeVisible();
+    await expect(visualProgress.getByText("Baseline", { exact: true })).toBeVisible();
+    await expect(visualProgress.getByText("Previous", { exact: true })).toBeVisible();
+    await expect(visualProgress.getByText("Latest", { exact: true })).toBeVisible();
+    await expect(visualProgress.getByRole("button", { name: "Compare photos" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add Check-in" })).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
   });
 
   test("saved private check-in photos stay visible after reload and in Visual Progress", async ({ page }) => {

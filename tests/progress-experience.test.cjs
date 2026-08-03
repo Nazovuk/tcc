@@ -77,5 +77,10 @@ assert.match(dashboard, /onPointerEnter/, "desktop pointer hover reveals chart-p
 assert.match(dashboard, /onClick=\{\(event\) => \{ event\.stopPropagation\(\); setActivePoint\(index\); \}\}/, "mobile taps select and retain a chart point");
 assert.match(dashboard, /aria-label=\{`\$\{formatDate/, "chart points expose date, value, change and source to assistive technology");
 assert.match(dashboard, /At least two observations are needed to show a trend/, "single-point charts remain honest");
+assert.match(dashboard, /VisualProgressPanel/, "Progress > Body includes the existing private Visual Progress comparison surface");
+assert.match(dashboard, /mode="analysis"/, "Progress uses Visual Progress in analysis mode without duplicating data entry");
+assert.match(dashboard, /Manage in Body/, "recent check-ins route users to the Body management surface");
+assert.match(dashboard, /<details key=\{record\.id\}/, "recent check-ins expose concise expandable details");
+assert.match(dashboard, /onSetVisualBaseline/, "Progress and Body share the canonical visual baseline selector");
 
 console.log("progress experience tests passed");
