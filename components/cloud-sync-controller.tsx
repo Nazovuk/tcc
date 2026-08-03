@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   cloudQueueTelemetry,
@@ -142,42 +143,47 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     if (!browserClient) return;
     let active = true;
     async function start(client: NonNullable<ReturnType<typeof createSupabaseBrowserClient>>) {
-      const { data } = await client.auth.getUser();
-      if (!active || !data.user) return;
-      userId.current = data.user.id;
-      const schemaReady = await cloudSchemaIsReady(client);
-      if (!active || !schemaReady) return;
-      const snapshot = await fetchCloudState(client, data.user.id);
-      if (!active || snapshot.state?.migration_status !== "complete") return;
-      ready.current = true;
-      initialFingerprint.current = durableFingerprint(latestState.current);
-      previousSummary.current = mutationSummary(latestState.current);
-      const owner = window.localStorage.getItem(OWNER_KEY);
-      const queue = await cloudQueueTelemetry(data.user.id);
-      const decision = decideCloudBootstrap(owner, data.user.id, queue.pendingCount);
-      if (decision === "hydrate-cloud") {
-        hydrateWithoutQueue(snapshot);
-        window.localStorage.setItem(OWNER_KEY, data.user.id);
-      } else if (decision === "preserve-local") {
-        window.localStorage.setItem(OWNER_KEY, data.user.id);
-      } else {
-        onAccountIsolation();
-        await telemetry(data.user.id, { state: "attention", lastError: "This device cache belongs to another TCC account. Load cloud only after switching devices or clearing local device data." });
-        return;
+      try {
+        const { data, error } = await client.auth.getSession();
+        if (!active || error || !data.session?.user) return;
+        const id = data.session.user.id;
+        userId.current = id;
+        const schemaReady = await cloudSchemaIsReady(client);
+        if (!active || !schemaReady) return;
+        const snapshot = await fetchCloudState(client, id);
+        if (!active || snapshot.state?.migration_status !== "complete") return;
+        ready.current = true;
+        initialFingerprint.current = durableFingerprint(latestState.current);
+        previousSummary.current = mutationSummary(latestState.current);
+        const owner = window.localStorage.getItem(OWNER_KEY);
+        const queue = await cloudQueueTelemetry(id);
+        const decision = decideCloudBootstrap(owner, id, queue.pendingCount);
+        if (decision === "hydrate-cloud") {
+          hydrateWithoutQueue(snapshot);
+          window.localStorage.setItem(OWNER_KEY, id);
+        } else if (decision === "preserve-local") {
+          window.localStorage.setItem(OWNER_KEY, id);
+        } else {
+          onAccountIsolation();
+          await telemetry(id, { state: "attention", lastError: "This device cache belongs to another TCC account. Load cloud only after switching devices or clearing local device data." });
+          return;
+        }
+        const refreshedAt = new Date().toISOString();
+        window.localStorage.setItem(FRESHNESS_KEY, refreshedAt);
+        await telemetry(id, { state: "synced", lastCloudRefreshAt: refreshedAt });
+        await flush();
+      } catch (error) {
+        if (active && userId.current) await telemetry(userId.current, { state: "error", lastError: error instanceof Error ? error.message.slice(0, 160) : "Cloud bootstrap failed." });
       }
-      const refreshedAt = new Date().toISOString();
-      window.localStorage.setItem(FRESHNESS_KEY, refreshedAt);
-      await telemetry(data.user.id, { state: "synced", lastCloudRefreshAt: refreshedAt });
-      await flush();
     }
     void start(browserClient);
-    const { data: subscription } = browserClient.auth.onAuthStateChange((_event, session) => {
-      if (!session?.user) {
+    const { data: subscription } = browserClient.auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
+      if (event === "SIGNED_OUT") {
         ready.current = false;
         userId.current = undefined;
         return;
       }
-      if (session.user.id !== userId.current) void start(browserClient);
+      if (session?.user && session.user.id !== userId.current) void start(browserClient);
     });
     return () => { active = false; subscription.subscription.unsubscribe(); window.clearTimeout(timer.current); };
   }, [flush, hydrateWithoutQueue, onAccountIsolation, telemetry]);

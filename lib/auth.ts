@@ -3,4 +3,4 @@ export function safeAuthRedirectPath(candidate: string | null | undefined, fallb
   return candidate;
 }
 
-export type AuthViewState = "unavailable" | "loading" | "signed-out" | "signed-in" | "error";
+export type AuthViewState = "unavailable" | "loading" | "refreshing" | "signed-out" | "signed-in" | "error";

@@ -82,4 +82,21 @@ assert.match(persistence, /tcc-workout-cursor-v1/, "the established local workou
 assert.match(page, /useAppStatePersistence/, "the app shell uses the central persistence coordinator");
 assert.match(page, /<AccountSettingsPanel/, "Settings renders the account foundation");
 
+const browserClient = fs.readFileSync("lib/supabase/client.ts", "utf8");
+assert.match(browserClient, /let browserClient: BrowserClient \| null = null/, "the browser uses one cached Supabase client");
+assert.match(browserClient, /persistSession: true/, "Supabase session persistence is explicit");
+assert.match(browserClient, /autoRefreshToken: true/, "Supabase token refresh is explicit");
+assert.match(browserClient, /detectSessionInUrl: true/, "the shared browser client handles the OAuth callback URL");
+
+assert.match(accountPanel, /supabase\.auth\.getSession\(\)/, "account bootstrap reads the persisted local session");
+assert.match(accountPanel, /event === "SIGNED_OUT"/, "only an explicit Supabase sign-out event clears the account view");
+assert.match(accountPanel, /INITIAL_SESSION.*bootstrapComplete/, "an initial null auth event cannot win the bootstrap race");
+assert.match(accountPanel, /viewState === "loading" \|\| viewState === "refreshing"/, "session loading and refresh are rendered as non-signed-out states");
+
+const cloudController = fs.readFileSync("components/cloud-sync-controller.tsx", "utf8");
+assert.match(cloudController, /client\.auth\.getSession\(\)/, "cloud bootstrap uses the persisted session without treating a feature request as sign-out");
+assert.match(cloudController, /event === "SIGNED_OUT"/, "Cloud Sync clears its owner only on definitive sign-out");
+assert.doesNotMatch(cloudController, /if \(!session\?\.user\) \{[\s\S]*onAccountIsolation/, "a null auth event cannot trigger account isolation");
+assert.match(cloudController, /catch \(error\)/, "cloud bootstrap failures are isolated to cloud telemetry");
+
 console.log("auth foundation tests passed");

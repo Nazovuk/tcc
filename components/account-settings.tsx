@@ -3,7 +3,7 @@
 import { ChevronRight, Cloud, Download, ExternalLink, HeartPulse, Loader2, LogIn, LogOut, RefreshCcw, ShieldAlert, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { User } from "@supabase/supabase-js";
+import type { AuthChangeEvent, AuthError, Session, User } from "@supabase/supabase-js";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { TccBadge, TccNotice } from "@/components/tcc-ui";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -37,23 +37,46 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
     let active = true;
+    let bootstrapComplete = false;
 
-    supabase.auth.getUser().then(({ data, error }) => {
+    const { data: subscription } = supabase.auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
       if (!active) return;
-      if (error) {
+      if (event === "SIGNED_OUT") {
+        setUser(null);
         setViewState("signed-out");
-        setMessage("Your previous session has expired. Sign in again when cloud features are configured.");
         return;
       }
-      setUser(data.user);
-      setViewState(data.user ? "signed-in" : "signed-out");
+      if (session?.user) {
+        setUser(session.user);
+        setViewState("signed-in");
+        return;
+      }
+      if (event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+        setViewState("refreshing");
+      }
+      // INITIAL_SESSION may arrive with null before storage restoration has
+      // completed. Only the bootstrap result or an explicit SIGNED_OUT event
+      // is allowed to switch the account to signed out.
+      if (event === "INITIAL_SESSION" && bootstrapComplete) setViewState("signed-out");
     });
 
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+    supabase.auth.getSession().then(({ data, error }: { data: { session: Session | null }; error: AuthError | null }) => {
       if (!active) return;
-      setUser(session?.user ?? null);
-      setViewState(session?.user ? "signed-in" : "signed-out");
+      bootstrapComplete = true;
+      if (error) {
+        setViewState("error");
+        setMessage("TCC could not verify the current session. Your local data is unchanged.");
+        return;
+      }
+      setUser(data.session?.user ?? null);
+      setViewState(data.session?.user ? "signed-in" : "signed-out");
+    }).catch(() => {
+      if (!active) return;
+      bootstrapComplete = true;
+      setViewState("error");
+      setMessage("TCC could not verify the current session. Your local data is unchanged.");
     });
+
     return () => {
       active = false;
       subscription.subscription.unsubscribe();
@@ -142,7 +165,7 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
   }
 
   if (compact) {
-    const accountLabel = !capability.configured ? "Cloud sign-in unavailable" : viewState === "signed-in" && user ? `Signed in as ${userLabel(user)}` : viewState === "loading" ? "Checking account" : "Sign in to TCC";
+    const accountLabel = !capability.configured ? "Cloud sign-in unavailable" : viewState === "signed-in" && user ? `Signed in as ${userLabel(user)}` : viewState === "loading" || viewState === "refreshing" ? "Checking account" : "Sign in to TCC";
     const accountStatus = !capability.configured || viewState === "signed-out" ? "Off" : viewState === "error" ? "Needs attention" : viewState === "signed-in" ? "On" : "Loading";
     const cloudStatus = !user ? "Off" : cloudReady === null ? "Loading" : cloudReady.serverReady ? "On" : "Needs attention";
     const healthStatusLabel = !user || !healthStatus || healthStatus.state === "not-connected" ? "Off" : healthStatus.state === "connected" ? "On" : "Needs attention";
@@ -156,7 +179,7 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
           <button type="button" onClick={() => setActiveDialog("health")} className="tcc-focus flex min-h-16 w-full items-center gap-3 py-3 text-left" aria-label="Open Google Health details"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-aqua/10 text-aqua"><HeartPulse size={17} aria-hidden="true" /></div><span className="min-w-0 flex-1"><span className="block font-semibold text-white">Google Health</span><span className="block truncate text-xs text-white/55">{healthStatus?.lastHealthSyncAt ? `Updated ${new Date(healthStatus.lastHealthSyncAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Health data updates automatically when synced"}</span></span>{badge(healthStatusLabel)}<ChevronRight size={18} className="shrink-0 text-white/45" aria-hidden="true" /></button>
         </div>
       </section>
-      {activeDialog === "account" ? <ResponsiveDialog title="TCC Account" description="Your account details and sign-in controls." onClose={() => setActiveDialog(null)}><div className="space-y-4">{!capability.configured ? <TccNotice>Cloud sign-in is unavailable. Your local TCC data remains on this device.</TccNotice> : viewState === "signed-in" && user ? <><div className="flex items-center gap-3 rounded-md bg-night/55 p-3">{typeof user.user_metadata?.avatar_url === "string" ? <img src={user.user_metadata.avatar_url} alt="" className="h-10 w-10 rounded-full object-cover" /> : <div className="flex h-10 w-10 items-center justify-center rounded-full bg-aqua/15 font-bold text-aqua">{userLabel(user).slice(0, 1).toUpperCase()}</div>}<div className="min-w-0"><p className="truncate font-semibold text-white">{userLabel(user)}</p><p className="truncate text-xs text-white/55">{user.email}</p></div></div><p className="text-sm text-white/70">Signed in to TCC.</p><div className="grid gap-2 sm:grid-cols-2"><button type="button" onClick={signOut} className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><LogOut size={16} />Sign out</button><a href="https://myaccount.google.com/" target="_blank" rel="noreferrer" className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><ExternalLink size={16} />Google account</a></div><div className="border-t border-ember/25 pt-4"><p className="font-semibold text-ember">Delete TCC cloud account</p><p className="mt-1 text-xs text-white/60">This removes the cloud account but does not clear this browser&apos;s local TCC data.</p>{!deleteOpen ? <button type="button" onClick={() => setDeleteOpen(true)} className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-md border border-ember/40 bg-ember/10 font-bold text-ember"><Trash2 size={16} />Delete account</button> : <div className="mt-3 space-y-3"><label className="block text-xs text-white/65">Type DELETE to confirm<input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} className="tcc-input mt-1 w-full" /></label><button type="button" disabled={deleteConfirmation !== "DELETE" || deleting} onClick={deleteAccount} className="flex h-10 w-full items-center justify-center rounded-md bg-ember font-bold text-night disabled:opacity-40">{deleting ? "Deleting..." : "Confirm deletion"}</button></div>}</div></> : <><p className="text-sm text-white/70">Sign in to manage your TCC account and cloud connections.</p><button type="button" onClick={signIn} className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><LogIn size={17} />Sign in with Google</button></>}</div>{message ? <p role="status" className="mt-4 text-xs text-white/70">{message}</p> : null}</ResponsiveDialog> : null}
+      {activeDialog === "account" ? <ResponsiveDialog title="TCC Account" description="Your account details and sign-in controls." onClose={() => setActiveDialog(null)}><div className="space-y-4">{!capability.configured ? <TccNotice>Cloud sign-in is unavailable. Your local TCC data remains on this device.</TccNotice> : viewState === "signed-in" && user ? <><div className="flex items-center gap-3 rounded-md bg-night/55 p-3">{typeof user.user_metadata?.avatar_url === "string" ? <img src={user.user_metadata.avatar_url} alt="" className="h-10 w-10 rounded-full object-cover" /> : <div className="flex h-10 w-10 items-center justify-center rounded-full bg-aqua/15 font-bold text-aqua">{userLabel(user).slice(0, 1).toUpperCase()}</div>}<div className="min-w-0"><p className="truncate font-semibold text-white">{userLabel(user)}</p><p className="truncate text-xs text-white/55">{user.email}</p></div></div><p className="text-sm text-white/70">Signed in to TCC.</p><div className="grid gap-2 sm:grid-cols-2"><button type="button" onClick={signOut} className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><LogOut size={16} />Sign out</button><a href="https://myaccount.google.com/" target="_blank" rel="noreferrer" className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><ExternalLink size={16} />Google account</a></div><div className="border-t border-ember/25 pt-4"><p className="font-semibold text-ember">Delete TCC cloud account</p><p className="mt-1 text-xs text-white/60">This removes the cloud account but does not clear this browser&apos;s local TCC data.</p>{!deleteOpen ? <button type="button" onClick={() => setDeleteOpen(true)} className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-md border border-ember/40 bg-ember/10 font-bold text-ember"><Trash2 size={16} />Delete account</button> : <div className="mt-3 space-y-3"><label className="block text-xs text-white/65">Type DELETE to confirm<input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} className="tcc-input mt-1 w-full" /></label><button type="button" disabled={deleteConfirmation !== "DELETE" || deleting} onClick={deleteAccount} className="flex h-10 w-full items-center justify-center rounded-md bg-ember font-bold text-night disabled:opacity-40">{deleting ? "Deleting..." : "Confirm deletion"}</button></div>}</div></> : viewState === "loading" || viewState === "refreshing" ? <TccNotice>Checking your TCC session. Your local data remains available.</TccNotice> : <><p className="text-sm text-white/70">Sign in to manage your TCC account and cloud connections.</p><button type="button" onClick={signIn} className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><LogIn size={17} />Sign in with Google</button></>}</div>{message ? <p role="status" className="mt-4 text-xs text-white/70">{message}</p> : null}</ResponsiveDialog> : null}
       {activeDialog === "cloud" ? <ResponsiveDialog title="Cloud Sync" description="Your TCC data synchronises when cloud access is available." onClose={() => setActiveDialog(null)}>{user ? <CloudMigrationPanel user={user} state={state} onHydrate={onHydrate} onExportBackup={onExportBackup} /> : <TccNotice>Sign in to manage Cloud Sync.</TccNotice>}</ResponsiveDialog> : null}
       {activeDialog === "health" ? <ResponsiveDialog title="Google Health" description="Health data updates automatically when synced." onClose={() => setActiveDialog(null)}><GoogleHealthSettingsPanel /></ResponsiveDialog> : null}
     </>;
@@ -179,7 +202,7 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
         </div>
       )}
 
-      {capability.configured && viewState === "loading" && (
+      {capability.configured && (viewState === "loading" || viewState === "refreshing") && (
         <div className="mt-3 flex items-center gap-2 text-white/65"><Loader2 size={16} className="animate-spin" /> Checking account session</div>
       )}
 
