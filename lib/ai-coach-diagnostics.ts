@@ -6,11 +6,18 @@ export type AICoachDiagnosticStage =
   | "provider-adapter-selection"
   | "gemini-request"
   | "gemini-response"
+  | "provider-response"
+  | "report-envelope"
+  | "report-json-parse"
   | "structured-parsing"
   | "schema-validation"
+  | "reference-validation"
   | "grounding-validation"
   | "safety-validation"
-  | "cache-persistence";
+  | "recommendation-validation"
+  | "report-persistence"
+  | "cache-persistence"
+  | "response-build";
 
 type AICoachDiagnosticErrorCategory = "configuration" | "provider" | "parsing" | "schema" | "grounding" | "safety" | "unknown";
 
@@ -32,6 +39,10 @@ type AICoachDiagnosticInput = {
   unknownSignalIdCount?: number;
   referenceCount?: number;
   validationCategory?: string;
+  fieldPath?: string;
+  findingCount?: number;
+  actionCount?: number;
+  fallbackUsed?: boolean;
 };
 
 type AICoachExceptionDiagnosticInput = {
@@ -56,6 +67,12 @@ function safeCode(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const candidate = value.trim();
   return /^[A-Za-z0-9._:-]{1,120}$/.test(candidate) ? candidate : "unclassified";
+}
+
+function safeFieldPath(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const candidate = value.trim();
+  return /^[A-Za-z0-9._[\]-]{1,180}$/.test(candidate) ? candidate : "unclassified";
 }
 
 function safeProviderText(value: string | undefined): string | undefined {
@@ -135,6 +152,10 @@ export function createAICoachDiagnostics(input: {
       ...(typeof details.unknownEvidenceIdCount === "number" ? { unknownEvidenceIdCount: details.unknownEvidenceIdCount } : {}),
       ...(typeof details.unknownSignalIdCount === "number" ? { unknownSignalIdCount: details.unknownSignalIdCount } : {}),
       ...(typeof details.referenceCount === "number" ? { referenceCount: details.referenceCount } : {}),
+      ...(safeFieldPath(details.fieldPath) ? { fieldPath: safeFieldPath(details.fieldPath) } : {}),
+      ...(typeof details.findingCount === "number" ? { findingCount: details.findingCount } : {}),
+      ...(typeof details.actionCount === "number" ? { actionCount: details.actionCount } : {}),
+      ...(typeof details.fallbackUsed === "boolean" ? { fallbackUsed: details.fallbackUsed } : {}),
       ...(safeCode(details.validationCategory) ? { validationCategory: safeCode(details.validationCategory) } : {})
     });
   };

@@ -140,7 +140,7 @@ async function main() {
   assert.match(fs.readFileSync("lib/ai-coach-diagnostics.ts", "utf8"), /line:/);
   assert.doesNotMatch(fs.readFileSync("lib/ai-coach-diagnostics.ts", "utf8"), /stack:\s*error\.stack/, "diagnostics log a source location, never a raw stack");
   assert.doesNotMatch(coach, /AI Coach request completed|photoCount:|categories:/, "legacy AI Coach completion logging does not expose selected-data metadata");
-  for (const stage of ["evidence-snapshot", "prompt-construction", "provider-adapter-selection", "gemini-request", "gemini-response", "structured-parsing", "schema-validation", "grounding-validation", "safety-validation", "cache-persistence"]) {
+  for (const stage of ["evidence-snapshot", "prompt-construction", "provider-adapter-selection", "gemini-request", "gemini-response", "provider-response", "report-envelope", "report-json-parse", "structured-parsing", "schema-validation", "reference-validation", "grounding-validation", "safety-validation", "recommendation-validation", "report-persistence", "cache-persistence", "response-build"]) {
     assert.match(`${coach}\n${fs.readFileSync("lib/ai-coach-provider.ts", "utf8")}\n${fs.readFileSync("lib/ai-provider.ts", "utf8")}`, new RegExp(`"${stage}"`), `AI Coach diagnostics include ${stage}`);
   }
   assert.match(visual, /recordAISecurityEvent\("provider-succeeded"/);

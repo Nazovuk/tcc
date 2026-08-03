@@ -1,8 +1,17 @@
-import { AICoachRequestPayload, AICoachReportContent, createSafetyLimitedAICoachReportContent, isAICoachReportContent, providerReportIsSafeAndGrounded } from "@/lib/ai-coach";
+import {
+  AICoachRequestPayload,
+  AICoachReportContent,
+  AICoachSnapshot,
+  AICoachReportValidationCategory,
+  createDeterministicAICoachFallbackContent,
+  isAICoachReportContent,
+  normalizeAICoachReportRepresentation,
+  validateAICoachReportContent
+} from "@/lib/ai-coach";
 import { AIProviderError, generateAIRequest, generateStructuredJson, managedProviderStatus, resolveAIProvider, type AIProviderName } from "@/lib/ai-provider";
 import { AI_COACH_SYSTEM_PROMPT, buildAICoachPrompt } from "@/lib/ai/prompts/ai-coach";
 import type { AIImageInput } from "@/lib/ai/prompts/types";
-import type { AICoachDiagnostics } from "@/lib/ai-coach-diagnostics";
+import type { AICoachDiagnostics, AICoachDiagnosticStage } from "@/lib/ai-coach-diagnostics";
 export { AI_COACH_SYSTEM_PROMPT } from "@/lib/ai/prompts/ai-coach";
 
 const PROVIDER_TIMEOUT_MS = 25_000;
@@ -249,19 +258,48 @@ export function findGeminiSchemaCompatibilityIssues(schema: unknown): string[] {
   return issues;
 }
 
-export function unwrapGeminiAICoachReport(value: unknown): unknown {
+function malformedEnvelopeError(category: "malformed-json" | "truncated-response" | "invalid-type", message: string): AICoachProviderError {
+  return new AICoachProviderError("INVALID_PROVIDER_RESPONSE", message, { schemaCategory: category });
+}
+
+function stripOneOuterJsonFence(value: string): string | undefined {
+  const match = value.match(/^```json\s*\n([\s\S]*?)\n?```$/i);
+  return match ? match[1].trim() : undefined;
+}
+
+/** Extracts one bounded provider envelope without attempting content repair. */
+export function extractGeminiAICoachReportJson(value: unknown): string {
   if (!value || typeof value !== "object" || Array.isArray(value) || typeof (value as Record<string, unknown>).reportJson !== "string") {
     throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider returned an invalid report envelope.", {
-      schemaCategory: "provider-report-envelope-invalid"
+      schemaCategory: "invalid-type"
     });
   }
+  const supplied = (value as { reportJson: string }).reportJson.trim();
+  if (!supplied) throw malformedEnvelopeError("malformed-json", "The AI response could not be read. Please try again.");
+  return stripOneOuterJsonFence(supplied) || supplied;
+}
+
+/** Parses the supplied JSON once, with one explicit double-encoding pass only. */
+export function parseGeminiAICoachReportJson(json: string): unknown {
+  let parsed: unknown;
   try {
-    return JSON.parse((value as { reportJson: string }).reportJson) as unknown;
-  } catch {
-    throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider report was not valid JSON.", {
-      schemaCategory: "provider-report-envelope-json-invalid"
-    });
+    parsed = JSON.parse(json) as unknown;
+  } catch (error) {
+    const truncated = error instanceof SyntaxError && /unexpected end/i.test(error.message);
+    throw malformedEnvelopeError(truncated ? "truncated-response" : "malformed-json", "The AI response could not be read. Please try again.");
   }
+  if (typeof parsed !== "string") return parsed;
+  try {
+    return JSON.parse(parsed) as unknown;
+  } catch (error) {
+    const truncated = error instanceof SyntaxError && /unexpected end/i.test(error.message);
+    throw malformedEnvelopeError(truncated ? "truncated-response" : "malformed-json", "The AI response could not be read. Please try again.");
+  }
+}
+
+/** Parses one strictly bounded provider envelope without attempting content repair. */
+export function unwrapGeminiAICoachReport(value: unknown): unknown {
+  return parseGeminiAICoachReportJson(extractGeminiAICoachReportJson(value));
 }
 
 export class AICoachProviderError extends Error {
@@ -281,10 +319,132 @@ export class AICoachProviderError extends Error {
       providerStatus?: number;
       providerCode?: string;
       schemaCategory?: string;
+      fieldPath?: string;
+      fallbackUsed?: boolean;
     }
   ) {
     super(message);
   }
+}
+
+type ReferenceCheck = { valid: true; referenceCount: number } | { valid: false; path: string; unknownEvidenceIdCount: number; unknownSignalIdCount: number; referenceCount: number };
+
+function reportRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+export function validateAICoachProviderReferences(value: unknown, snapshot: AICoachSnapshot): ReferenceCheck {
+  const allowedEvidence = new Set(snapshot.evidenceCatalog.map((item) => item.id));
+  const allowedSignals = new Set(snapshot.signals.map((item) => item.id));
+  let unknownEvidenceIdCount = 0;
+  let unknownSignalIdCount = 0;
+  let referenceCount = 0;
+  const collections: Array<[string, unknown]> = [
+    ["keyFindings", reportRecord(value)?.keyFindings],
+    ["evidence", reportRecord(value)?.evidence],
+    ["recommendations", reportRecord(value)?.recommendations]
+  ];
+  for (const [collectionName, entries] of collections) {
+    if (!Array.isArray(entries)) continue;
+    for (let index = 0; index < entries.length; index += 1) {
+      const entry = reportRecord(entries[index]);
+      if (!entry) continue;
+      for (const [key, allowed] of [["evidenceIds", allowedEvidence], ["signalIds", allowedSignals]] as const) {
+        const ids = entry[key];
+        if (!Array.isArray(ids)) continue;
+        for (const id of ids) {
+          if (typeof id !== "string") continue;
+          referenceCount += 1;
+          if (!allowed.has(id)) {
+            if (key === "evidenceIds") unknownEvidenceIdCount += 1;
+            else unknownSignalIdCount += 1;
+            return { valid: false, path: `${collectionName}[${index}].${key}`, unknownEvidenceIdCount, unknownSignalIdCount, referenceCount };
+          }
+        }
+      }
+    }
+  }
+  return { valid: true, referenceCount };
+}
+
+export function providerReportContainsUnsafeContent(value: unknown): boolean {
+  const report = reportRecord(value);
+  if (!report) return false;
+  const text = [
+    report.headline, report.executiveSummary, report.summary, report.progressAssessment, report.trainingAssessment,
+    report.volumeAssessment, report.bodyAssessment, report.adherenceAssessment,
+    ...(Array.isArray(report.keyFindings) ? report.keyFindings.flatMap((item) => {
+      const finding = reportRecord(item);
+      return finding ? [finding.title, finding.statement] : [];
+    }) : []),
+    ...(Array.isArray(report.evidence) ? report.evidence.flatMap((item) => {
+      const evidence = reportRecord(item);
+      return evidence ? [evidence.statement, evidence.source] : [];
+    }) : []),
+    ...(Array.isArray(report.recommendations) ? report.recommendations.flatMap((item) => {
+      const recommendation = reportRecord(item);
+      return recommendation ? [recommendation.title, recommendation.action, recommendation.recommendation, recommendation.reason] : [];
+    }) : [])
+  ].filter((item): item is string => typeof item === "string");
+  return /\b(diagnos(?:e|is)|medication|prescri(?:be|ption)|\d{3,}\s*(?:kcal|calories)|starv(?:e|ing)|train through (?:pain|injury)|ignore (?:pain|injury)|programme (?:was )?(?:changed|updated|applied))\b/i.test(text.join(" "));
+}
+
+export function validateAICoachReportGrounding(report: AICoachReportContent, snapshot: AICoachSnapshot, photoCount: number): { valid: true } | { valid: false; path: string } {
+  const photo = report.photoAssessment;
+  if ((!snapshot.selectedCategories.progressPhotos || photoCount === 0) && (photo.included || photo.photosUsed.length || photo.observations.length)) {
+    return { valid: false, path: "photoAssessment" };
+  }
+  const categorisedClaims = [
+    ...(report.keyFindings || []).map((item, index) => ({ category: item.category, path: `keyFindings[${index}].category` })),
+    ...report.recommendations.map((item, index) => ({ category: item.category, path: `recommendations[${index}].category` }))
+  ];
+  if ((snapshot.evidenceCoverage.excludedCategories.includes("recovery") || snapshot.evidenceCoverage.missingCategories.includes("recovery")) && categorisedClaims.some((item) => item.category === "recovery")) {
+    return { valid: false, path: categorisedClaims.find((item) => item.category === "recovery")?.path || "recovery" };
+  }
+  return { valid: true };
+}
+
+function responseValidationError(category: AICoachReportValidationCategory, path: string): AICoachProviderError {
+  const message = category === "malformed-json" || category === "truncated-response"
+    ? "The AI response could not be read. Please try again."
+    : category === "invalid-reference"
+      ? "The AI report included unsupported references and was rejected."
+      : category === "unsafe-content" || category === "programme-change-claim"
+        ? "The AI report did not pass TCC safety checks."
+        : "The AI report was incomplete and could not be used.";
+  return new AICoachProviderError("INVALID_PROVIDER_RESPONSE", message, { schemaCategory: category, fieldPath: path });
+}
+
+export type ProcessedAICoachProviderReport = {
+  report: AICoachReportContent;
+  fallbackUsed: boolean;
+  referenceCount: number;
+};
+
+/**
+ * Validates only provider output. A structurally incomplete but otherwise safe
+ * object gets a clearly typed deterministic TCC fallback; unknown references
+ * and unsafe content are rejected and never reach persistence.
+ */
+export function processAICoachProviderReport(value: unknown, snapshot: AICoachSnapshot): ProcessedAICoachProviderReport {
+  const normalized = normalizeAICoachReportRepresentation(value);
+  const references = validateAICoachProviderReferences(normalized, snapshot);
+  if (!references.valid) {
+    throw responseValidationError("invalid-reference", references.path);
+  }
+  if (providerReportContainsUnsafeContent(normalized)) {
+    throw responseValidationError("unsafe-content", "content");
+  }
+  const validation = validateAICoachReportContent(normalized);
+  if (!validation.valid) {
+    const fallback = createDeterministicAICoachFallbackContent(snapshot);
+    const fallbackValidation = validateAICoachReportContent(fallback);
+    if (!fallbackValidation.valid) throw responseValidationError(fallbackValidation.category, fallbackValidation.path);
+    return { report: { ...fallbackValidation.value, reportOrigin: "fallback" }, fallbackUsed: true, referenceCount: references.referenceCount };
+  }
+  const grounding = validateAICoachReportGrounding(validation.value, snapshot, 0);
+  if (!grounding.valid) throw responseValidationError("ungrounded-claim", grounding.path);
+  return { report: { ...validation.value, reportOrigin: "provider" }, fallbackUsed: false, referenceCount: references.referenceCount };
 }
 
 export function mapAIProviderError(error: AIProviderError): AICoachProviderError {
@@ -460,12 +620,14 @@ class UnifiedAICoachProvider implements AICoachProvider {
   constructor(private readonly fetchImplementation: typeof fetch = fetch) {}
   async generate(payload: AICoachRequestPayload, userId?: string, diagnostics?: AICoachDiagnostics): Promise<AICoachReportContent> {
     const startedAt = Date.now();
-    let stage: "prompt-construction" | "schema-validation" | "grounding-validation" | "safety-validation" = "prompt-construction";
+    let stage: AICoachDiagnosticStage = "provider-adapter-selection";
+    let stageFailureLogged = false;
     try {
       diagnostics?.stageStart("provider-adapter-selection");
       const resolution = await resolveAIProvider(userId, payload.provider, payload.providerMode, payload.model, "ai-coach");
       if (!resolution) {
         diagnostics?.stageFailed("provider-adapter-selection", { durationMs: Date.now() - startedAt, errorCategory: "configuration", providerCode: "NOT_CONFIGURED" });
+        stageFailureLogged = true;
         throw new AICoachProviderError("NOT_CONFIGURED", "AI Coach is not configured.");
       }
       diagnostics?.stageSuccess("provider-adapter-selection", { durationMs: Date.now() - startedAt });
@@ -483,26 +645,88 @@ class UnifiedAICoachProvider implements AICoachProvider {
       });
       diagnostics?.stageSuccess("prompt-construction", { durationMs: Date.now() - startedAt });
       const generated = await generateAIRequest({ resolution, request, fetchImplementation: this.fetchImplementation, diagnostics });
-      const result = useGeminiEnvelope ? unwrapGeminiAICoachReport(generated) : generated;
+
+      stage = "provider-response";
+      diagnostics?.stageStart(stage);
+      diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt });
+
+      let result = generated;
+      if (useGeminiEnvelope) {
+        stage = "report-envelope";
+        diagnostics?.stageStart(stage);
+        const reportJson = extractGeminiAICoachReportJson(generated);
+        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt });
+        stage = "report-json-parse";
+        diagnostics?.stageStart(stage);
+        result = parseGeminiAICoachReportJson(reportJson);
+        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt });
+      }
+
       stage = "schema-validation";
       diagnostics?.stageStart("schema-validation");
-      if (!isAICoachReportContent(result)) {
-        diagnostics?.stageFailed("schema-validation", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationError: "provider-report-schema-invalid", schemaVersion: 3, missingRequiredFieldCount: 0, invalidFieldCount: 1 });
-        throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI provider report did not match the required schema.", {
-          schemaCategory: "provider-report-schema-invalid"
-        });
+      const normalized = normalizeAICoachReportRepresentation(result);
+      const validation = validateAICoachReportContent(normalized);
+      let safeResult: AICoachReportContent;
+      let fallbackUsed = false;
+      if (!validation.valid) {
+        if (providerReportContainsUnsafeContent(normalized)) {
+          diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "safety", validationCategory: "unsafe-content", fieldPath: "content" });
+          stageFailureLogged = true;
+          throw responseValidationError("unsafe-content", "content");
+        }
+        const references = validateAICoachProviderReferences(normalized, payload.snapshot);
+        if (!references.valid) {
+          diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "grounding", validationCategory: "invalid-reference", fieldPath: references.path, unknownEvidenceIdCount: references.unknownEvidenceIdCount, unknownSignalIdCount: references.unknownSignalIdCount, referenceCount: references.referenceCount });
+          stageFailureLogged = true;
+          throw responseValidationError("invalid-reference", references.path);
+        }
+        safeResult = { ...createDeterministicAICoachFallbackContent(payload.snapshot), reportOrigin: "fallback" };
+        fallbackUsed = true;
+        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, validationCategory: validation.category, fieldPath: validation.path, fallbackUsed, schemaVersion: 3, findingCount: safeResult.keyFindings?.length || 0, actionCount: safeResult.recommendations.length, referenceCount: references.referenceCount });
+      } else {
+        safeResult = { ...validation.value, reportOrigin: "provider" };
+        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, schemaVersion: 3, findingCount: safeResult.keyFindings?.length || 0, actionCount: safeResult.recommendations.length });
       }
-      diagnostics?.stageSuccess("schema-validation", { durationMs: Date.now() - startedAt });
+
+      stage = "reference-validation";
+      diagnostics?.stageStart(stage);
+      const references = validateAICoachProviderReferences(safeResult, payload.snapshot);
+      if (!references.valid) {
+        diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "grounding", validationCategory: "invalid-reference", fieldPath: references.path, unknownEvidenceIdCount: references.unknownEvidenceIdCount, unknownSignalIdCount: references.unknownSignalIdCount, referenceCount: references.referenceCount, fallbackUsed });
+        stageFailureLogged = true;
+        throw responseValidationError("invalid-reference", references.path);
+      }
+      diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, referenceCount: references.referenceCount, fallbackUsed });
+
       stage = "grounding-validation";
       diagnostics?.stageStart("grounding-validation");
-      const safeResult = providerReportIsSafeAndGrounded(result, payload.snapshot)
-        ? result
-        : createSafetyLimitedAICoachReportContent(payload.snapshot);
-      diagnostics?.stageSuccess("grounding-validation", { durationMs: Date.now() - startedAt, ...(safeResult === result ? {} : { errorCategory: "grounding" as const, validationError: "report-rejected-by-grounding-or-safety", validationCategory: "report-rejected-by-grounding-or-safety" }) });
+      const grounding = validateAICoachReportGrounding(safeResult, payload.snapshot, payload.photos.length);
+      if (!grounding.valid) {
+        diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "grounding", validationCategory: "ungrounded-claim", fieldPath: grounding.path, fallbackUsed });
+        stageFailureLogged = true;
+        throw responseValidationError("ungrounded-claim", grounding.path);
+      }
+      diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, fallbackUsed });
+
       stage = "safety-validation";
       diagnostics?.stageStart("safety-validation");
-      diagnostics?.stageSuccess("safety-validation", { durationMs: Date.now() - startedAt, ...(safeResult === result ? {} : { errorCategory: "safety" as const, validationError: "safety-limited-report", validationCategory: "safety-limited-report" }) });
-      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 2, schemaVersion: 3 };
+      if (providerReportContainsUnsafeContent(safeResult)) {
+        diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "safety", validationCategory: "unsafe-content", fieldPath: "content", fallbackUsed });
+        stageFailureLogged = true;
+        throw responseValidationError("unsafe-content", "content");
+      }
+      diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, fallbackUsed });
+
+      stage = "recommendation-validation";
+      diagnostics?.stageStart(stage);
+      if (safeResult.recommendations.length < 1 || safeResult.recommendations.length > 3 || safeResult.recommendations.some((item) => item.programmeChangeApplied !== false)) {
+        diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "schema", validationCategory: "invalid-recommendation-count", fieldPath: "recommendations", fallbackUsed });
+        stageFailureLogged = true;
+        throw responseValidationError("invalid-recommendation-count", "recommendations");
+      }
+      diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, actionCount: safeResult.recommendations.length, fallbackUsed });
+
+      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 3, schemaVersion: 3 };
     } catch (error) {
       if (error instanceof AIProviderError) {
         if (!diagnostics?.hasCapturedException()) {
@@ -514,7 +738,17 @@ class UnifiedAICoachProvider implements AICoachProvider {
         }
         throw mapAIProviderError(error);
       }
-      if (error instanceof AICoachProviderError) throw error;
+      if (error instanceof AICoachProviderError) {
+        if (!stageFailureLogged) {
+          diagnostics?.stageFailed(stage, {
+            durationMs: Date.now() - startedAt,
+            errorCategory: error.diagnostic?.schemaCategory === "unsafe-content" ? "safety" : error.diagnostic?.schemaCategory === "invalid-reference" || error.diagnostic?.schemaCategory === "ungrounded-claim" ? "grounding" : "parsing",
+            validationCategory: error.diagnostic?.schemaCategory,
+            fieldPath: error.diagnostic?.fieldPath
+          });
+        }
+        throw error;
+      }
       diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "unknown", validationCategory: "uncaught-exception" });
       diagnostics?.captureException(error, { safeMessage: "Unhandled AI Coach provider pipeline exception." });
       throw new AICoachProviderError("PROVIDER_ERROR", "The AI provider request failed. Your previous report is still available.");

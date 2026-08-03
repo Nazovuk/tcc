@@ -56,7 +56,7 @@ Before a provider is called, TCC calculates deterministic, provenance-labelled s
 
 Recovery data is currently not part of the AI Coach sharing permissions, even when Google Health data exists elsewhere in TCC. The snapshot explicitly declares recovery unavailable rather than inferring or leaking it. Workout, body, notes, volume audit, and progress-photo data remain independently permission-gated.
 
-Prompt: `ai-coach-weekly-report` v2. Report schema: v3. Older v2 local reports remain readable as legacy reports; they are not rewritten.
+Prompt: `ai-coach-weekly-report` v3. Report schema: v3. Older v2 local reports remain readable as legacy reports; they are not rewritten.
 
 ## Consent Model
 

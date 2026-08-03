@@ -297,7 +297,9 @@ export function AICoachProgressPanel({
       setNotice(
         result.report.isMock
           ? "Development mock report completed. It is clearly marked and is not real provider analysis."
-          : "Weekly AI Coach report completed."
+          : result.report.reportOrigin === "fallback"
+            ? "TCC created a safe summary from your verified data because the AI response could not be fully validated."
+            : "Weekly AI Coach report completed."
       );
       setShowFullReport(true);
     } catch {
@@ -379,6 +381,7 @@ export function AICoachProgressPanel({
                 </p>
               </div>
               {latest.isMock ? <span className="text-xs font-bold">MOCK</span> : null}
+              {latest.reportOrigin === "fallback" ? <span className="text-xs font-bold">SAFE SUMMARY</span> : null}
             </div>
             <p className="mt-3 text-sm text-white/80">{latest.executiveSummary || latest.summary}</p>
             {latest.inputFingerprint === fingerprint ? <p className="mt-2 text-xs font-semibold text-aqua">Current selected data</p> : null}
@@ -649,6 +652,11 @@ function FullReportDialog({
           {report.isMock ? (
             <p className="rounded-md border border-ember/30 bg-ember/10 p-3 text-sm font-bold text-ember">
               Development mock report. This is not real AI provider analysis.
+            </p>
+          ) : null}
+          {report.reportOrigin === "fallback" ? (
+            <p className="rounded-md border border-aqua/25 bg-aqua/10 p-3 text-sm font-bold text-aqua">
+              TCC created this safe summary from verified data because the AI response could not be fully validated.
             </p>
           ) : null}
           <div className={`rounded-lg border p-4 ${statusTone(report.overallStatus)}`}>

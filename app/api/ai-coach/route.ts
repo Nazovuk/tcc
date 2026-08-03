@@ -147,6 +147,21 @@ async function generateReport(
     });
   }
   diagnostics.stageSuccess("schema-validation", { durationMs: Date.now() - startedAt });
+  diagnostics.stageStart("report-persistence");
+  try {
+    JSON.stringify(report);
+  } catch {
+    diagnostics.stageFailed("report-persistence", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationCategory: "serialization-failed" });
+    throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI report was incomplete and could not be used.", {
+      schemaCategory: "invalid-type"
+    });
+  }
+  diagnostics.stageSuccess("report-persistence", {
+    durationMs: Date.now() - startedAt,
+    findingCount: report.keyFindings?.length || 0,
+    actionCount: report.recommendations.length,
+    fallbackUsed: report.reportOrigin === "fallback"
+  });
   return report;
 }
 
@@ -259,7 +274,15 @@ export async function POST(request: Request): Promise<Response> {
     const report = await pending;
 
     recordAISecurityEvent("provider-succeeded", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
-    return Response.json({ ok: true, report, cached: false });
+    diagnostics.stageStart("response-build");
+    const response = Response.json({ ok: true, report, cached: false });
+    diagnostics.stageSuccess("response-build", {
+      durationMs: Date.now() - startedAt,
+      findingCount: report.keyFindings?.length || 0,
+      actionCount: report.recommendations.length,
+      fallbackUsed: report.reportOrigin === "fallback"
+    });
+    return response;
   } catch (error) {
     recordAISecurityEvent("provider-failed", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
     diagnostics.stageFailed(diagnostics.currentStage(), { errorCategory: "unknown", validationCategory: "uncaught-exception" });

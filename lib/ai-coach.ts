@@ -840,6 +840,7 @@ export function isAICoachReport(value: unknown): value is AICoachReport {
       isStringArray(report.safetyNotes) &&
       typeof report.inputFingerprint === "string" &&
       typeof report.isMock === "boolean" &&
+      (report.reportOrigin === undefined || report.reportOrigin === "provider" || report.reportOrigin === "fallback") &&
       !("bodyFatPercentage" in report)
   );
   if (!baseValid) return false;
@@ -870,6 +871,213 @@ export function isAICoachReportContent(value: unknown): value is AICoachReportCo
     isMock: false,
     schemaVersion: AI_COACH_SCHEMA_VERSION
   });
+}
+
+export type AICoachReportValidationCategory =
+  | "missing-field"
+  | "invalid-type"
+  | "invalid-enum"
+  | "invalid-version"
+  | "invalid-reference"
+  | "ungrounded-claim"
+  | "unsafe-content"
+  | "invalid-recommendation-count"
+  | "programme-change-claim"
+  | "malformed-json"
+  | "truncated-response"
+  | "unknown";
+
+export type AICoachReportValidationResult =
+  | { valid: true; value: AICoachReportContent }
+  | { valid: false; category: AICoachReportValidationCategory; path: string };
+
+type AICoachReportValidationIssue = Extract<AICoachReportValidationResult, { valid: false }>;
+
+const reportCategories = ["training", "recovery", "body", "adherence", "measurement-quality", "safety", "programme"];
+
+function reportRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+function reportArray(value: unknown): unknown[] | undefined {
+  return Array.isArray(value) ? value : undefined;
+}
+
+function requiredReportFields(value: Record<string, unknown>, fields: string[]): AICoachReportValidationIssue | undefined {
+  const field = fields.find((item) => value[item] === undefined);
+  return field ? { valid: false, category: "missing-field", path: field } : undefined;
+}
+
+function stringField(value: Record<string, unknown>, path: string): AICoachReportValidationIssue | undefined {
+  const field = value[path];
+  return typeof field === "string" && field.trim()
+    ? undefined
+    : { valid: false, category: value[path] === undefined ? "missing-field" : "invalid-type", path };
+}
+
+function stringListField(value: Record<string, unknown>, path: string, maxItems?: number): AICoachReportValidationIssue | undefined {
+  const items = reportArray(value[path]);
+  if (!items) return { valid: false, category: value[path] === undefined ? "missing-field" : "invalid-type", path };
+  if (maxItems !== undefined && items.length > maxItems) return { valid: false, category: "invalid-type", path };
+  const invalidIndex = items.findIndex((item) => typeof item !== "string" || !item.trim());
+  return invalidIndex === -1 ? undefined : { valid: false, category: "invalid-type", path: `${path}[${invalidIndex}]` };
+}
+
+function enumField(value: Record<string, unknown>, path: string, values: readonly string[]): AICoachReportValidationIssue | undefined {
+  if (value[path] === undefined) return { valid: false, category: "missing-field", path };
+  return typeof value[path] === "string" && values.includes(value[path] as string)
+    ? undefined
+    : { valid: false, category: "invalid-enum", path };
+}
+
+/**
+ * Returns the first safe report-contract violation for server diagnostics. The
+ * boolean validator remains authoritative; this helper makes its rejection
+ * actionable without emitting any provider content.
+ */
+export function validateAICoachReportContent(value: unknown): AICoachReportValidationResult {
+  const report = reportRecord(value);
+  if (!report) return { valid: false, category: "invalid-type", path: "$" };
+  const missing = requiredReportFields(report, [
+    "periodStart", "periodEnd", "overallStatus", "confidence", "headline", "executiveSummary", "evidenceCoverage",
+    "keyFindings", "summary", "evidence", "progressAssessment", "trainingAssessment", "volumeAssessment",
+    "bodyAssessment", "adherenceAssessment", "dataQuality", "photoAssessment", "recoveryLimitations", "recommendations",
+    "keepUnchanged", "missingData", "safetyNotes", "limitations", "safetyFlags", "nextReviewTrigger"
+  ]);
+  if (missing) return missing;
+
+  for (const path of ["periodStart", "periodEnd", "headline", "executiveSummary", "summary", "progressAssessment", "trainingAssessment", "volumeAssessment", "bodyAssessment", "adherenceAssessment", "dataQuality", "nextReviewTrigger"]) {
+    const problem = stringField(report, path);
+    if (problem) return problem;
+  }
+  for (const [path, values] of [["overallStatus", statuses], ["confidence", confidenceValues]] as const) {
+    const problem = enumField(report, path, values);
+    if (problem) return problem;
+  }
+  for (const path of ["recoveryLimitations", "keepUnchanged", "missingData", "safetyNotes", "limitations", "safetyFlags"]) {
+    const problem = stringListField(report, path, 10);
+    if (problem) return problem;
+  }
+
+  const coverage = reportRecord(report.evidenceCoverage);
+  if (!coverage) return { valid: false, category: "invalid-type", path: "evidenceCoverage" };
+  for (const path of ["availableCategories", "excludedCategories", "missingCategories"]) {
+    const values = reportArray(coverage[path]);
+    if (!values) return { valid: false, category: coverage[path] === undefined ? "missing-field" : "invalid-type", path: `evidenceCoverage.${path}` };
+    const invalid = values.findIndex((item) => typeof item !== "string" || !reportCategories.includes(item as string));
+    if (invalid !== -1) return { valid: false, category: "invalid-enum", path: `evidenceCoverage.${path}[${invalid}]` };
+  }
+  if (!Number.isInteger(coverage.observationCount) || (coverage.observationCount as number) < 0) return { valid: false, category: "invalid-type", path: "evidenceCoverage.observationCount" };
+  if (coverage.latestObservationDate !== undefined && typeof coverage.latestObservationDate !== "string") return { valid: false, category: "invalid-type", path: "evidenceCoverage.latestObservationDate" };
+
+  const findings = reportArray(report.keyFindings);
+  if (!findings || findings.length > 5) return { valid: false, category: "invalid-type", path: "keyFindings" };
+  for (let index = 0; index < findings.length; index += 1) {
+    const finding = reportRecord(findings[index]);
+    if (!finding) return { valid: false, category: "invalid-type", path: `keyFindings[${index}]` };
+    for (const path of ["id", "title", "statement"]) {
+      const problem = stringField(finding, path);
+      if (problem) return { ...problem, path: `keyFindings[${index}].${problem.path}` };
+    }
+    for (const [path, values] of [["category", reportCategories], ["confidence", confidenceValues]] as const) {
+      const problem = enumField(finding, path, values);
+      if (problem) return { ...problem, path: `keyFindings[${index}].${problem.path}` };
+    }
+    for (const path of ["evidenceIds", "signalIds"]) {
+      const problem = stringListField(finding, path, 8);
+      if (problem) return { ...problem, path: `keyFindings[${index}].${problem.path}` };
+    }
+  }
+
+  const evidence = reportArray(report.evidence);
+  if (!evidence || evidence.length > 12) return { valid: false, category: "invalid-type", path: "evidence" };
+  for (let index = 0; index < evidence.length; index += 1) {
+    const item = reportRecord(evidence[index]);
+    if (!item) return { valid: false, category: "invalid-type", path: `evidence[${index}]` };
+    for (const path of ["id", "statement", "source"]) {
+      const problem = stringField(item, path);
+      if (problem) return { ...problem, path: `evidence[${index}].${problem.path}` };
+    }
+    const kind = enumField(item, "kind", evidenceKinds);
+    if (kind) return { ...kind, path: `evidence[${index}].${kind.path}` };
+    for (const path of ["evidenceIds", "signalIds"]) {
+      const problem = stringListField(item, path, 8);
+      if (problem) return { ...problem, path: `evidence[${index}].${problem.path}` };
+    }
+  }
+
+  const photo = reportRecord(report.photoAssessment);
+  if (!photo) return { valid: false, category: "invalid-type", path: "photoAssessment" };
+  if (typeof photo.included !== "boolean") return { valid: false, category: photo.included === undefined ? "missing-field" : "invalid-type", path: "photoAssessment.included" };
+  const comparability = enumField(photo, "comparability", comparabilityValues);
+  if (comparability) return { ...comparability, path: `photoAssessment.${comparability.path}` };
+  for (const path of ["observations", "limitations"]) {
+    const problem = stringListField(photo, path, 8);
+    if (problem) return { ...problem, path: `photoAssessment.${problem.path}` };
+  }
+  const relationship = stringField(photo, "relationshipToMeasurements");
+  if (relationship) return { ...relationship, path: `photoAssessment.${relationship.path}` };
+  const photosUsed = reportArray(photo.photosUsed);
+  if (!photosUsed || photosUsed.length > 6) return { valid: false, category: "invalid-type", path: "photoAssessment.photosUsed" };
+
+  const recommendations = reportArray(report.recommendations);
+  if (!recommendations || recommendations.length < 1 || recommendations.length > 3) return { valid: false, category: "invalid-recommendation-count", path: "recommendations" };
+  for (let index = 0; index < recommendations.length; index += 1) {
+    const item = reportRecord(recommendations[index]);
+    if (!item) return { valid: false, category: "invalid-type", path: `recommendations[${index}]` };
+    for (const path of ["title", "action", "recommendation", "reason", "reviewOn"]) {
+      const problem = stringField(item, path);
+      if (problem) return { ...problem, path: `recommendations[${index}].${problem.path}` };
+    }
+    for (const [path, values] of [["category", reportCategories], ["priority", priorities], ["timeHorizon", ["today", "this-week", "next-review"]], ["confidence", confidenceValues]] as const) {
+      const problem = enumField(item, path, values);
+      if (problem) return { ...problem, path: `recommendations[${index}].${problem.path}` };
+    }
+    for (const path of ["evidenceUsed", "evidenceIds", "signalIds"]) {
+      const problem = stringListField(item, path, 8);
+      if (problem) return { ...problem, path: `recommendations[${index}].${problem.path}` };
+    }
+    for (const path of ["requiresProfessionalReview", "programmeChangeSuggested", "programmeChangeApplied", "requiresUserConfirmation"]) {
+      if (typeof item[path] !== "boolean") return { valid: false, category: item[path] === undefined ? "missing-field" : "invalid-type", path: `recommendations[${index}].${path}` };
+    }
+    if (item.programmeChangeApplied !== false) return { valid: false, category: "programme-change-claim", path: `recommendations[${index}].programmeChangeApplied` };
+  }
+  if (!isAICoachReportContent(value)) return { valid: false, category: "unknown", path: "$" };
+  return { valid: true, value };
+}
+
+const normalizedEnumValues: Record<string, readonly string[]> = {
+  overallStatus: statuses,
+  confidence: confidenceValues,
+  category: reportCategories,
+  kind: evidenceKinds,
+  comparability: comparabilityValues,
+  priority: priorities,
+  timeHorizon: ["today", "this-week", "next-review"],
+  view: ["front", "side", "back"],
+  role: ["latest", "comparison"]
+};
+
+function normalizeEnumValue(key: string, value: string): string {
+  const candidates = normalizedEnumValues[key];
+  if (!candidates) return value.trim();
+  const compact = value.trim().toLowerCase().replace(/[ _]+/g, "-");
+  return candidates.find((candidate) => candidate.toLowerCase().replace(/[ _]+/g, "-") === compact) || value.trim();
+}
+
+/** Only removes representational variation; it never creates evidence, claims, or recommendations. */
+export function normalizeAICoachReportRepresentation(value: unknown, key = ""): unknown {
+  if (typeof value === "string") return normalizeEnumValue(key, value);
+  if (Array.isArray(value)) {
+    const normalized = value.map((item) => normalizeAICoachReportRepresentation(item));
+    if (["evidenceIds", "signalIds"].includes(key)) {
+      return normalized.filter((item, index) => typeof item === "string" && normalized.indexOf(item) === index);
+    }
+    return normalized;
+  }
+  const record = reportRecord(value);
+  if (!record) return value;
+  return Object.fromEntries(Object.entries(record).map(([entryKey, entryValue]) => [entryKey, normalizeAICoachReportRepresentation(entryValue, entryKey)]));
 }
 
 /** Rejects provider citations that are not present in this exact consented snapshot. */
@@ -946,6 +1154,23 @@ export function createSafetyLimitedAICoachReportContent(snapshot: AICoachSnapsho
     limitations: ["TCC intentionally limited this report because the provider output was unsafe or could not be grounded in the selected evidence."],
     safetyFlags: Array.from(new Set([...(snapshot.safetyFlags || []), "Routine coaching guidance was withheld."])),
     nextReviewTrigger: shiftDate(snapshot.generatedForDate, 7)
+  };
+}
+
+/**
+ * This is intentionally deterministic and uses only the snapshot that TCC
+ * already verified. It is never a repair of provider prose or a provider
+ * report presented under another name.
+ */
+export function createDeterministicAICoachFallbackContent(snapshot: AICoachSnapshot): AICoachReportContent {
+  const fallback = createSafetyLimitedAICoachReportContent(snapshot);
+  return {
+    ...fallback,
+    headline: "TCC created a cautious summary from verified data.",
+    executiveSummary: "The AI response was incomplete, so TCC used only verified signals from this request.",
+    summary: "TCC could not use the incomplete AI report. This summary is based only on verified TCC evidence.",
+    limitations: ["The provider response was incomplete and was not used as a coaching report.", ...(fallback.limitations || [])],
+    safetyFlags: Array.from(new Set([...(fallback.safetyFlags || []), "Deterministic fallback used."]))
   };
 }
 

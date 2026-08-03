@@ -40,7 +40,7 @@ assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues(coachPr
 assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues({ anyOf: [{ $ref: "#/$defs/example" }] }), [], "documented anyOf and $ref remain available to provider schemas");
 assert.match(JSON.stringify(coachProviderModule.AI_COACH_REPORT_SCHEMA), /programmeChangeApplied/);
 assert.deepEqual(coachProviderModule.unwrapGeminiAICoachReport({ reportJson: '{"headline":"safe"}' }), { headline: "safe" }, "Gemini output is unwrapped before strict application validation");
-assert.throws(() => coachProviderModule.unwrapGeminiAICoachReport({ reportJson: "not-json" }), /not valid JSON/, "invalid Gemini envelopes fail before report use or persistence");
+assert.throws(() => coachProviderModule.unwrapGeminiAICoachReport({ reportJson: "not-json" }), /could not be read/, "invalid Gemini envelopes fail before report use or persistence");
 assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues({ type: "boolean", enum: [false] }), ["$schema.enum"], "boolean enums are rejected before a Gemini request");
 const complexity = coachProviderModule.measureGeminiSchemaComplexity(coachProviderModule.AI_COACH_GEMINI_ENVELOPE_SCHEMA);
 assert.ok(complexity.bytes < 1000 && complexity.maxDepth <= 2 && complexity.properties === 1 && complexity.required === 1, `Gemini transport schema remains deliberately minimal: ${JSON.stringify(complexity)}`);
@@ -145,7 +145,7 @@ assert.match(registry, /recommendedFeatures/);
 assert.match(registry, /deprecated/);
 assert.match(registry, /visual-progress/);
 assert.match(promptRegistry, /promptVersion: 1/);
-assert.match(promptRegistry, /ai-coach-weekly-report.*promptVersion: 2.*schemaVersion: 3/);
+assert.match(promptRegistry, /ai-coach-weekly-report.*promptVersion: 3.*schemaVersion: 3/);
 assert.match(promptBuilder, /VISUAL_PROGRESS_PROMPT_ID/);
 assert.match(provenanceMigration, /add column if not exists prompt_id/);
 assert.match(provenanceMigration, /prompt_version/);

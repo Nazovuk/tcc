@@ -398,6 +398,8 @@ export interface AICoachReport {
   promptId?: string;
   promptVersion?: number;
   schemaVersion?: number;
+  /** Indicates whether TCC rendered validated provider content or a deterministic safe fallback. */
+  reportOrigin?: "provider" | "fallback";
 }
 
 export interface AICoachPreferences {
