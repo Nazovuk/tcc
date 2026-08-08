@@ -47,6 +47,10 @@ type AICoachDiagnosticInput = {
   candidateCount?: number;
   finishReason?: string;
   outputTokenCount?: number;
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  totalTokenCount?: number;
   maxOutputTokens?: number;
   responseTextPresent?: boolean;
   outerResponseType?: string;
@@ -190,6 +194,10 @@ export function createAICoachDiagnostics(input: {
       ...(typeof details.candidateCount === "number" ? { candidateCount: details.candidateCount } : {}),
       ...(safeStructuralValue(details.finishReason) ? { finishReason: safeStructuralValue(details.finishReason) } : {}),
       ...(typeof details.outputTokenCount === "number" ? { outputTokenCount: details.outputTokenCount } : {}),
+      ...(typeof details.promptTokenCount === "number" ? { promptTokenCount: details.promptTokenCount } : {}),
+      ...(typeof details.candidatesTokenCount === "number" ? { candidatesTokenCount: details.candidatesTokenCount } : {}),
+      ...(typeof details.thoughtsTokenCount === "number" ? { thoughtsTokenCount: details.thoughtsTokenCount } : {}),
+      ...(typeof details.totalTokenCount === "number" ? { totalTokenCount: details.totalTokenCount } : {}),
       ...(typeof details.maxOutputTokens === "number" ? { maxOutputTokens: details.maxOutputTokens } : {}),
       ...(typeof details.responseTextPresent === "boolean" ? { responseTextPresent: details.responseTextPresent } : {}),
       ...(safeStructuralValue(details.outerResponseType) ? { outerResponseType: safeStructuralValue(details.outerResponseType) } : {}),

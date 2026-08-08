@@ -59,6 +59,8 @@ const completedGeminiResponse = {
   safetyBlocked: false
 };
 
+assert.equal(JSON.stringify({ reportJson: canonicalJson }).length < 2000 * 4, true, "the realistic V1 envelope fits comfortably inside the new output ceiling");
+
 const outerFromText = parseGeminiAICoachOuterEnvelope(completedGeminiResponse);
 assert.equal(outerFromText.metadata.outerParseSuccess, true, "Gemini outer JSON text is parsed before the report transport field");
 assert.equal(outerFromText.metadata.candidateCount, 1, "candidate metadata remains available without logging response content");

@@ -14,6 +14,7 @@ const migration = fs.readFileSync("supabase/migrations/20260802100000_ai_provide
 const registry = fs.readFileSync("lib/ai/model-registry.ts", "utf8");
 const promptRegistry = fs.readFileSync("lib/ai/prompts/registry.ts", "utf8");
 const promptBuilder = fs.readFileSync("lib/ai/prompts/visual-progress.ts", "utf8");
+const coachPromptBuilder = fs.readFileSync("lib/ai/prompts/ai-coach.ts", "utf8");
 const provenanceMigration = fs.readFileSync("supabase/migrations/20260802113000_visual_progress_ai_prompt_provenance.sql", "utf8");
 const diagnosticRoute = fs.readFileSync("app/api/ai-provider/diagnose/route.ts", "utf8");
 const diagnosticRunner = fs.readFileSync("lib/ai-provider-diagnostic.ts", "utf8");
@@ -21,11 +22,11 @@ const diagnosticRunner = fs.readFileSync("lib/ai-provider-diagnostic.ts", "utf8"
 const responseShape = providerModule.readGeminiStructuredResponse({
   text: '{"reportJson":"{\\\"headline\\\":\\\"safe\\\"}"}',
   candidates: [{ finishReason: "STOP", tokenCount: 42 }],
-  usageMetadata: { candidatesTokenCount: 43 }
+  usageMetadata: { promptTokenCount: 17, candidatesTokenCount: 43, thoughtsTokenCount: 29, totalTokenCount: 89 }
 });
 assert.deepEqual(
-  { candidateCount: responseShape.candidateCount, finishReason: responseShape.finishReason, outputTokenCount: responseShape.outputTokenCount, safetyBlocked: responseShape.safetyBlocked },
-  { candidateCount: 1, finishReason: "STOP", outputTokenCount: 42, safetyBlocked: false },
+  { candidateCount: responseShape.candidateCount, finishReason: responseShape.finishReason, outputTokenCount: responseShape.outputTokenCount, promptTokenCount: responseShape.promptTokenCount, candidatesTokenCount: responseShape.candidatesTokenCount, thoughtsTokenCount: responseShape.thoughtsTokenCount, totalTokenCount: responseShape.totalTokenCount, safetyBlocked: responseShape.safetyBlocked },
+  { candidateCount: 1, finishReason: "STOP", outputTokenCount: 42, promptTokenCount: 17, candidatesTokenCount: 43, thoughtsTokenCount: 29, totalTokenCount: 89, safetyBlocked: false },
   "Gemini response extraction keeps only the transport text and safe structural completion metadata"
 );
 assert.equal(providerModule.isGeminiStructuredResponse(responseShape), true, "the explicit AI Coach transport response is distinguishable from parsed provider output");
@@ -102,6 +103,9 @@ assert.match(provider, /GoogleGenAI/);
 assert.match(provider, /inlineData/);
 assert.match(provider, /responseMimeType: "application\/json"/);
 assert.match(provider, /responseJsonSchema: input\.schema/);
+assert.match(provider, /thinkingConfig: \{ thinkingLevel: geminiThinkingLevel\(input\.thinkingLevel\) \}/, "Gemini receives the explicitly requested thinking level");
+assert.match(coachPromptBuilder, /maxOutputTokens: 2000/, "AI Coach has conservative output headroom for the V1 envelope");
+assert.match(coachPromptBuilder, /thinkingLevel: "minimal"/, "AI Coach uses minimal Gemini thinking for concise V1 output");
 assert.doesNotMatch(provider, /responseSchema: input\.schema|responseFormat:.*input\.schema/, "Gemini requests use one structured-output mechanism");
 assert.match(diagnosticRoute, /requireAuthenticatedUser\(\)/, "compatibility diagnostics require the normal authenticated session");
 assert.match(diagnosticRoute, /consumeAuthenticatedAIRateLimit\("provider-validation", userId\)/, "compatibility diagnostics use the existing provider-validation rate limit");

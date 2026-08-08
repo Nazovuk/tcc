@@ -1,6 +1,6 @@
 import "server-only";
 
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { getStoredProviderCredential, type AIProviderName } from "@/lib/ai-provider-credentials";
 import type { AICoachDiagnostics } from "@/lib/ai-coach-diagnostics";
 import { DEFAULT_GEMINI_MODEL, modelDefinition, modelSupportsFeature, type AIModelFeature } from "@/lib/ai/model-registry";
@@ -34,11 +34,19 @@ export type GeminiStructuredResponse = {
   candidateCount: number;
   finishReason?: string;
   outputTokenCount?: number;
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  totalTokenCount?: number;
   safetyBlocked: boolean;
 };
 
 const DEFAULT_PROVIDER_TIMEOUT_MS = 25_000;
 const GEMINI_PROVIDER_TIMEOUT_MS = 55_000;
+
+function geminiThinkingLevel(level: "minimal" | "low" | "medium"): ThinkingLevel {
+  return level === "minimal" ? ThinkingLevel.MINIMAL : level === "low" ? ThinkingLevel.LOW : ThinkingLevel.MEDIUM;
+}
 
 function modelFor(provider: AIProviderName, feature: AIModelFeature = "ai-coach"): string {
   if (provider === "gemini") {
@@ -119,15 +127,19 @@ export function readGeminiStructuredResponse(value: unknown): GeminiStructuredRe
   const finishReason = typeof firstCandidate?.finishReason === "string" ? firstCandidate.finishReason : undefined;
   const candidateTokens = typeof firstCandidate?.tokenCount === "number"
     ? firstCandidate.tokenCount
-    : typeof usageMetadata?.candidatesTokenCount === "number"
-      ? usageMetadata.candidatesTokenCount
-      : undefined;
+      : typeof usageMetadata?.candidatesTokenCount === "number"
+        ? usageMetadata.candidatesTokenCount
+        : undefined;
   return {
     kind: "gemini-structured-response",
     responseText: typeof response?.text === "string" ? response.text : undefined,
     candidateCount: candidates.length,
     finishReason,
     outputTokenCount: candidateTokens,
+    promptTokenCount: typeof usageMetadata?.promptTokenCount === "number" ? usageMetadata.promptTokenCount : undefined,
+    candidatesTokenCount: typeof usageMetadata?.candidatesTokenCount === "number" ? usageMetadata.candidatesTokenCount : undefined,
+    thoughtsTokenCount: typeof usageMetadata?.thoughtsTokenCount === "number" ? usageMetadata.thoughtsTokenCount : undefined,
+    totalTokenCount: typeof usageMetadata?.totalTokenCount === "number" ? usageMetadata.totalTokenCount : undefined,
     safetyBlocked: Boolean(promptFeedback?.blockReason) || finishReason === "SAFETY"
   };
 }
@@ -175,7 +187,7 @@ export function providerErrorDiagnostic(error: unknown): AIProviderDiagnostic {
   return diagnostic;
 }
 
-export async function generateStructuredJson(input: { resolution: AIProviderResolution; system: string; prompt: string; schema: Record<string, unknown>; images?: AIProviderImage[]; fetchImplementation?: typeof fetch; diagnostics?: AICoachDiagnostics; maxOutputTokens?: number; returnGeminiStructuredResponse?: boolean }): Promise<unknown> {
+export async function generateStructuredJson(input: { resolution: AIProviderResolution; system: string; prompt: string; schema: Record<string, unknown>; images?: AIProviderImage[]; fetchImplementation?: typeof fetch; diagnostics?: AICoachDiagnostics; maxOutputTokens?: number; thinkingLevel?: "minimal" | "low" | "medium"; returnGeminiStructuredResponse?: boolean }): Promise<unknown> {
   const controller = new AbortController();
   const timeoutMs = input.resolution.provider === "gemini" ? GEMINI_PROVIDER_TIMEOUT_MS : DEFAULT_PROVIDER_TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -190,7 +202,14 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
       const response = await ai.models.generateContent({
         model: input.resolution.model,
         contents: [{ role: "user", parts }],
-      config: { systemInstruction: input.system, responseMimeType: "application/json", responseJsonSchema: input.schema, maxOutputTokens: input.maxOutputTokens || 3000, abortSignal: controller.signal }
+        config: {
+          systemInstruction: input.system,
+          responseMimeType: "application/json",
+          responseJsonSchema: input.schema,
+          maxOutputTokens: input.maxOutputTokens || 3000,
+          ...(input.thinkingLevel ? { thinkingConfig: { thinkingLevel: geminiThinkingLevel(input.thinkingLevel) } } : {}),
+          abortSignal: controller.signal
+        }
       });
       const structuredResponse = readGeminiStructuredResponse(response);
       stage = "gemini-response";
@@ -201,6 +220,10 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
         candidateCount: structuredResponse.candidateCount,
         finishReason: structuredResponse.finishReason,
         outputTokenCount: structuredResponse.outputTokenCount,
+        promptTokenCount: structuredResponse.promptTokenCount,
+        candidatesTokenCount: structuredResponse.candidatesTokenCount,
+        thoughtsTokenCount: structuredResponse.thoughtsTokenCount,
+        totalTokenCount: structuredResponse.totalTokenCount,
         maxOutputTokens: input.maxOutputTokens || 3000,
         responseTextPresent: typeof structuredResponse.responseText === "string",
         outerResponseCharacterLength: structuredResponse.responseText?.length,
@@ -273,7 +296,7 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
 }
 
 export function generateAIRequest(input: { resolution: AIProviderResolution; request: AIRequestContract; fetchImplementation?: typeof fetch; diagnostics?: AICoachDiagnostics; returnGeminiStructuredResponse?: boolean }): Promise<unknown> {
-  return generateStructuredJson({ resolution: input.resolution, system: input.request.systemInstruction, prompt: input.request.userContent, schema: input.request.responseSchema, images: input.request.images, fetchImplementation: input.fetchImplementation, diagnostics: input.diagnostics, maxOutputTokens: input.request.maxOutputTokens, returnGeminiStructuredResponse: input.returnGeminiStructuredResponse });
+  return generateStructuredJson({ resolution: input.resolution, system: input.request.systemInstruction, prompt: input.request.userContent, schema: input.request.responseSchema, images: input.request.images, fetchImplementation: input.fetchImplementation, diagnostics: input.diagnostics, maxOutputTokens: input.request.maxOutputTokens, thinkingLevel: input.request.feature === "ai-coach" ? input.request.thinkingLevel : undefined, returnGeminiStructuredResponse: input.returnGeminiStructuredResponse });
 }
 
 export async function validateProviderCredential(provider: AIProviderName, apiKey: string, model: string): Promise<void> {

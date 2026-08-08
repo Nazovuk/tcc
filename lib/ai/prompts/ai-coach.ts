@@ -31,7 +31,7 @@ export function buildAICoachPrompt(input: { snapshot: unknown; images?: AIReques
     images: input.images,
     responseSchema: input.responseSchema,
     safetyPolicy: AI_COACH_SAFETY_POLICY,
-    maxOutputTokens: 1200,
-    thinkingLevel: "low"
+    maxOutputTokens: 2000,
+    thinkingLevel: "minimal"
   };
 }
