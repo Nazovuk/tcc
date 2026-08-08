@@ -136,6 +136,12 @@ export function stateWithThreePrivateProgressPhotos(): AppState {
   return state;
 }
 
+export function stateWithTwoPrivateProgressPhotos(): AppState {
+  const state = stateWithThreePrivateProgressPhotos();
+  state.bodyMeasurements = state.bodyMeasurements?.filter((_, index, records) => index === 0 || index === records.length - 1);
+  return state;
+}
+
 const dailyHealth = {
   connected: true,
   date: "2026-08-02",

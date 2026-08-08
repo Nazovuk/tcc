@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { assertNoHorizontalOverflow, establishedState, establishedStateWithCoachReport, installBrowserFixture, stateWithPrivateProgressPhotos, stateWithThreePrivateProgressPhotos } from "./fixtures";
+import { assertNoHorizontalOverflow, establishedState, establishedStateWithCoachReport, installBrowserFixture, stateWithPrivateProgressPhotos, stateWithThreePrivateProgressPhotos, stateWithTwoPrivateProgressPhotos } from "./fixtures";
 
 const viewports = [
   { name: "small mobile", width: 320, height: 568 },
@@ -248,11 +248,37 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
     await expect(visualProgress).toBeVisible();
-    await expect(visualProgress.getByText("Baseline", { exact: true })).toBeVisible();
     await expect(visualProgress.getByText("Previous", { exact: true })).toBeVisible();
     await expect(visualProgress.getByText("Latest", { exact: true })).toBeVisible();
+    await expect(visualProgress.getByText("Baseline", { exact: true })).toHaveCount(0);
     await expect(visualProgress.getByRole("button", { name: "Compare photos" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add Check-in" })).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test("Progress > Body shows one usable photo date as Latest only", async ({ page }) => {
+    await installBrowserFixture(page, stateWithPrivateProgressPhotos());
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("tab", { name: "Body" }).click();
+    const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
+    await expect(visualProgress.getByText(/Latest · 2026-06-01/)).toBeVisible();
+    await expect(visualProgress.getByText("Add another photo check-in to compare visual progress over time.")).toBeVisible();
+    await expect(visualProgress.getByText("Previous", { exact: true })).toHaveCount(0);
+    await expect(visualProgress.getByRole("button", { name: "Compare photos" })).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test("Progress > Body shows two usable photo dates as Previous and Latest", async ({ page }) => {
+    await installBrowserFixture(page, stateWithTwoPrivateProgressPhotos());
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("tab", { name: "Body" }).click();
+    const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
+    await expect(visualProgress.getByText("Previous", { exact: true })).toBeVisible();
+    await expect(visualProgress.getByText("Latest", { exact: true })).toBeVisible();
+    await expect(visualProgress.getByText("Baseline", { exact: true })).toHaveCount(0);
+    await expect(visualProgress.getByRole("button", { name: "Compare photos" })).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });
 
@@ -320,7 +346,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.getByRole("button", { name: "Progress", exact: true }).click();
     await page.getByRole("tab", { name: "Body" }).click();
     await page.getByRole("button", { name: "Compare photos" }).click();
-    await expect(page.getByAltText(/Baseline Front progress photo/)).toBeVisible();
+    await expect(page.getByAltText(/Previous Front progress photo/)).toBeVisible();
     await expect(page.getByAltText(/Latest Front progress photo/)).toBeVisible();
     await assertNoHorizontalOverflow(page);
 

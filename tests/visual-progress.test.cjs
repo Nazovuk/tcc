@@ -10,6 +10,7 @@ const second = { id: "check-in-2", date: "2026-08-01", bodyWeightKg: 79, waistCm
 
 assert.equal(visualPhotoCount(first), 2);
 assert.equal(visualPhotoCount({ visualPhotos: { front: {} } }), 0, "invalid storage metadata is ignored");
+assert.equal(visualPhotoCount({ visualPhotos: { front: { storagePath: "blob:temporary" } } }), 0, "draft blob URLs are not usable persisted photos");
 assert.equal(normalizeVisualPhotos(first.visualPhotos, first.id, first.date).front.storagePath, first.visualPhotos.front.storagePath);
 const threeViews = normalizeVisualPhotos({ front: photo("check-in-3", "front"), side: photo("check-in-3", "side"), back: photo("check-in-3", "back") }, "check-in-3", "2026-08-03");
 assert.deepEqual(Object.keys(threeViews), ["front", "side", "back"], "three distinct view assignments are preserved during metadata normalization");
@@ -24,11 +25,13 @@ assert.deepEqual(photographedCheckIns([second, first]).map((item) => item.id), [
 assert.equal(visualComparisonState([]).kind, "empty");
 assert.equal(visualComparisonState([first]).kind, "single");
 assert.equal(visualComparisonState([first, second]).kind, "ready");
+assert.equal(visualComparisonState([first, second]).showBaseline, false, "two usable photo dates do not invent a Baseline position");
 const third = { id: "check-in-3", date: "2026-08-10", bodyWeightKg: 78, waistCm: 87, createdAt: "2026-08-10T08:00:00.000Z", visualPhotos: { front: photo("check-in-3", "front"), side: photo("check-in-3", "side"), back: photo("check-in-3", "back") } };
 const threeCheckIns = visualComparisonState([third, first, second]);
 assert.equal(threeCheckIns.baseline.id, "check-in-1", "visual baseline defaults to the earliest usable photo check-in");
 assert.equal(threeCheckIns.previous.id, "check-in-2", "previous is the immediately preceding usable check-in before latest");
 assert.equal(visualComparisonState([third, first, second], "2026-08-01").baseline.id, "check-in-2", "a photo check-in on the baseline date is preferred when available");
+assert.equal(visualComparisonState([third, first, second]).showBaseline, true, "three usable photo dates expose Baseline, Previous and Latest");
 
 const editor = fs.readFileSync("components/measurement-entry-editor.tsx", "utf8");
 const panel = fs.readFileSync("components/visual-progress-panel.tsx", "utf8");
@@ -48,6 +51,8 @@ assert.match(panel, /Add photos to a check-in/);
 assert.match(panel, /Manage progress photos/);
 assert.match(panel, /No comparable progress photos are available yet/);
 assert.match(panel, /Add another photo check-in to compare visual progress over time/);
+assert.match(panel, /Latest · \{latest\.date\}/, "one-photo state presents the available photo as Latest");
+assert.match(panel, /showBaseline/, "comparison positions are derived from usable photo count");
 assert.match(panel, /Add photos to a new check-in/);
 assert.match(panel, /Visual baseline/);
 assert.match(panel, /analysisBlocker/);

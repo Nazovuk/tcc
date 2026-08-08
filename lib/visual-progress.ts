@@ -75,7 +75,7 @@ export function normalizeVisualComparison(value: unknown): VisualComparisonMetad
 }
 
 export function visualPhotoCount(checkIn: Pick<BodyMeasurement, "visualPhotos">): number {
-  return Object.values(checkIn.visualPhotos || {}).filter((photo) => Boolean(photo && typeof photo.storagePath === "string" && photo.storagePath.trim())).length;
+  return Object.values(checkIn.visualPhotos || {}).filter((photo) => Boolean(photo && typeof photo.storagePath === "string" && photo.storagePath.trim() && !photo.storagePath.startsWith("blob:") && !photo.storagePath.startsWith("data:"))).length;
 }
 
 export function photographedCheckIns(checkIns: BodyMeasurement[]): BodyMeasurement[] {
@@ -93,5 +93,5 @@ export function visualComparisonState(checkIns: BodyMeasurement[], baselineDate?
   if (!photographed.length) return { kind: "empty" as const, photographed };
   if (photographed.length === 1) return { kind: "single" as const, photographed };
   const baseline = (baselineDate && photographed.find((checkIn) => checkIn.date === baselineDate)) || photographed[0];
-  return { kind: "ready" as const, photographed, baseline, previous: photographed.at(-2)!, latest: photographed.at(-1)! };
+  return { kind: "ready" as const, photographed, baseline, previous: photographed.at(-2)!, latest: photographed.at(-1)!, showBaseline: photographed.length >= 3 };
 }
