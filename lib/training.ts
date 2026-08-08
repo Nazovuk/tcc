@@ -82,7 +82,7 @@ export function isWeightProgressionEligible(exercise: Exercise): boolean {
   if (exercise.loadProgression === false) return false;
   if (exercise.type === "cardio" || exercise.muscleGroup === "recovery") return false;
   if (exercise.targetWeightKg <= 0) return false;
-  return exercise.progressionRule.incrementKg > 0 || isSaturdayPumpExercise(exercise);
+  return exercise.progressionRule.incrementKg > 0 || Boolean(exercise.loadMetadata?.availableLoadsKg?.length || exercise.loadMetadata?.smallestIncrementKg) || isSaturdayPumpExercise(exercise);
 }
 
 /** A completed external load can be useful in Strength history even without auto-progression. */
@@ -103,6 +103,11 @@ function rangeLoads(min: number, max: number, step: number): number[] {
 }
 
 function inferredAvailableLoadsKg(exercise: Exercise): number[] | undefined {
+  if (exercise.loadMetadata?.availableLoadsKg?.length) {
+    return Array.from(new Set(exercise.loadMetadata.availableLoadsKg
+      .filter((load) => Number.isFinite(load) && load >= 0)
+      .map((load) => Number(load.toFixed(2))))).sort((a, b) => a - b);
+  }
   const max = maxAvailableWeight(exercise);
   if (exercise.id === "bulgarian-split-squat-pump" || exercise.id === "db-rdl-pump") return [0, 10, 20];
   if (exercise.id === "single-leg-calf-pump") return [0, 10];

@@ -1,4 +1,4 @@
-import type { EquipmentType, Exercise } from "@/lib/types";
+import type { EquipmentType, Exercise, ExerciseLoadMetadata } from "@/lib/types";
 
 export type ReachableLoadDirection = "increase" | "decrease" | "same";
 
@@ -13,7 +13,32 @@ const defaultIncrements: Partial<Record<EquipmentType, number>> = {
   "fixed-weight": 2.5
 };
 
-export function equipmentTypeForExercise(exercise: Pick<Exercise, "id" | "name" | "type" | "muscleGroup" | "targetWeightKg">): EquipmentType {
+type LoadAwareExercise = Pick<Exercise, "id" | "name" | "type" | "muscleGroup" | "targetWeightKg" | "progressionRule" | "loadProgression" | "maximumWeightKg"> & { loadMetadata?: ExerciseLoadMetadata };
+
+function normalizedLoads(loads?: number[]): number[] {
+  return Array.from(new Set((loads || [])
+    .filter((load) => Number.isFinite(load) && load >= 0)
+    .map((load) => Number(load.toFixed(2))))).sort((a, b) => a - b);
+}
+
+function metadataFor(exercise: Pick<Exercise, "loadMetadata">): ExerciseLoadMetadata | undefined {
+  return exercise.loadMetadata;
+}
+
+function metadataIncrementKg(metadata?: ExerciseLoadMetadata): number | undefined {
+  if (!metadata || !Number.isFinite(metadata.smallestIncrementKg) || (metadata.smallestIncrementKg as number) <= 0) return undefined;
+  const increment = metadata.smallestIncrementKg as number;
+  if (metadata.incrementMode === "per-side" || metadata.incrementMode === "per-loading-point") {
+    const points = Number.isInteger(metadata.symmetricLoadingPoints) && (metadata.symmetricLoadingPoints as number) > 0
+      ? metadata.symmetricLoadingPoints as number
+      : 2;
+    return Number((increment * points).toFixed(2));
+  }
+  return Number(increment.toFixed(2));
+}
+
+export function equipmentTypeForExercise(exercise: Pick<Exercise, "id" | "name" | "type" | "muscleGroup" | "targetWeightKg" | "loadMetadata">): EquipmentType {
+  if (exercise.loadMetadata?.equipmentType) return exercise.loadMetadata.equipmentType;
   const name = exercise.name.toLowerCase();
   const id = exercise.id.toLowerCase();
   if (exercise.type === "cardio") return "cardio";
@@ -28,8 +53,10 @@ export function equipmentTypeForExercise(exercise: Pick<Exercise, "id" | "name" 
   return "selectorised-machine";
 }
 
-export function equipmentIncrementKg(exercise: Pick<Exercise, "progressionRule" | "loadProgression" | "id" | "name" | "type" | "muscleGroup" | "targetWeightKg">): number {
+export function equipmentIncrementKg(exercise: LoadAwareExercise): number {
   if (exercise.loadProgression === false) return 0;
+  const metadataIncrement = metadataIncrementKg(metadataFor(exercise));
+  if (metadataIncrement !== undefined) return metadataIncrement;
   // Legacy selectorised-machine increments are not provenance for stack spacing.
   // Without an authored reachable-load list, use the conservative category step.
   if (equipmentTypeForExercise(exercise) === "selectorised-machine") return defaultIncrements["selectorised-machine"] || 0;
@@ -38,28 +65,23 @@ export function equipmentIncrementKg(exercise: Pick<Exercise, "progressionRule" 
   return defaultIncrements[equipmentTypeForExercise(exercise)] || 0;
 }
 
-function finiteLoads(availableLoadsKg?: number[]): number[] {
-  return Array.from(new Set((availableLoadsKg || [])
-    .filter((load) => Number.isFinite(load) && load >= 0)
-    .map((load) => Number(load.toFixed(2))))).sort((a, b) => a - b);
-}
-
 /** Return the next load represented by known equipment steps or the canonical exercise increment. */
 export function getNextReachableLoad(
   currentLoad: number,
-  exercise: Pick<Exercise, "progressionRule" | "loadProgression" | "maximumWeightKg" | "id" | "name" | "type" | "muscleGroup" | "targetWeightKg">,
+  exercise: LoadAwareExercise,
   direction: ReachableLoadDirection,
   availableLoadsKg?: number[]
 ): number {
   const current = Number.isFinite(currentLoad) ? Math.max(0, currentLoad) : 0;
-  if (direction === "same" || equipmentIncrementKg(exercise) <= 0) return Number(current.toFixed(2));
-  const loads = finiteLoads(availableLoadsKg);
+  if (direction === "same" || exercise.loadProgression === false) return Number(current.toFixed(2));
+  const loads = normalizedLoads(availableLoadsKg ?? exercise.loadMetadata?.availableLoadsKg);
   if (loads.length) {
     const candidates = direction === "increase" ? loads.filter((load) => load > current) : loads.filter((load) => load < current);
     if (candidates.length) return direction === "increase" ? candidates[0] : candidates[candidates.length - 1];
     return Number(current.toFixed(2));
   }
   const increment = equipmentIncrementKg(exercise);
+  if (increment <= 0) return Number(current.toFixed(2));
   let next = direction === "increase" ? current + increment : Math.max(0, current - increment);
   const maximum = exercise.maximumWeightKg;
   // An invalid authored maximum must never reduce a load already confirmed in history.
@@ -76,12 +98,14 @@ export function getNextReachableLoad(
  */
 export function getManualOverrideLoad(
   currentLoad: number,
-  exercise: Pick<Exercise, "progressionRule" | "loadProgression" | "maximumWeightKg" | "id" | "name" | "type" | "muscleGroup" | "targetWeightKg">,
+  exercise: LoadAwareExercise,
   direction: Exclude<ReachableLoadDirection, "same">,
   availableLoadsKg?: number[]
 ): number {
   const current = Number.isFinite(currentLoad) ? Math.max(0, currentLoad) : 0;
-  const loads = finiteLoads(availableLoadsKg);
+  const authoredLoads = normalizedLoads(exercise.loadMetadata?.availableLoadsKg);
+  if (authoredLoads.length) return getNextReachableLoad(current, exercise, direction, authoredLoads);
+  const loads = normalizedLoads(availableLoadsKg);
   const hasCandidate = direction === "increase"
     ? loads.some((load) => load > current)
     : loads.some((load) => load < current);

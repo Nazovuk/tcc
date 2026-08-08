@@ -3,7 +3,7 @@ require("./register-typescript.cjs");
 const { workoutTemplates } = require("../data/seed.ts");
 const { createDefaultProgramme, createProgramme, programmeTrainingMode, programmeDraft, saveProgrammeWizard, workoutDayDrafts } = require("../lib/programme.ts");
 const { migratePackage2State } = require("../lib/state-migration.ts");
-const { applyProgressionResult, createResult, initialProgressionState, isWeightProgressionEligible } = require("../lib/training.ts");
+const { applyProgressionResult, createResult, initialProgressionState, isWeightProgressionEligible, workingVolumeKg } = require("../lib/training.ts");
 const { equipmentTypeForExercise, getManualOverrideLoad, getNextReachableLoad } = require("../lib/equipment-intelligence.ts");
 const { reconcileProgressionFromHistory } = require("../lib/history-continuity.ts");
 
@@ -69,6 +69,8 @@ assert.equal(failRecord.attemptedWeightKg, 72.5, "Manual history preserves the a
 assert.equal(failRecord.completedWeightKg, 70, "Manual history preserves the completed working load");
 
 const barbell = { ...bench, id: "barbell-test", targetWeightKg: 100, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 2.5 } };
+const barbellTwoPointFivePerSide = { ...barbell, id: "barbell-2-5-per-side", loadMetadata: { displayedLoad: "total", smallestIncrementKg: 2.5, incrementMode: "per-side", symmetricLoadingPoints: 2 } };
+const barbellOnePointTwoFivePerSide = { ...barbell, id: "barbell-1-25-per-side", loadMetadata: { displayedLoad: "total", smallestIncrementKg: 1.25, incrementMode: "per-side", symmetricLoadingPoints: 2 } };
 const dumbbell = { ...bench, id: "db-test", name: "Dumbbell Press", targetWeightKg: 20, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 2.5 } };
 const cable = { ...bench, id: "cable-test", name: "Cable Row", targetWeightKg: 30, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 5 } };
 const machineChestPress = { ...bench, id: "machine-chest-press-test", name: "Machine Chest Press", targetWeightKg: 80, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 2.5 } };
@@ -87,11 +89,24 @@ assert.equal(isWeightProgressionEligible(machineChestPress), true, "Machine Ches
 assert.equal(isWeightProgressionEligible(bodyweight), false, "Bodyweight exercises do not expose kilogram controls");
 assert.equal(isWeightProgressionEligible(mobility), false, "Mobility exercises do not expose kilogram controls");
 assert.equal(getNextReachableLoad(100, barbell, "increase"), 102.5, "barbell uses its canonical increment");
+assert.equal(getNextReachableLoad(100, barbellOnePointTwoFivePerSide, "increase"), 102.5, "a barbell with 1.25 kg plates progresses by 2.5 kg total");
+assert.equal(getNextReachableLoad(100, barbellTwoPointFivePerSide, "increase"), 105, "a barbell with 2.5 kg plates progresses by 5 kg total");
+assert.equal(getNextReachableLoad(100, { ...barbell, loadMetadata: { displayedLoad: "total", availableLoadsKg: [90, 95, 100, 105, 110] } }, "increase"), 105, "exact barbell totals take precedence over arithmetic increments");
+assert.equal(getNextReachableLoad(105, barbellTwoPointFivePerSide, "decrease"), 100, "barbell decreases use the same symmetric loading rule");
 assert.equal(getNextReachableLoad(20, dumbbell, "increase", [10, 20, 30]), 30, "known dumbbell loads skip unsupported intermediates");
+assert.equal(getNextReachableLoad(20, { ...dumbbell, loadMetadata: { displayedLoad: "per-dumbbell", availableLoadsKg: [16, 18, 20, 22, 24] } }, "increase"), 22, "dumbbell racks use the next available per-dumbbell load");
+assert.equal(getNextReachableLoad(20, { ...dumbbell, loadMetadata: { displayedLoad: "per-dumbbell", availableLoadsKg: [17.5, 20, 22.5, 25] } }, "increase"), 22.5, "dumbbell racks preserve half-kilogram selections");
 assert.equal(getNextReachableLoad(30, cable, "decrease", [20, 25, 30, 35]), 25, "known cable loads step down to the previous reachable load");
+assert.equal(getNextReachableLoad(80, { ...machineChestPress, loadMetadata: { displayedLoad: "stack", availableLoadsKg: [70, 80, 90, 100] } }, "increase"), 90, "coarse selectorised stacks do not invent intermediate loads");
+assert.equal(getNextReachableLoad(80, { ...cable, loadMetadata: { displayedLoad: "stack", availableLoadsKg: [70, 77.5, 80, 87.5] } }, "increase"), 87.5, "cable exact loads take precedence over the generic cable step");
+assert.equal(getNextReachableLoad(80, { ...machineChestPress, loadMetadata: { displayedLoad: "total", smallestIncrementKg: 2.5, incrementMode: "per-loading-point", symmetricLoadingPoints: 2 } }, "increase"), 85, "bilateral plate-loaded machines apply the symmetric external-load increment");
 assert.equal(getNextReachableLoad(0, bodyweight, "increase"), 0, "bodyweight does not receive a kilogram target");
+assert.equal(workingVolumeKg(dumbbell, { targetWeightKg: 20, completedWeightKg: 20 }), 20 * dumbbell.targetSets * Number(dumbbell.targetReps.match(/\d+/)[0]), "dumbbell volume preserves the existing per-dumbbell displayed-load semantics");
 assert.equal(getManualOverrideLoad(70, bench, "increase"), 72.5, "manual override advances a barbell target by one reachable step");
 assert.equal(getManualOverrideLoad(70, bench, "decrease"), 67.5, "manual override decreases a barbell target by one reachable step");
+assert.equal(getManualOverrideLoad(100, barbellTwoPointFivePerSide, "increase"), 105, "manual increase shares the physical barbell reachability rule");
+assert.equal(getManualOverrideLoad(105, barbellTwoPointFivePerSide, "decrease"), 100, "manual decrease shares the physical barbell reachability rule");
+assert.equal(getManualOverrideLoad(20, { ...dumbbell, loadMetadata: { displayedLoad: "per-dumbbell", availableLoadsKg: [16, 18, 20, 22, 24] } }, "increase"), 22, "manual dumbbell increase uses the rack list");
 
 const savedManual = saveProgrammeWizard(
   { ...created, programmes: [manualProgramme], activeProgrammeId: manualProgramme.id },

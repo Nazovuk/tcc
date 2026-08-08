@@ -32,6 +32,7 @@ export type EquipmentType =
   | "assisted-bodyweight"
   | "cardio"
   | "mobility";
+export type LoadIncrementMode = "whole-load" | "per-side" | "per-dumbbell" | "per-loading-point";
 export type NextSessionPlan = "repeat" | "increase" | "retry" | "deload" | "quality";
 export type ProgressionDecisionReason =
   | "hold_first_success"
@@ -60,6 +61,16 @@ export interface ProgressionRule {
   topRepTarget?: number;
 }
 
+/** Internal equipment facts used to turn progression decisions into reachable loads. */
+export interface ExerciseLoadMetadata {
+  equipmentType?: EquipmentType;
+  displayedLoad?: "total" | "per-dumbbell" | "stack";
+  availableLoadsKg?: number[];
+  smallestIncrementKg?: number;
+  incrementMode?: LoadIncrementMode;
+  symmetricLoadingPoints?: number;
+}
+
 export interface Exercise {
   id: string;
   name: string;
@@ -69,6 +80,7 @@ export interface Exercise {
   /** Optional authored equipment ceiling. Omit when the available machine load is not known. */
   maximumWeightKg?: number;
   equipmentProfileId?: string;
+  loadMetadata?: ExerciseLoadMetadata;
   targetSets: number;
   targetReps: string;
   targetRir: number;
@@ -93,7 +105,7 @@ export type ProfileSex = "female" | "male" | "intersex" | "prefer_not_to_say";
 export interface UserProfile { id: string; displayName?: string; dateOfBirth?: string; sex?: ProfileSex; heightCm?: number; primaryGoal?: PrimaryGoal; experienceLevel?: ExperienceLevel; avatarDataUrl?: string; preferredWeightUnit: WeightUnit; preferredMeasurementUnit: MeasurementUnit; setupComplete: boolean; createdAt: string; updatedAt: string; }
 export const equipmentCatalogue = [{ id: "barbell", label: "Barbell" }, { id: "weight-plates", label: "Weight Plates" }, { id: "squat-rack", label: "Squat Rack" }, { id: "bench", label: "Bench" }, { id: "dumbbells", label: "Dumbbells" }, { id: "cable-machine", label: "Cable Machine" }, { id: "selectorised-machine", label: "Selectorised Machine" }, { id: "plate-loaded-machine", label: "Plate-Loaded Machine" }, { id: "smith-machine", label: "Smith Machine" }, { id: "pull-up-bar", label: "Pull-Up Bar" }, { id: "resistance-bands", label: "Resistance Bands" }, { id: "treadmill", label: "Treadmill" }, { id: "exercise-mat", label: "Exercise Mat" }, { id: "bodyweight", label: "Bodyweight" }] as const;
 export type EquipmentId = (typeof equipmentCatalogue)[number]["id"];
-export interface EquipmentConstraints { dumbbellQuantity?: number; dumbbellPairAvailable?: boolean; maxDumbbellWeightKg?: number; maxCombinedDumbbellLoadKg?: number; maxBarbellLoadKg?: number; totalPlateWeightKg?: number; adjustableBench?: boolean; resistanceBandsAvailable?: boolean; notes?: string; }
+export interface EquipmentConstraints { dumbbellQuantity?: number; dumbbellPairAvailable?: boolean; maxDumbbellWeightKg?: number; maxCombinedDumbbellLoadKg?: number; maxBarbellLoadKg?: number; totalPlateWeightKg?: number; availableLoadsKg?: number[]; smallestPlateKg?: number; symmetricLoadingPoints?: number; adjustableBench?: boolean; resistanceBandsAvailable?: boolean; notes?: string; }
 export interface EquipmentProfile { id: string; name: string; description?: string; active: boolean; availableEquipment: EquipmentId[]; constraints: EquipmentConstraints; createdAt: string; updatedAt: string; }
 export interface InitialAssessment { id: string; bodyWeightKg: number; waistCm: number; chestCm?: number; hipCm?: number; leftUpperArmCm?: number; rightUpperArmCm?: number; leftThighCm?: number; rightThighCm?: number; bodyFatPct?: number; measurementDate?: string; measurementDateNeedsConfirmation?: boolean; assessmentCompletedAt?: string; createdAt: string; updatedAt: string; }
 export interface BodyGoal { targetWeightKg: number | null; targetWaistCm: number | null; targetBodyFatPercent: number | null; targetDate: string | null; updatedAt: string; }
