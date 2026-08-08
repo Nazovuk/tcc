@@ -66,3 +66,24 @@ export function getNextReachableLoad(
   if (direction === "increase" && Number.isFinite(maximum) && (maximum as number) >= current) next = Math.min(next, maximum as number);
   return Number(next.toFixed(2));
 }
+
+/**
+ * Manual controls must remain usable when older persisted progression state
+ * contains an incomplete derived load list. A supplied list is used when it
+ * contains a candidate; otherwise the current exercise/category step is the
+ * safest recoverable fallback. Authored maximums remain enforced by the base
+ * reachable-load helper.
+ */
+export function getManualOverrideLoad(
+  currentLoad: number,
+  exercise: Pick<Exercise, "progressionRule" | "loadProgression" | "maximumWeightKg" | "id" | "name" | "type" | "muscleGroup" | "targetWeightKg">,
+  direction: Exclude<ReachableLoadDirection, "same">,
+  availableLoadsKg?: number[]
+): number {
+  const current = Number.isFinite(currentLoad) ? Math.max(0, currentLoad) : 0;
+  const loads = finiteLoads(availableLoadsKg);
+  const hasCandidate = direction === "increase"
+    ? loads.some((load) => load > current)
+    : loads.some((load) => load < current);
+  return getNextReachableLoad(current, exercise, direction, hasCandidate ? loads : undefined);
+}

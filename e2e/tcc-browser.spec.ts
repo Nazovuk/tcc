@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { assertNoHorizontalOverflow, establishedStateWithCoachReport, installBrowserFixture, stateWithPrivateProgressPhotos } from "./fixtures";
+import { assertNoHorizontalOverflow, establishedState, establishedStateWithCoachReport, installBrowserFixture, stateWithPrivateProgressPhotos } from "./fixtures";
 
 const viewports = [
   { name: "small mobile", width: 320, height: 568 },
@@ -104,6 +104,25 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.getByRole("button", { name: "Save Changes", exact: true }).click();
     await expect(page.getByText("Manual").first()).toBeVisible();
     await assertNoHorizontalOverflow(page);
+  });
+
+  test("Manual mode updates the visible target without changing history", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-08-03T08:00:00.000Z") });
+    const manualState = structuredClone(establishedState) as typeof establishedState;
+    const manualProgramme = { id: "e2e-manual-programme", name: "Manual QA Programme", createdAt: "2026-05-01T00:00:00.000Z", updatedAt: "2026-05-01T00:00:00.000Z", archived: false, version: 1, trainingMode: "manual" as const, templates: manualState.templates };
+    await installBrowserFixture(page, { ...manualState, programmes: [manualProgramme], activeProgrammeId: manualProgramme.id, progression: { "e2e-bench-press-monday": { currentTargetWeightKg: 70, availableLoadsKg: [70] } } }, { preserveStateOnReload: true });
+    await page.goto("/");
+
+    await expect(page.getByRole("heading", { name: "Bench Press", exact: true })).toBeVisible();
+    const increase = page.getByRole("button", { name: "Increase Bench Press target weight" });
+    await expect(increase).toBeVisible();
+    await expect(page.getByText("70 kg", { exact: true })).toBeVisible();
+    await increase.click();
+    await expect(page.getByText("72.5 kg", { exact: true })).toBeVisible();
+    await expect(page.getByText("70 kg", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Result logged for this session.", { exact: true })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText("72.5 kg", { exact: true })).toBeVisible();
   });
 
   test("desktop screens share one aligned shell and centered dock", async ({ page }) => {

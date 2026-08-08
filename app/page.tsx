@@ -57,7 +57,7 @@ import { canonicalBackupExport } from "@/lib/backup-restore";
 import { canonicalExerciseId, reconcileWorkoutHistory } from "@/lib/history-continuity";
 import { activeProgramme, activeProgrammeTemplates, programmeTrainingMode, withActiveProgrammeTemplates } from "@/lib/programme";
 import { migratePackage2State } from "@/lib/state-migration";
-import { getNextReachableLoad } from "@/lib/equipment-intelligence";
+import { getManualOverrideLoad } from "@/lib/equipment-intelligence";
 import { transformationSummary } from "@/lib/transformation-summary";
 import {
   AppState,
@@ -319,7 +319,7 @@ export default function Home() {
       if (programmeTrainingMode(programme) !== "manual") return current;
       const exercise = activeProgrammeTemplates(current).flatMap((template) => template.exercises).find((item) => item.id === activeExercise.id) || activeExercise;
       const currentProgress = normalizeProgressionState(exercise, current.progression[exercise.id]);
-      const nextTarget = getNextReachableLoad(currentProgress.currentTargetWeightKg, exercise, direction, currentProgress.availableLoadsKg);
+      const nextTarget = getManualOverrideLoad(currentProgress.currentTargetWeightKg, exercise, direction, currentProgress.availableLoadsKg);
       if (nextTarget === currentProgress.currentTargetWeightKg) return current;
       const nextProgression = {
         ...current.progression,

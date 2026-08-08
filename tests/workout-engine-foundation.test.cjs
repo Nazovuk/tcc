@@ -3,8 +3,8 @@ require("./register-typescript.cjs");
 const { workoutTemplates } = require("../data/seed.ts");
 const { createDefaultProgramme, createProgramme, programmeTrainingMode, programmeDraft, saveProgrammeWizard, workoutDayDrafts } = require("../lib/programme.ts");
 const { migratePackage2State } = require("../lib/state-migration.ts");
-const { applyProgressionResult, createResult, initialProgressionState } = require("../lib/training.ts");
-const { equipmentTypeForExercise, getNextReachableLoad } = require("../lib/equipment-intelligence.ts");
+const { applyProgressionResult, createResult, initialProgressionState, isWeightProgressionEligible } = require("../lib/training.ts");
+const { equipmentTypeForExercise, getManualOverrideLoad, getNextReachableLoad } = require("../lib/equipment-intelligence.ts");
 const { reconcileProgressionFromHistory } = require("../lib/history-continuity.ts");
 
 const baseState = {
@@ -40,11 +40,13 @@ const created = createProgramme({ ...baseState, programmes: [], activeProgrammeI
 assert.equal(created.programmes[0].trainingMode, "manual", "new Manual mode is canonical programme data");
 assert.equal(created.activeProgrammeId, "manual-created", "first programme becomes active without a separate setting");
 
+const seatedRow = legacyProgramme.templates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "seated-row");
 {
-  const seatedRow = legacyProgramme.templates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "seated-row");
   assert.equal(getNextReachableLoad(80, seatedRow, "increase"), 85, "a selectorised machine does not inherit the legacy 2.5 kg micro-step");
   assert.equal(getNextReachableLoad(80, seatedRow, "increase", [70, 75, 80, 85, 90]), 85, "a Seated Row machine load list chooses the next reachable 85 kg step");
   assert.equal(getNextReachableLoad(82.5, seatedRow, "increase", [70, 75, 80, 85, 90]), 85, "an off-grid Seated Row history value advances to the next reachable machine load");
+  assert.equal(getManualOverrideLoad(80, seatedRow, "increase", [70, 75, 80]), 85, "Manual override recovers from an incomplete legacy load list");
+  assert.equal(getManualOverrideLoad(80, seatedRow, "decrease", [80]), 75, "Manual decrease recovers from an incomplete legacy load list");
 }
 
 const bench = legacyProgramme.templates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "bench-press");
@@ -69,15 +71,27 @@ assert.equal(failRecord.completedWeightKg, 70, "Manual history preserves the com
 const barbell = { ...bench, id: "barbell-test", targetWeightKg: 100, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 2.5 } };
 const dumbbell = { ...bench, id: "db-test", name: "Dumbbell Press", targetWeightKg: 20, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 2.5 } };
 const cable = { ...bench, id: "cable-test", name: "Cable Row", targetWeightKg: 30, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 5 } };
+const machineChestPress = { ...bench, id: "machine-chest-press-test", name: "Machine Chest Press", targetWeightKg: 80, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 2.5 } };
 const bodyweight = { ...bench, id: "bodyweight-test", name: "Push-Up", targetWeightKg: 0, loadProgression: false };
+const mobility = { ...bench, id: "mobility-test", name: "Thoracic Extension", targetWeightKg: 0, type: "mobility", muscleGroup: "recovery", loadProgression: false, progressionRule: { ...bench.progressionRule, incrementKg: 0 } };
 assert.equal(equipmentTypeForExercise(barbell), "barbell", "barbell movement maps to barbell intelligence");
 assert.equal(equipmentTypeForExercise(dumbbell), "dumbbell-pair", "dumbbell movement maps to dumbbell intelligence");
 assert.equal(equipmentTypeForExercise(cable), "cable-stack", "cable movement maps to cable intelligence");
 assert.equal(equipmentTypeForExercise(bodyweight), "bodyweight", "zero-load movement maps to bodyweight intelligence");
+assert.equal(isWeightProgressionEligible(bench), true, "Bench Press exposes a manual target control");
+assert.equal(isWeightProgressionEligible(seatedRow), true, "Seated Row exposes a manual target control");
+assert.equal(isWeightProgressionEligible(legacyProgramme.templates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "leg-press")), true, "Leg Press exposes a manual target control");
+assert.equal(isWeightProgressionEligible(dumbbell), true, "Dumbbell loads expose a manual target control");
+assert.equal(isWeightProgressionEligible(cable), true, "Cable loads expose a manual target control");
+assert.equal(isWeightProgressionEligible(machineChestPress), true, "Machine Chest Press exposes a manual target control");
+assert.equal(isWeightProgressionEligible(bodyweight), false, "Bodyweight exercises do not expose kilogram controls");
+assert.equal(isWeightProgressionEligible(mobility), false, "Mobility exercises do not expose kilogram controls");
 assert.equal(getNextReachableLoad(100, barbell, "increase"), 102.5, "barbell uses its canonical increment");
 assert.equal(getNextReachableLoad(20, dumbbell, "increase", [10, 20, 30]), 30, "known dumbbell loads skip unsupported intermediates");
 assert.equal(getNextReachableLoad(30, cable, "decrease", [20, 25, 30, 35]), 25, "known cable loads step down to the previous reachable load");
 assert.equal(getNextReachableLoad(0, bodyweight, "increase"), 0, "bodyweight does not receive a kilogram target");
+assert.equal(getManualOverrideLoad(70, bench, "increase"), 72.5, "manual override advances a barbell target by one reachable step");
+assert.equal(getManualOverrideLoad(70, bench, "decrease"), 67.5, "manual override decreases a barbell target by one reachable step");
 
 const savedManual = saveProgrammeWizard(
   { ...created, programmes: [manualProgramme], activeProgrammeId: manualProgramme.id },
