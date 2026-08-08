@@ -203,17 +203,17 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByText("Set up AI Coach in Settings before running an analysis.")).toHaveCount(0);
   });
 
-  test("Body hides comparison controls until progress photos can be compared", async ({ page }) => {
+  test("Body keeps photo management separate from visual analysis", async ({ page }) => {
     await installBrowserFixture(page);
     await page.goto("/");
     await page.getByRole("button", { name: "Body", exact: true }).click();
 
-    const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
-    await expect(visualProgress.getByText("No progress photos yet")).toBeVisible();
-    await expect(visualProgress.getByRole("button", { name: "Manage progress photos" })).toHaveCount(1);
-    await expect(visualProgress.getByRole("button", { name: "Latest" })).toHaveCount(0);
-    await expect(visualProgress.getByRole("button", { name: "Previous" })).toHaveCount(0);
-    await expect(visualProgress.getByRole("button", { name: "Baseline" })).toHaveCount(0);
+    const photoManagement = page.getByRole("heading", { name: "Progress photos" }).locator("xpath=ancestor::section[1]");
+    await expect(photoManagement.getByText("No progress photos yet.")).toBeVisible();
+    await expect(photoManagement.getByRole("button", { name: "Manage progress photos" })).toHaveCount(1);
+    await expect(photoManagement.getByText("Latest", { exact: true })).toHaveCount(0);
+    await expect(photoManagement.getByText("Previous", { exact: true })).toHaveCount(0);
+    await expect(photoManagement.getByText("Baseline", { exact: true })).toHaveCount(0);
     await assertNoHorizontalOverflow(page);
   });
 
@@ -317,12 +317,15 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.getByRole("button", { name: "Body", exact: true }).click();
     await expect(page.getByAltText("front progress photo from 2026-08-03")).toBeVisible();
 
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("tab", { name: "Body" }).click();
     await page.getByRole("button", { name: "Compare photos" }).click();
     await expect(page.getByAltText(/Baseline Front progress photo/)).toBeVisible();
     await expect(page.getByAltText(/Latest Front progress photo/)).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
     await page.getByRole("button", { name: "Close Compare photos" }).click();
+    await page.getByRole("button", { name: "Body", exact: true }).click();
     await page.getByRole("button", { name: "Edit Check-in", exact: true }).first().click();
     await page.getByRole("button", { name: "Delete check-in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Delete check-in" })).toBeVisible();

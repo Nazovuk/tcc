@@ -17,6 +17,7 @@ assert.match(coach, /Analyse again/, "repeat analysis remains a secondary action
 assert.match(coach, /Set up AI Coach in Settings/, "the unconfigured state has one plain-language path to resolution");
 assert.match(visualProgress, /No comparable progress photos are available yet/, "single-photo state explains what is missing");
 assert.match(visualProgress, /Add photos to a new check-in/, "single-photo state offers one contextual next action");
+assert.match(visualProgress, /Add another photo check-in to compare visual progress over time/, "Progress uses a distinct analysis empty state");
 assert.doesNotMatch(visualProgress, /Provider needs attention\.<\/p>/, "duplicate provider warning is removed");
 assert.doesNotMatch(page, /<CheckInReminder/, "Today does not repeat the Sunday check-in reminder");
 assert.match(page, /Sunday check-in is due/, "the contextual Rest Day reminder remains available");

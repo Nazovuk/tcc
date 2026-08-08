@@ -10,6 +10,8 @@ assert.match(page, /TccPageHeader title="Body"/, "Body view has a clear shared p
 assert.match(page, /Keep your baseline and dated measurements together in one place\./, "Body view has supporting context");
 assert.match(page, /action=\{<button type="button"/, "Body keeps one primary Add Check-in action in the page header");
 assert.match(page, /<div className="space-y-4">[\s\S]*?<BaselineAssessmentSummary[\s\S]*?<MeasurementHistory/, "baseline and history use the full content width instead of narrow forced columns");
+assert.match(page, /<VisualProgressManagementSummary state=\{state\}/, "Body uses the compact photo-management summary");
+assert.doesNotMatch(page.slice(page.indexOf('TccPageHeader title="Body"'), page.indexOf("<BaselineAssessmentSummary")), /<VisualProgressPanel/, "Body does not mount the full visual comparison panel");
 assert.match(page, /showAddAction=\{false\}/, "empty history does not duplicate the page-level Add Check-in action");
 assert.match(page, />Add Check-in</, "the page-level Add Check-in control remains available");
 assert.match(page, /<ResponsiveDialog title=\{editingMeasurement \? "Edit Check-in" : "Add Check-in"\}/, "new and existing check-ins use one responsive dialog");

@@ -135,6 +135,7 @@ const ProgrammeSetupForm = dynamic(() => import("@/components/programme-library"
 const StrengthProgressDashboard = dynamic(() => import("@/components/strength-progress-dashboard").then((module) => module.StrengthProgressDashboard), { loading: FeatureLoading, ssr: false });
 const UnitsEditor = dynamic(() => import("@/components/units-editor").then((module) => module.UnitsEditor), { loading: FeatureLoading, ssr: false });
 const VisualProgressPanel = dynamic(() => import("@/components/visual-progress-panel").then((module) => module.VisualProgressPanel), { loading: FeatureLoading, ssr: false });
+const VisualProgressManagementSummary = dynamic(() => import("@/components/visual-progress-panel").then((module) => module.VisualProgressManagementSummary), { loading: FeatureLoading, ssr: false });
 type MetricDraft = {
   id?: string;
   date: string;
@@ -1847,7 +1848,7 @@ function MetricsScreen({
       <TccPageHeader title="Body" description="Keep your baseline and dated measurements together in one place." action={<button type="button" onClick={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} className="tcc-btn tcc-btn-primary tcc-focus">Add Check-in</button>} />
       <div className="space-y-4">
         <BodyWeightProgress state={state} today={localDateKey()} onSaveGoal={onSaveGoal} />
-        <VisualProgressPanel state={state} onSetBaseline={onSetVisualBaseline} onAddPhotoCheckIn={(checkInId) => { setCheckInMessage(undefined); setEditingMeasurement(checkInId ? bodyCheckIns(state).find((item) => item.id === checkInId) : undefined); setMeasurementEditorOpen(true); }} onConfigureProvider={onConfigureProvider} />
+        <VisualProgressManagementSummary state={state} onManage={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} />
         <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
         <MeasurementHistory state={state} onAddMeasurement={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onOpenMeasurement={(measurement) => { setCheckInMessage(undefined); setEditingMeasurement(measurement); setMeasurementEditorOpen(true); }} showAddAction={false} />
       </div>
