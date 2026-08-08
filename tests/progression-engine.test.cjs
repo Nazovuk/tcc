@@ -16,33 +16,8 @@ function loadSeed() {
 }
 
 function loadTraining() {
-  let code = fs.readFileSync("lib/training.ts", "utf8");
-  code = code
-    .replace(/import[\s\S]*?from "@\/lib\/types";\n/, "")
-    .replace(/export /g, "");
-  code += `
-module.exports = {
-  addDays,
-  applyProgressionResult,
-  completedWorkingWeight,
-  createResult,
-  initialProgressionState,
-  isAutomaticDeloadActive,
-  normalizeProgressionState,
-  nextIncompleteExerciseIndex,
-  plateauDetected,
-  programDeloadReason,
-  progressionStatusText,
-  startAutomaticDeload,
-  strengthRetentionWarnings,
-  workingVolumeKg
-};`;
-  const js = ts.transpileModule(code, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
-  }).outputText;
-  const sandbox = { module: { exports: {} }, exports: {} };
-  vm.runInNewContext(js, sandbox);
-  return sandbox.module.exports;
+  require("./register-typescript.cjs");
+  return require("../lib/training.ts");
 }
 
 const templates = loadSeed();

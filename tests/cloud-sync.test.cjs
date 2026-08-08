@@ -75,8 +75,9 @@ delete global.indexedDB;
 
 const prepared = prepareCloudImport(fixture, "00000000-0000-4000-a000-000000000001", "Europe/London");
 const cloudPayloadFixture = JSON.stringify(prepared.cloudState.state_payload);
-assert.equal(cloudPayloadFixture.length, 40830, "the canonical cloud payload fixture keeps its byte length");
-assert.equal(crypto.createHash("sha256").update(cloudPayloadFixture).digest("hex"), "d46402e3ea1d7bb597b8817857298cc4f1dcfb605ab383fb8297c9ccf7be9c37", "persistence extraction does not change the serialized cloud payload");
+assert.equal(cloudPayloadFixture.length, 40835, "the canonical cloud payload fixture includes the programme training mode");
+assert.equal(crypto.createHash("sha256").update(cloudPayloadFixture).digest("hex"), "7aadd37220efd6ca8fa2d494d3762a21148e143eb119cef225ab6fbc9e53b4a9", "persistence extraction does not change the serialized cloud payload");
+assert.equal(prepared.cloudState.state_payload.programmes[0].trainingMode, "progressive", "the canonical cloud payload preserves the default training mode");
 assert.equal(prepared.cloudState.state_payload.userProfile.avatarDataUrl, fixture.userProfile.avatarDataUrl, "avatar is included in the canonical cloud payload");
 assert.equal(prepared.results[0].exercise_id, "leg-press", "legacy exercise IDs are canonicalised before upload");
 assert.equal(prepared.results[0].next_weight_kg, 300, "300 kg-class Leg Press next-weight evidence survives migration preparation");

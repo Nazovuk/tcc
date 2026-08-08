@@ -56,6 +56,7 @@ function normalizeExerciseProgression(exercise: Exercise): Exercise {
 function normalizeProgrammeProgression(programme: Programme): Programme {
   return {
     ...programme,
+    trainingMode: programme.trainingMode === "manual" ? "manual" : "progressive",
     templates: programme.templates.map((template) => ({
       ...template,
       equipmentProfileId: typeof template.equipmentProfileId === "string" && template.equipmentProfileId ? template.equipmentProfileId : undefined,

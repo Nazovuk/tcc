@@ -1,0 +1,95 @@
+const assert = require("assert");
+require("./register-typescript.cjs");
+const { workoutTemplates } = require("../data/seed.ts");
+const { createDefaultProgramme, createProgramme, programmeTrainingMode, programmeDraft, saveProgrammeWizard, workoutDayDrafts } = require("../lib/programme.ts");
+const { migratePackage2State } = require("../lib/state-migration.ts");
+const { applyProgressionResult, createResult, initialProgressionState } = require("../lib/training.ts");
+const { equipmentTypeForExercise, getNextReachableLoad } = require("../lib/equipment-intelligence.ts");
+const { reconcileProgressionFromHistory } = require("../lib/history-continuity.ts");
+
+const baseState = {
+  schemaVersion: 7,
+  programmes: [],
+  activeProgrammeId: undefined,
+  sessions: [],
+  metrics: [],
+  settings: {},
+  exerciseNotes: {},
+  deloadDates: [],
+  progression: {},
+  aiCoach: {}
+};
+
+const legacyProgramme = createDefaultProgramme(workoutTemplates);
+const migratedLegacy = migratePackage2State({ ...baseState, programmes: undefined, templates: workoutTemplates });
+assert.equal(migratedLegacy.programmes[0].trainingMode, "progressive", "legacy programmes default to Progressive");
+assert.equal(programmeTrainingMode(migratedLegacy.programmes[0]), "progressive", "missing mode remains safely Progressive");
+
+const manualProgramme = { ...legacyProgramme, id: "manual-programme", trainingMode: "manual" };
+const migratedManual = migratePackage2State({ ...baseState, programmes: [manualProgramme], activeProgrammeId: manualProgramme.id });
+assert.equal(migratedManual.programmes[0].trainingMode, "manual", "explicit Manual mode survives migration");
+
+const created = createProgramme({ ...baseState, programmes: [], activeProgrammeId: undefined }, {
+  name: "Manual test",
+  description: "",
+  startDate: "",
+  durationWeeks: "",
+  equipmentProfileId: "",
+  trainingMode: "manual"
+}, "manual-created", "2026-08-08T00:00:00.000Z");
+assert.equal(created.programmes[0].trainingMode, "manual", "new Manual mode is canonical programme data");
+assert.equal(created.activeProgrammeId, "manual-created", "first programme becomes active without a separate setting");
+
+{
+  const seatedRow = legacyProgramme.templates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "seated-row");
+  assert.equal(getNextReachableLoad(80, seatedRow, "increase"), 85, "a selectorised machine does not inherit the legacy 2.5 kg micro-step");
+  assert.equal(getNextReachableLoad(80, seatedRow, "increase", [70, 75, 80, 85, 90]), 85, "a Seated Row machine load list chooses the next reachable 85 kg step");
+  assert.equal(getNextReachableLoad(82.5, seatedRow, "increase", [70, 75, 80, 85, 90]), 85, "an off-grid Seated Row history value advances to the next reachable machine load");
+}
+
+const bench = legacyProgramme.templates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "bench-press");
+
+{
+  const manualProgression = { ...initialProgressionState(bench), currentTargetWeightKg: 100, lastConfirmedLoadKg: 80 };
+  const manualHistory = [{ id: "session", templateId: "upper-strength", date: "2026-08-01", readiness: { sleep: "good", energy: "normal", jointPain: false }, completed: true, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-08-01T12:00:00.000Z", targetWeightKg: 80, attemptedWeightKg: 80, completedWeightKg: 80, nextWeightKg: 80, calories: 0 }] }];
+  assert.equal(reconcileProgressionFromHistory({ [bench.id]: manualProgression }, manualHistory, legacyProgramme.templates, "manual")[bench.id].currentTargetWeightKg, 100, "Manual target survives history reconciliation after the last workout");
+  assert.equal(reconcileProgressionFromHistory({ [bench.id]: manualProgression }, manualHistory, legacyProgramme.templates, "progressive")[bench.id].currentTargetWeightKg, 80, "Progressive mode remains history-authoritative");
+}
+const manualProgress = initialProgressionState(bench);
+const manualDone = applyProgressionResult({ exercise: bench, progress: manualProgress, status: "done", today: "2026-08-08", history: [], trainingMode: "manual" });
+assert.equal(manualDone.progress.currentTargetWeightKg, bench.targetWeightKg, "Manual Done does not auto-increase the target");
+assert.equal(manualDone.reason, "manual_mode", "Manual decisions are explicit in progression history");
+assert.match(manualDone.note, /Manual target retained/);
+const manualFail = applyProgressionResult({ exercise: bench, progress: { ...manualDone.progress, currentTargetWeightKg: 72.5 }, status: "failed", today: "2026-08-15", history: [], trainingMode: "manual" });
+assert.equal(manualFail.progress.currentTargetWeightKg, 72.5, "Manual Fail does not auto-decrease the target");
+const failRecord = createResult(bench, "failed", 80, undefined, 72.5, 70, manualFail.nextWeightKg);
+assert.equal(failRecord.attemptedWeightKg, 72.5, "Manual history preserves the attempted load");
+assert.equal(failRecord.completedWeightKg, 70, "Manual history preserves the completed working load");
+
+const barbell = { ...bench, id: "barbell-test", targetWeightKg: 100, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 2.5 } };
+const dumbbell = { ...bench, id: "db-test", name: "Dumbbell Press", targetWeightKg: 20, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 2.5 } };
+const cable = { ...bench, id: "cable-test", name: "Cable Row", targetWeightKg: 30, loadProgression: true, progressionRule: { ...bench.progressionRule, incrementKg: 5 } };
+const bodyweight = { ...bench, id: "bodyweight-test", name: "Push-Up", targetWeightKg: 0, loadProgression: false };
+assert.equal(equipmentTypeForExercise(barbell), "barbell", "barbell movement maps to barbell intelligence");
+assert.equal(equipmentTypeForExercise(dumbbell), "dumbbell-pair", "dumbbell movement maps to dumbbell intelligence");
+assert.equal(equipmentTypeForExercise(cable), "cable-stack", "cable movement maps to cable intelligence");
+assert.equal(equipmentTypeForExercise(bodyweight), "bodyweight", "zero-load movement maps to bodyweight intelligence");
+assert.equal(getNextReachableLoad(100, barbell, "increase"), 102.5, "barbell uses its canonical increment");
+assert.equal(getNextReachableLoad(20, dumbbell, "increase", [10, 20, 30]), 30, "known dumbbell loads skip unsupported intermediates");
+assert.equal(getNextReachableLoad(30, cable, "decrease", [20, 25, 30, 35]), 25, "known cable loads step down to the previous reachable load");
+assert.equal(getNextReachableLoad(0, bodyweight, "increase"), 0, "bodyweight does not receive a kilogram target");
+
+const savedManual = saveProgrammeWizard(
+  { ...created, programmes: [manualProgramme], activeProgrammeId: manualProgramme.id },
+  programmeDraft(manualProgramme),
+  workoutDayDrafts(manualProgramme),
+  "edit",
+  manualProgramme,
+  true,
+  manualProgramme.id,
+  "2026-08-08T12:00:00.000Z"
+);
+assert.equal(savedManual.programmes[0].trainingMode, "manual", "saving an edit preserves the selected mode");
+assert.equal(savedManual.programmes[0].templates[0].exercises[0].id, manualProgramme.templates[0].exercises[0].id, "mode edits preserve exercise IDs");
+
+console.log("workout engine foundation tests passed");

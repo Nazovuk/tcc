@@ -11,9 +11,11 @@ import {
   ProgressionDecisionReason,
   ProgressionMode,
   ResultStatus,
+  TrainingMode,
   VolumeAuditItem,
   WorkoutTemplate
 } from "@/lib/types";
+import { equipmentIncrementKg, equipmentTypeForExercise, getNextReachableLoad } from "@/lib/equipment-intelligence";
 
 export const dayKeys: DayKey[] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -105,7 +107,7 @@ function inferredAvailableLoadsKg(exercise: Exercise): number[] | undefined {
   if (exercise.id === "bulgarian-split-squat-pump" || exercise.id === "db-rdl-pump") return [0, 10, 20];
   if (exercise.id === "single-leg-calf-pump") return [0, 10];
   const equipment = equipmentType(exercise);
-  const step = exercise.progressionRule.incrementKg || 2.5;
+  const step = progressionIncrement(exercise) || 2.5;
   if (equipment === "bodyweight" || equipment === "assisted-bodyweight") return [0];
   if (equipment === "dumbbell-pair") return max === undefined ? undefined : rangeLoads(0, max, step);
   if (equipment === "cable-stack") return max === undefined ? undefined : rangeLoads(0, max, step);
@@ -130,7 +132,7 @@ export function progressionStatusText(exercise: Exercise, progress: ExerciseProg
   const remaining = Math.max(1, threshold - doneCount);
   if ((progress?.consecutiveFailCount ?? 0) === 1) return `Retry ${currentLoad} kg next session`;
   if (progress?.newlyIncreased) return `New load: ${currentLoad} kg`;
-  const nextLoad = clampToAvailableWeight(exercise, currentLoad + exercise.progressionRule.incrementKg);
+  const nextLoad = clampToAvailableWeight(exercise, currentLoad + progressionIncrement(exercise));
   if (doneCount > 0) {
     return remaining === 1
       ? `Current target confirmed ${doneCount}/${threshold} · One more success -> ${nextLoad} kg`
@@ -222,19 +224,11 @@ function deloadedWeight(weight: number): number {
 }
 
 function progressionIncrement(exercise: Exercise): number {
-  return exercise.progressionRule.incrementKg;
+  return equipmentIncrementKg(exercise);
 }
 
 function equipmentType(exercise: Exercise): EquipmentType {
-  if (exercise.type === "cardio") return "cardio";
-  if (exercise.muscleGroup === "recovery") return "mobility";
-  if (exercise.targetWeightKg <= 0) return "bodyweight";
-  if (exercise.id.includes("db") || exercise.name.toLowerCase().includes("dumbbell")) return "dumbbell-pair";
-  if (exercise.id.includes("cable") || exercise.name.toLowerCase().includes("cable")) return "cable-stack";
-  if (exercise.name.toLowerCase().includes("bench press")) return "barbell";
-  if (exercise.name.toLowerCase().includes("deadlift")) return "barbell-lower";
-  if (exercise.name.toLowerCase().includes("leg press") || exercise.name.toLowerCase().includes("calf raise")) return "plate-loaded-machine";
-  return "selectorised-machine";
+  return equipmentTypeForExercise(exercise);
 }
 
 function progressionMode(exercise: Exercise): ProgressionMode {
@@ -269,15 +263,21 @@ function clampToAvailableWeight(exercise: Exercise, weight: number, confirmedWei
 }
 
 function previousAvailableWeight(exercise: Exercise, currentWeight: number): number {
-  const incrementTarget = currentWeight - (exercise.progressionRule.incrementKg || 0);
-  const fivePercentTarget = currentWeight * 0.95;
-  const desired = exercise.progressionRule.incrementKg > 0 ? incrementTarget : fivePercentTarget;
   const max = maxAvailableWeight(exercise);
-  if (max !== undefined && max < currentWeight) return Number(Math.max(0, desired).toFixed(2));
   const loads = inferredAvailableLoadsKg(exercise);
-  if (!loads?.length) return Number(Math.max(0, desired).toFixed(2));
-  const candidates = loads.filter((load) => load < currentWeight && load <= desired);
-  return candidates.length ? candidates.at(-1)! : Math.max(0, currentWeight - (exercise.progressionRule.incrementKg || 0));
+  if (max !== undefined && max < currentWeight) return getNextReachableLoad(currentWeight, exercise, "decrease");
+  if (loads?.length) return getNextReachableLoad(currentWeight, exercise, "decrease", loads);
+  const explicitIncrement = exercise.progressionRule.incrementKg;
+  if (explicitIncrement > 0) return getNextReachableLoad(currentWeight, exercise, "decrease");
+  return Number((currentWeight * 0.95).toFixed(2));
+}
+
+function reachableProgressionWeight(exercise: Exercise, currentWeight: number, direction: "increase" | "decrease", incrementKg: number, availableLoadsKg?: number[]): number {
+  const configuredExercise = incrementKg > 0
+    ? { ...exercise, progressionRule: { ...exercise.progressionRule, incrementKg } }
+    : exercise;
+  const knownLoads = exercise.maximumWeightKg !== undefined && exercise.maximumWeightKg < currentWeight ? undefined : availableLoadsKg;
+  return getNextReachableLoad(currentWeight, configuredExercise, direction, knownLoads);
 }
 
 export function initialProgressionState(exercise: Exercise): ExerciseProgressionState {
@@ -332,13 +332,15 @@ export function applyProgressionResult({
   progress,
   status,
   today,
-  history
+  history,
+  trainingMode = "progressive"
 }: {
   exercise: Exercise;
   progress: ExerciseProgressionState;
   status: ResultStatus;
   today: string;
   history: ResultLike[];
+  trainingMode?: TrainingMode;
 }): { progress: ExerciseProgressionState; nextWeightKg: number; note: string; reason: ProgressionDecisionReason } {
   const normalizedStatus: ResultStatus = status === "done" ? "done" : "failed";
   const currentProgress = normalizeProgressionState(exercise, progress);
@@ -351,6 +353,20 @@ export function applyProgressionResult({
   let note = activeDeload ? `Automatic deload -> ${startingTarget} kg` : `Current target: ${startingTarget} kg`;
   let reason: ProgressionDecisionReason = activeDeload ? "active_deload" : "hold_first_success";
 
+  if (trainingMode === "manual" && isWeightProgressionEligible(exercise)) {
+    nextProgress = {
+      ...nextProgress,
+      lastConfirmedLoadKg: normalizedStatus === "done" ? startingTarget : currentProgress.lastConfirmedLoadKg,
+      previousAttemptedLoadKg: startingTarget,
+      consecutiveDoneCount: normalizedStatus === "done" ? currentProgress.consecutiveDoneCount + 1 : 0,
+      consecutiveFailCount: normalizedStatus === "failed" ? currentProgress.consecutiveFailCount + 1 : 0,
+      newlyIncreased: false,
+      nextSessionPlan: normalizedStatus === "done" ? "quality" : "retry"
+    };
+    note = `Manual target retained: ${startingTarget} kg`;
+    reason = "manual_mode";
+  }
+
   if (!isWeightProgressionEligible(exercise)) {
     return {
       progress: { ...nextProgress, currentTargetWeightKg: startingTarget },
@@ -360,13 +376,13 @@ export function applyProgressionResult({
     };
   }
 
-  if (!activeDeload) {
+  if (trainingMode !== "manual" && !activeDeload) {
     if (normalizedStatus === "done") {
       const doneCount = nextProgress.consecutiveDoneCount + 1;
       const threshold = nextProgress.requiredSuccesses || progressionThreshold(exercise);
       if (doneCount >= threshold) {
         const increment = nextProgress.loadIncrementKg || progressionIncrement(exercise);
-        const requestedWeight = startingTarget + increment;
+        const requestedWeight = reachableProgressionWeight(exercise, startingTarget, "increase", increment, nextProgress.availableLoadsKg);
         const loadResolution = resolveAvailableWeight(exercise, requestedWeight, startingTarget);
         const cappedWeight = loadResolution.weight;
         const tempoProgression = cappedWeight === startingTarget && maxAvailableWeight(exercise) !== undefined && !loadResolution.invalidMaximum;
@@ -406,7 +422,7 @@ export function applyProgressionResult({
           threshold - doneCount === 1
             ? `Current target confirmed ${doneCount}/${threshold} · One more success -> ${clampToAvailableWeight(
                 exercise,
-                startingTarget + (nextProgress.loadIncrementKg || progressionIncrement(exercise))
+                reachableProgressionWeight(exercise, startingTarget, "increase", nextProgress.loadIncrementKg || progressionIncrement(exercise), nextProgress.availableLoadsKg)
               )} kg`
             : `Current target confirmed ${doneCount}/${threshold}`;
         reason = "hold_first_success";
@@ -460,7 +476,7 @@ export function applyProgressionResult({
   ];
   const exerciseDeloadNeeded = recentExerciseFailureCount(projectedHistory, exercise.id) >= 3;
 
-  if (!activeDeload && exerciseDeloadNeeded) {
+  if (trainingMode !== "manual" && !activeDeload && exerciseDeloadNeeded) {
     nextProgress = startAutomaticDeload(nextProgress, today);
     note = `Automatic deload -> ${nextProgress.currentTargetWeightKg} kg`;
     reason = "deload_exercise_failures";

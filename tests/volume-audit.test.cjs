@@ -20,18 +20,13 @@ function loadSeed() {
 }
 
 function loadTraining() {
-  let code = fs.readFileSync("lib/training.ts", "utf8");
-  code = code.replace(/import[\s\S]*?from "@\/lib\/types";\n/, "").replace(/export /g, "");
-  code += `
-module.exports = {
-  exerciseContributions,
-  localWeekBounds,
-  volumeAudit
-};`;
-  const sandbox = { module: { exports: {} } };
-  sandbox.exports = sandbox.module.exports;
-  vm.runInNewContext(transpile(code), sandbox);
-  return sandbox.module.exports;
+  require("./register-typescript.cjs");
+  const training = require("../lib/training.ts");
+  return {
+    exerciseContributions: training.exerciseContributions,
+    localWeekBounds: training.localWeekBounds,
+    volumeAudit: training.volumeAudit
+  };
 }
 
 const templates = loadSeed();

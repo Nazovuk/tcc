@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canonicaliseSessions, reconcileProgressionFromHistory } from "@/lib/history-continuity";
 import { bodyCheckIns, normalizeBodyCheckIns } from "@/lib/body-checkins";
-import { activeProgrammeTemplates } from "@/lib/programme";
+import { activeProgramme, activeProgrammeTemplates, programmeTrainingMode } from "@/lib/programme";
 import { migratePackage2State } from "@/lib/state-migration";
 import type { AppState, BodyMeasurement, ExerciseSessionResult, TccTombstone, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 import { visualPhotoCount } from "@/lib/visual-progress";
@@ -170,6 +170,7 @@ export function summarizeLocalData(state: AppState): CloudDataSummary {
 export function prepareCloudImport(state: AppState, userId: string, timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC") {
   const canonicalState = migratePackage2State(state) as AppState;
   const templates = activeProgrammeTemplates(canonicalState);
+  const trainingMode = programmeTrainingMode(activeProgramme(canonicalState));
   const canonicalSessions = canonicaliseSessions(canonicalState.sessions, templates);
   const summary = summarizeLocalData({ ...canonicalState, sessions: canonicalSessions });
   if (summary.invalidRecords > 0) throw new Error("Local TCC data contains invalid records. Export a backup and correct them before migration.");
@@ -223,7 +224,7 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
       settings: canonicalState.settings,
       exerciseNotes: canonicalState.exerciseNotes,
       deloadDates: canonicalState.deloadDates,
-      progression: reconcileProgressionFromHistory(canonicalState.progression, canonicalSessions, templates),
+      progression: reconcileProgressionFromHistory(canonicalState.progression, canonicalSessions, templates, trainingMode),
       bodyGoal: canonicalState.bodyGoal || null,
       userProfile: canonicalState.userProfile || null,
       bodyMeasurements: checkIns.map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...checkIn }) => checkIn),
@@ -341,6 +342,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
   const programmes = hasProgrammePayload ? payload.programmes || current.programmes : current.programmes;
   const activeProgrammeId = hasProgrammePayload ? payload.activeProgrammeId || current.activeProgrammeId : current.activeProgrammeId;
   const templates = activeProgrammeTemplates({ programmes, activeProgrammeId });
+  const trainingMode = programmeTrainingMode(activeProgramme({ programmes, activeProgrammeId }));
   const canonicalSessions = canonicaliseSessions(sessions, templates);
   const { templates: _legacyTemplates, ...canonicalCurrent } = current;
   return {
@@ -357,7 +359,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     userProfile: payload.userProfile ?? current.userProfile,
     exerciseNotes: payload.exerciseNotes || {},
     deloadDates: payload.deloadDates || [],
-    progression: reconcileProgressionFromHistory(payload.progression, canonicalSessions, templates),
+    progression: reconcileProgressionFromHistory(payload.progression, canonicalSessions, templates, trainingMode),
     aiCoach: { ...current.aiCoach, preferences: payload.aiCoachPreferences || current.aiCoach.preferences }
   };
 }

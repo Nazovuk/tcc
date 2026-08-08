@@ -1,5 +1,5 @@
 import { workoutTemplates } from "@/data/seed";
-import type { AppState, DayKey, EquipmentProfile, Exercise, MuscleGroup, Programme, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import type { AppState, DayKey, EquipmentProfile, Exercise, MuscleGroup, Programme, TrainingMode, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 export const DEFAULT_PROGRAMME_ID = "programme-transformation-command-center-v1";
 export const DEFAULT_PROGRAMME_NAME = "Transformation Command Center";
@@ -17,6 +17,7 @@ export function createDefaultProgramme(templates: WorkoutTemplate[] = workoutTem
     createdAt: defaultProgrammeCreatedAt,
     updatedAt: defaultProgrammeCreatedAt,
     startDate: "2026-05-24",
+    trainingMode: "progressive",
     archived: false,
     version: 1,
     templates
@@ -27,6 +28,10 @@ export function activeProgramme(state: ProgrammeState): Programme | undefined {
   const programmes = Array.isArray(state.programmes) ? state.programmes : [];
   const selected = programmes.find((programme) => programme.id === state.activeProgrammeId);
   return selected || programmes.find((programme) => !programme.archived) || programmes[0];
+}
+
+export function programmeTrainingMode(programme?: Pick<Programme, "trainingMode">): TrainingMode {
+  return programme?.trainingMode === "manual" ? "manual" : "progressive";
 }
 
 export function activeProgrammeTemplates(state: ProgrammeState): WorkoutTemplate[] {
@@ -77,6 +82,7 @@ export type ProgrammeDraft = {
   startDate: string;
   durationWeeks: string;
   equipmentProfileId: string;
+  trainingMode?: TrainingMode;
 };
 
 export type ProgrammeValidationErrors = Partial<Record<keyof ProgrammeDraft, string>>;
@@ -87,7 +93,8 @@ export function programmeDraft(programme?: Programme): ProgrammeDraft {
     description: programme?.description || "",
     startDate: programme?.startDate || "",
     durationWeeks: programme?.durationWeeks === undefined ? "" : String(programme.durationWeeks),
-    equipmentProfileId: programme?.equipmentProfileId || ""
+    equipmentProfileId: programme?.equipmentProfileId || "",
+    trainingMode: programmeTrainingMode(programme)
   };
 }
 
@@ -103,6 +110,7 @@ export function validateProgrammeDraft(draft: ProgrammeDraft, programmes: Progra
   if (draft.startDate && !validDate(draft.startDate)) errors.startDate = "Enter a valid start date.";
   if (draft.durationWeeks && (!/^\d+$/.test(draft.durationWeeks) || Number(draft.durationWeeks) < 1)) errors.durationWeeks = "Duration must be a positive whole number.";
   if (draft.equipmentProfileId && !equipmentProfiles.some((profile) => profile.id === draft.equipmentProfileId)) errors.equipmentProfileId = "Choose an existing equipment profile.";
+  if (draft.trainingMode !== undefined && draft.trainingMode !== "progressive" && draft.trainingMode !== "manual") errors.trainingMode = "Choose a valid training mode.";
   return errors;
 }
 
@@ -112,7 +120,8 @@ function savedProgrammeMetadata(draft: ProgrammeDraft) {
     description: draft.description.trim() || undefined,
     startDate: draft.startDate || undefined,
     durationWeeks: draft.durationWeeks ? Number(draft.durationWeeks) : undefined,
-    equipmentProfileId: draft.equipmentProfileId || undefined
+    equipmentProfileId: draft.equipmentProfileId || undefined,
+    trainingMode: (draft.trainingMode === "manual" ? "manual" : "progressive") as TrainingMode
   };
 }
 

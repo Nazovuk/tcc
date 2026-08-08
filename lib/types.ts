@@ -18,6 +18,7 @@ export type ExerciseType = "compound" | "isolation" | "cardio" | "core";
 export type ResultStatus = "done" | "failed";
 export type LegacyResultStatus = "tooEasy" | "tooHard";
 export type ProgressionMode = "load" | "repetition-first" | "bodyweight" | "none";
+export type TrainingMode = "progressive" | "manual";
 export type EquipmentType =
   | "barbell"
   | "barbell-lower"
@@ -25,6 +26,8 @@ export type EquipmentType =
   | "cable-stack"
   | "plate-loaded-machine"
   | "selectorised-machine"
+  | "smith-machine"
+  | "fixed-weight"
   | "bodyweight"
   | "assisted-bodyweight"
   | "cardio"
@@ -41,7 +44,8 @@ export type ProgressionDecisionReason =
   | "deload_program_failures"
   | "deload_six_week_decline"
   | "active_deload"
-  | "not_load_eligible";
+  | "not_load_eligible"
+  | "manual_mode";
 
 export interface ExerciseAlternative {
   id: string;
@@ -145,6 +149,8 @@ export interface Programme {
   startDate?: string;
   durationWeeks?: number;
   equipmentProfileId?: string;
+  /** Programme-level policy for automatic target-load decisions. */
+  trainingMode?: TrainingMode;
   archived: boolean;
   version: number;
   templates: WorkoutTemplate[];

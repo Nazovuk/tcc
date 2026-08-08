@@ -20,7 +20,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
       await expect(page.getByRole("navigation")).toBeVisible();
       await expect(page.getByRole("button", { name: "Today" })).toHaveAttribute("aria-label", "Today");
       await page.getByRole("button", { name: "Body" }).click();
-      await expect(page.getByRole("heading", { name: "Body" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Body", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Add Check-in" })).toHaveCount(1);
       await assertNoHorizontalOverflow(page);
     });
@@ -84,6 +84,25 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByRole("heading", { name: "Plan" })).toBeVisible();
     await expect(page.getByText("Weekly Plan")).toBeVisible();
     await expect(page.getByRole("button", { name: "Manage programmes" })).toHaveCount(1);
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test("programme mode is editable and persists through the existing setup flow", async ({ page }) => {
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plan", exact: true }).click();
+    await expect(page.getByText("Training mode").first()).toBeVisible();
+    await expect(page.getByText("Progressive").first()).toBeVisible();
+    await page.getByRole("button", { name: "Manage programmes" }).click();
+    await page.getByRole("button", { name: "Edit Programme" }).click();
+    const mode = page.getByLabel("Training mode");
+    await expect(mode).toHaveValue("progressive");
+    await mode.selectOption("manual");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Continue to Review", exact: true }).click();
+    await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+    await expect(page.getByText("Manual").first()).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });
 
@@ -240,7 +259,8 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.goto("/");
     await page.getByRole("button", { name: "Body", exact: true }).click();
     await page.getByRole("button", { name: "Add Check-in" }).click();
-    await page.getByLabel("Date").fill("2026-08-03");
+    const checkInDialog = page.locator('[role="dialog"]').filter({ hasText: "Record measurements, notes and optional private progress photos together." });
+    await checkInDialog.locator('input[type="date"]').fill("2026-08-03");
     await page.getByLabel(/Body Weight/).fill("87.2");
     await page.getByLabel(/Waist Circumference/).fill("90");
     for (const view of ["front", "side", "back"]) await page.locator(`input[data-photo-view="${view}"]`).setInputFiles({ name: `${view}.png`, mimeType: "image/png", buffer: image });
@@ -248,6 +268,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByAltText("Side draft preview")).toBeVisible();
     await expect(page.getByAltText("Back draft preview")).toBeVisible();
     await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Saving...", { exact: true })).toHaveCount(0);
 
     const savedPhoto = page.getByAltText("front progress photo from 2026-08-03");
     await expect(savedPhoto).toBeVisible();

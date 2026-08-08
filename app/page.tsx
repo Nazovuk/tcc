@@ -11,7 +11,9 @@ import {
   HeartPulse,
   Info,
   LineChart,
+  Minus,
   Pencil,
+  Plus,
   RefreshCcw,
   Settings,
   ShieldCheck,
@@ -53,8 +55,9 @@ import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
 import { canonicalBackupExport } from "@/lib/backup-restore";
 import { canonicalExerciseId, reconcileWorkoutHistory } from "@/lib/history-continuity";
-import { activeProgrammeTemplates, withActiveProgrammeTemplates } from "@/lib/programme";
+import { activeProgramme, activeProgrammeTemplates, programmeTrainingMode, withActiveProgrammeTemplates } from "@/lib/programme";
 import { migratePackage2State } from "@/lib/state-migration";
+import { getNextReachableLoad } from "@/lib/equipment-intelligence";
 import { transformationSummary } from "@/lib/transformation-summary";
 import {
   AppState,
@@ -67,6 +70,7 @@ import {
   PhotoConsistency,
   ProgressPhotoView,
   ResultStatus,
+  TrainingMode,
   WorkoutSession,
   WorkoutTemplate
 } from "@/lib/types";
@@ -274,6 +278,7 @@ export default function Home() {
   const viewedDate = useMemo(() => parseLocalDate(viewedDateIso), [viewedDateIso]);
   const viewedMode = viewingDateMode(viewedDateIso, today);
   const activeTemplates = activeProgrammeTemplates(state);
+  const activeTrainingMode = programmeTrainingMode(activeProgramme(state));
   const viewedTemplate = templateForDate(activeTemplates, viewedDateIso);
   const viewedSession = state.sessions.find(
     (session) => session.date === viewedDateIso && session.templateId === viewedTemplate?.id
@@ -307,6 +312,27 @@ export default function Home() {
     }));
   }
 
+  function adjustManualTarget(direction: "increase" | "decrease") {
+    if (!activeExercise || activeTrainingMode !== "manual" || !isWeightProgressionEligible(activeExercise)) return;
+    setState((current) => {
+      const programme = activeProgramme(current);
+      if (programmeTrainingMode(programme) !== "manual") return current;
+      const exercise = activeProgrammeTemplates(current).flatMap((template) => template.exercises).find((item) => item.id === activeExercise.id) || activeExercise;
+      const currentProgress = normalizeProgressionState(exercise, current.progression[exercise.id]);
+      const nextTarget = getNextReachableLoad(currentProgress.currentTargetWeightKg, exercise, direction, currentProgress.availableLoadsKg);
+      if (nextTarget === currentProgress.currentTargetWeightKg) return current;
+      const nextProgression = {
+        ...current.progression,
+        [exercise.id]: { ...currentProgress, currentTargetWeightKg: nextTarget, newlyIncreased: false, nextSessionPlan: "repeat" as const }
+      };
+      return {
+        ...current,
+        progression: nextProgression,
+        backup: recordMeaningfulChange(current.backup, new Date().toISOString())
+      };
+    });
+  }
+
   function recordResult(status: ResultStatus) {
     if (!viewedTemplate || !activeExercise || resultInFlightRef.current) return;
     resultInFlightRef.current = true;
@@ -321,12 +347,14 @@ export default function Home() {
       }
       const previousProgression =
         current.progression[activeExercise.id] || initialProgressionState(activeExercise);
+      const trainingMode = programmeTrainingMode(activeProgramme(current));
       const progressionResult = applyProgressionResult({
         exercise: activeExercise,
         progress: previousProgression,
         status: normalizedStatus,
         today: viewedDateIso,
-        history
+        history,
+        trainingMode
       });
       const projectedHistory = [
         ...history,
@@ -336,7 +364,7 @@ export default function Home() {
         ...current.progression,
         [activeExercise.id]: progressionResult.progress
       };
-      const deloadReason = programDeloadReason(projectedHistory, nextProgression, viewedDateIso);
+      const deloadReason = trainingMode === "progressive" ? programDeloadReason(projectedHistory, nextProgression, viewedDateIso) : undefined;
       const programDeload = Boolean(deloadReason);
       const finalProgression = programDeload
         ? applyProgramDeload(activeProgrammeTemplates(current), nextProgression, viewedDateIso)
@@ -386,7 +414,7 @@ export default function Home() {
       }));
       return {
         ...current,
-        ...withActiveProgrammeTemplates(current, nextTemplates),
+        ...(trainingMode === "manual" ? {} : withActiveProgrammeTemplates(current, nextTemplates)),
         progression: finalProgression,
         doneSuccessCount: normalizedStatus === "done" ? (current.doneSuccessCount || 0) + 1 : current.doneSuccessCount,
         backup: recordMeaningfulChange(current.backup, new Date().toISOString()),
@@ -704,7 +732,9 @@ export default function Home() {
                   result={viewedSession?.results.find((result) => result.exerciseId === activeExercise.id)}
                   deloadApplied={isViewedDeloaded}
                   viewedDate={viewedDateIso}
+                  trainingMode={activeTrainingMode}
                   onOpenMedia={() => setMediaExercise(activeExercise)}
+                  onAdjustTarget={adjustManualTarget}
                   onResult={requestResult}
                   showDoneHelp={!state.doneHelpDismissed && (state.doneSuccessCount || 0) < 3}
                   onDismissDoneHelp={() => setState((current) => ({ ...current, doneHelpDismissed: true }))}
@@ -1026,7 +1056,9 @@ function ExerciseCard({
   result,
   deloadApplied,
   viewedDate,
+  trainingMode,
   onOpenMedia,
+  onAdjustTarget,
   onResult,
   showDoneHelp,
   onDismissDoneHelp
@@ -1038,7 +1070,9 @@ function ExerciseCard({
   result?: WorkoutSession["results"][number];
   deloadApplied: boolean;
   viewedDate: string;
+  trainingMode: TrainingMode;
   onOpenMedia: () => void;
+  onAdjustTarget: (direction: "increase" | "decrease") => void;
   onResult: (status: ResultStatus) => void;
   showDoneHelp: boolean;
   onDismissDoneHelp: () => void;
@@ -1048,7 +1082,9 @@ function ExerciseCard({
   const targetWeight = effectiveTargetWeight(exercise, progress);
   const displayWeight = targetWeight;
   const displaySets = deloadApplied ? deloadSets(exercise) : exercise.targetSets;
-  const statusText = progressionStatusText(exercise, progress, viewedDate);
+  const statusText = trainingMode === "manual" && isWeightProgressionEligible(exercise)
+    ? "Manual mode · TCC will not change this target automatically."
+    : progressionStatusText(exercise, progress, viewedDate);
   const targetLabel = exercise.type === "cardio" || targetWeight <= 0 ? "Bodyweight" : `${displayWeight} kg`;
 
   return (
@@ -1090,7 +1126,16 @@ function ExerciseCard({
       )}
 
       <div className="grid grid-cols-3 gap-2 text-sm">
-        <TargetBox label="Target weight" value={targetLabel} />
+        <div className="rounded-lg bg-night/55 p-3">
+          <p className="text-xs text-white/55">Target weight</p>
+          {trainingMode === "manual" && isWeightProgressionEligible(exercise) ? (
+            <div className="mt-2 flex items-center justify-between gap-1">
+              <button type="button" onClick={() => onAdjustTarget("decrease")} className="flex h-9 w-9 items-center justify-center rounded-md bg-white/[0.09] text-aqua focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua" aria-label={`Decrease ${exercise.name} target weight`}><Minus size={16} /></button>
+              <strong className="text-center text-sm">{targetLabel}</strong>
+              <button type="button" onClick={() => onAdjustTarget("increase")} className="flex h-9 w-9 items-center justify-center rounded-md bg-white/[0.09] text-aqua focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua" aria-label={`Increase ${exercise.name} target weight`}><Plus size={16} /></button>
+            </div>
+          ) : <strong className="mt-1 block text-sm">{targetLabel}</strong>}
+        </div>
         <TargetBox label="Sets" value={`${displaySets}`} />
         <TargetBox label="Reps" value={exercise.targetReps} />
       </div>
@@ -2157,9 +2202,11 @@ function formatShortDate(date: string): string {
 function normalizeState(state: Partial<AppState>): AppState {
   const migrated = migratePackage2State(state);
   const templates = activeProgrammeTemplates(migrated);
-  const history = reconcileWorkoutHistory(migrated, templates);
+  const history = reconcileWorkoutHistory(migrated, templates, programmeTrainingMode(activeProgramme(migrated)));
   const progression = mergeProgression(history.progression, templates, migrated.deloadDates || []);
-  const syncedTemplates = syncTemplatesWithProgression(templates, progression);
+  const syncedTemplates = programmeTrainingMode(activeProgramme(migrated)) === "manual"
+    ? templates
+    : syncTemplatesWithProgression(templates, progression);
   return {
     schemaVersion: 7,
     programmes: withActiveProgrammeTemplates(migrated, syncedTemplates).programmes,

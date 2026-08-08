@@ -1,5 +1,5 @@
 import { localDateKey, nextProgrammedWorkout, parseLocalDate, templateForDate, weekSessionSummary, workoutConsistency } from "@/lib/date-context";
-import { activeProgramme, activeProgrammeTemplates, DEFAULT_PROGRAMME_NAME } from "@/lib/programme";
+import { activeProgramme, activeProgrammeTemplates, DEFAULT_PROGRAMME_NAME, programmeTrainingMode } from "@/lib/programme";
 import { AppState, WorkoutTemplate } from "@/lib/types";
 
 export type ProgrammeDay = {
@@ -43,6 +43,7 @@ export function programmeHubData(state: Pick<AppState, "programmes" | "activePro
 
   return {
     programmeName: programme?.name || (templates.length ? DEFAULT_PROGRAMME_NAME : undefined),
+    trainingMode: programmeTrainingMode(programme),
     currentWeek: Math.max(1, Math.floor((parseLocalDate(today).getTime() - parseLocalDate("2026-05-24").getTime()) / (7 * 24 * 60 * 60 * 1000)) + 1),
     weeklyCompletion: summary,
     next,

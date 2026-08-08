@@ -1,5 +1,5 @@
 import { attemptedWorkingWeight, completedWorkingWeight, initialProgressionState, isWeightProgressionEligible, progressionThreshold, normalizeProgressionState } from "@/lib/training";
-import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, TrainingMode, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 /** Explicit aliases retained from earlier programme naming conventions. */
 export const legacyExerciseIdAliases: Record<string, string> = {
@@ -110,7 +110,8 @@ function validLoad(value: number | undefined): value is number {
 export function reconcileProgressionFromHistory(
   saved: Record<string, ExerciseProgressionState> | undefined,
   sessions: WorkoutSession[],
-  templates: WorkoutTemplate[]
+  templates: WorkoutTemplate[],
+  trainingMode: TrainingMode = "progressive"
 ): Record<string, ExerciseProgressionState> {
   return Object.fromEntries(templates.flatMap((template) => template.exercises).map((exercise) => {
     const legacyProgression = Object.entries(saved || {}).find(([savedId]) =>
@@ -119,7 +120,9 @@ export function reconcileProgressionFromHistory(
     const previous = normalizeProgressionState(exercise, saved?.[exercise.id] || legacyProgression || initialProgressionState(exercise));
     const latest = latestRecordedResult(sessions, exercise.id);
     if (!latest) return [exercise.id, previous];
-    const historicalTarget = validLoad(latest.nextWeightKg) ? latest.nextWeightKg : completedWorkingWeight(latest);
+    const historicalTarget = trainingMode === "manual" && validLoad(previous.currentTargetWeightKg)
+      ? previous.currentTargetWeightKg
+      : validLoad(latest.nextWeightKg) ? latest.nextWeightKg : completedWorkingWeight(latest);
     if (!validLoad(historicalTarget)) return [exercise.id, previous];
     const latestSuccessful = latestCompletedResult(sessions, exercise.id);
     return [exercise.id, {
@@ -131,10 +134,10 @@ export function reconcileProgressionFromHistory(
   }));
 }
 
-export function reconcileWorkoutHistory(state: Partial<AppState>, templates: WorkoutTemplate[]) {
+export function reconcileWorkoutHistory(state: Partial<AppState>, templates: WorkoutTemplate[], trainingMode: TrainingMode = "progressive") {
   const sessions = canonicaliseSessions(state.sessions || [], templates);
   return {
     sessions,
-    progression: reconcileProgressionFromHistory(state.progression, sessions, templates)
+    progression: reconcileProgressionFromHistory(state.progression, sessions, templates, trainingMode)
   };
 }

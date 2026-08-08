@@ -17,7 +17,7 @@ export function ProgrammeHub({ state, today, onManageProgrammes }: { state: AppS
 
       <section className="rounded-lg border border-moss/30 bg-moss/10 p-4 shadow-[0_12px_32px_rgba(0,0,0,.14)]">
         <h3 className="text-xl font-bold">{programme.programmeName || "No active programme"}</h3>
-        {programme.programmeName ? <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm"><span><span className="text-white/55">Week</span> <strong>{programme.currentWeek}</strong></span><span><strong>{programme.weeklyCompletion.completed} of {programme.weeklyCompletion.planned}</strong> <span className="text-white/55">completed</span></span></div> : <p className="mt-3 text-sm text-white/60">Add programme sessions to see your weekly structure.</p>}
+        {programme.programmeName ? <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm"><span><span className="text-white/55">Week</span> <strong>{programme.currentWeek}</strong></span><span><strong>{programme.weeklyCompletion.completed} of {programme.weeklyCompletion.planned}</strong> <span className="text-white/55">completed</span></span><span><span className="text-white/55">Training mode</span> <strong>{programme.trainingMode === "manual" ? "Manual" : "Progressive"}</strong></span></div> : <p className="mt-3 text-sm text-white/60">Add programme sessions to see your weekly structure.</p>}
         <div className="mt-3 border-t border-moss/20 pt-3 text-sm"><span className="text-xs font-bold uppercase tracking-[0.12em] text-moss">Next</span><p className="mt-1 font-bold">{programme.next ? `${formatDate(programme.next.date)} · ${programme.next.template.title}` : "No scheduled workout"}</p></div>
       </section>
 
