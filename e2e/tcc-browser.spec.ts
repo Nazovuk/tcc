@@ -365,18 +365,50 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByText("3 Aug 2026", { exact: true })).toHaveCount(0);
   });
 
-  test("AI Coach entry renders the evidence-grounded report without calling a live provider", async ({ page }) => {
+  test("AI Coach V1 report uses human labels and accessible secondary disclosures across screen sizes", async ({ page }) => {
     await installBrowserFixture(page, establishedStateWithCoachReport());
-    await page.goto("/");
-    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1440, height: 900 }
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      await page.getByRole("button", { name: "Progress", exact: true }).click();
 
-    await expect(page.getByRole("heading", { name: "Progress" })).toBeVisible();
-    await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toBeVisible();
-    await page.getByRole("button", { name: "View report" }).click();
-    await expect(page.getByText("Top findings")).toBeVisible();
-    await expect(page.getByText("Priority actions")).toBeVisible();
-    await expect(page.getByText("Data coverage")).toBeVisible();
-    await assertNoHorizontalOverflow(page);
+      await expect(page.getByRole("heading", { name: "Progress" })).toBeVisible();
+      await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toBeVisible();
+      await expect(page.getByText("Moderate confidence · Training and body data available; recovery data is not available.")).toBeVisible();
+      await page.getByRole("button", { name: "View report" }).click();
+
+      const dialog = page.getByRole("dialog", { name: "AI Coach report" });
+      const coverage = dialog.locator("details").filter({ hasText: "Data coverage · 4 sources" });
+      const limitations = dialog.locator("details").filter({ hasText: "Limitations · 1" });
+      await expect(dialog.getByText("Top findings")).toBeVisible();
+      await expect(dialog.getByText("Priority actions")).toBeVisible();
+      await expect(coverage).not.toHaveAttribute("open", "");
+      await expect(limitations).not.toHaveAttribute("open", "");
+      await expect(dialog.getByText("programme", { exact: true })).toHaveCount(0);
+      await expect(dialog.getByText("adherence", { exact: true })).toHaveCount(0);
+      await expect(dialog.getByText("checkInNotes", { exact: true })).toHaveCount(0);
+
+      await coverage.locator("summary").click();
+      await expect(coverage).toHaveAttribute("open", "");
+      await expect(dialog.getByText("Training programme", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("Workout consistency", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("Check-in notes were not included.", { exact: true })).toBeVisible();
+
+      await limitations.locator("summary").click();
+      await expect(limitations).toHaveAttribute("open", "");
+      await expect(dialog.getByText("Recovery data is not available.", { exact: true })).toBeVisible();
+      if (viewport.width === 1440) {
+        const results = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+        const blocking = results.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical");
+        expect(blocking, blocking.map((violation) => `${violation.id}: ${violation.help}`).join("\n")).toEqual([]);
+      }
+      await assertNoHorizontalOverflow(page);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+    }
   });
 
   test("Settings dialogs trap focus, return focus, and dismiss by Escape and backdrop", async ({ page }) => {

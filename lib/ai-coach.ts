@@ -917,7 +917,9 @@ export type AICoachReportValidationCategory =
   | "ungrounded-claim"
   | "unsafe-content"
   | "invalid-recommendation-count"
+  | "invalid-action"
   | "programme-change-claim"
+  | "unsupported-recovery-claim"
   | "malformed-json"
   | "truncated-response"
   | "unknown";
@@ -963,6 +965,11 @@ function enumField(value: Record<string, unknown>, path: string, values: readonl
   return typeof value[path] === "string" && values.includes(value[path] as string)
     ? undefined
     : { valid: false, category: "invalid-enum", path };
+}
+
+export function isActionableAICoachAction(value: string): boolean {
+  if (/^(?:monitor progress|continue training|watch recovery|keep going)\.?$/i.test(value.trim())) return false;
+  return /\b(keep|maintain|record|complete|avoid|reduce|increase|hold|set|schedule|review|choose|prioriti[sz]e|track|add|remove|repeat|use|focus|limit|replace|continue|do not)\b/i.test(value);
 }
 
 /**
@@ -1013,6 +1020,7 @@ export function validateAICoachReportContent(value: unknown): AICoachReportValid
       const problem = stringField(item, path);
       if (problem) return { ...problem, path: `priorityActions[${index}].${problem.path}` };
     }
+    if (!isActionableAICoachAction(item.action as string)) return { valid: false, category: "invalid-action", path: `priorityActions[${index}].action` };
     for (const [path, values] of [["priority", priorities]] as const) {
       const problem = enumField(item, path, values);
       if (problem) return { ...problem, path: `priorityActions[${index}].${problem.path}` };

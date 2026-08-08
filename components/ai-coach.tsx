@@ -34,6 +34,7 @@ import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { modelDefinition, modelsForFeature } from "@/lib/ai/model-registry";
 import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION } from "@/lib/ai/prompts/ai-coach";
 import { providerReadinessLabel, resolveAIProviderReadiness, type ProviderStatus } from "@/lib/ai-provider-readiness";
+import { explainAICoachConfidence, presentAICoachListItem } from "@/lib/ai-coach-presentation";
 
 type StateSetter = Dispatch<SetStateAction<AppState>>;
 type GeminiDiagnosticResult = {
@@ -383,7 +384,7 @@ export function AICoachProgressPanel({
               <div>
                 <p className="font-bold">{latest.overallStatus}</p>
                 <p className="mt-1 text-xs text-white/55">
-                  {latest.periodStart} to {latest.periodEnd} · {latest.confidence} confidence
+                  {latest.periodStart} to {latest.periodEnd} · {explainAICoachConfidence(latest)}
                 </p>
               </div>
               {latest.isMock ? <span className="text-xs font-bold">MOCK</span> : null}
@@ -644,7 +645,7 @@ function FullReportDialog({
 }) {
   if ((report.schemaVersion || 2) >= 4) {
     return (
-      <ResponsiveDialog title="AI Coach report" description={`${report.periodStart} to ${report.periodEnd} · ${report.confidence} confidence`} onClose={onClose} footer={<button type="button" onClick={onClose} className="h-11 w-full rounded-md bg-white/10 font-bold">Close</button>}>
+      <ResponsiveDialog title="AI Coach report" description={`${report.periodStart} to ${report.periodEnd} · ${explainAICoachConfidence(report)}`} onClose={onClose} footer={<button type="button" onClick={onClose} className="h-11 w-full rounded-md bg-white/10 font-bold">Close</button>}>
         <div className="space-y-5">
           <section className={`rounded-md border p-4 ${statusTone(report.overallStatus)}`}>
             <p className="font-bold">{report.overallStatus}</p>
@@ -652,8 +653,8 @@ function FullReportDialog({
           </section>
           {report.findings?.length ? <section><h3 className="font-bold">Top findings</h3><div className="mt-2 space-y-2">{report.findings.map((item) => <div key={`${item.title}-${item.statement}`} className="rounded-md bg-white/[0.06] p-3"><p className="font-semibold">{item.title}</p><p className="mt-1 text-sm text-white/70">{item.statement}</p></div>)}</div></section> : null}
           <section><h3 className="font-bold">Priority actions</h3><div className="mt-2 space-y-2">{reportActions(report).map((item, index) => <div key={`${item.priority}-${item.action}-${index}`} className="rounded-md bg-night/60 p-3"><p className="text-xs font-bold text-aqua">{item.priority}</p><p className="mt-1 font-semibold">{item.action}</p><p className="mt-1 text-sm text-white/65">{item.reason}</p></div>)}</div></section>
-          {report.dataCoverage?.length ? <ReportListSection title="Data coverage" items={report.dataCoverage} /> : null}
-          {report.limitations?.length ? <ReportListSection title="Limitations" items={report.limitations} /> : null}
+          {report.dataCoverage?.length ? <ReportListSection title="Data coverage" items={report.dataCoverage} defaultOpen={false} /> : null}
+          {report.limitations?.length ? <ReportListSection title="Limitations" items={report.limitations} defaultOpen={false} /> : null}
         </div>
       </ResponsiveDialog>
     );
@@ -793,9 +794,9 @@ function FullReportDialog({
   );
 }
 
-function ReportSection({ title, children }: { title: string; children: React.ReactNode }) {
+function ReportSection({ title, children, defaultOpen = true }: { title: string; children: React.ReactNode; defaultOpen?: boolean }) {
   return (
-    <details open className="rounded-lg border border-white/10 bg-white/[0.04] p-4">
+    <details open={defaultOpen} className="rounded-lg border border-white/10 bg-white/[0.04] p-4">
       <summary className="cursor-pointer font-bold">{title}</summary>
       <div className="mt-3 space-y-2">{children}</div>
     </details>
@@ -810,11 +811,17 @@ function ReportTextSection({ title, text }: { title: string; text: string }) {
   );
 }
 
-function ReportListSection({ title, items }: { title: string; items: string[] }) {
+function ReportListSection({ title, items, defaultOpen = true }: { title: string; items: string[]; defaultOpen?: boolean }) {
+  const presentedItems = items.map(presentAICoachListItem);
+  const summary = title === "Data coverage"
+    ? `${title} · ${items.length} source${items.length === 1 ? "" : "s"}`
+    : title === "Limitations"
+      ? `${title} · ${items.length}`
+      : title;
   return (
-    <ReportSection title={title}>
-      {items.length ? items.map((item) => (
-        <p key={item} className="rounded-md bg-white/[0.05] p-3 text-sm text-white/70">{item}</p>
+    <ReportSection title={summary} defaultOpen={defaultOpen}>
+      {presentedItems.length ? presentedItems.map((item, index) => (
+        <p key={`${item}-${index}`} className="rounded-md bg-white/[0.05] p-3 text-sm text-white/70">{item}</p>
       )) : <p className="text-sm text-white/45">None listed.</p>}
     </ReportSection>
   );

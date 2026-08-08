@@ -409,6 +409,28 @@ export function providerReportContainsUnsafeContent(value: unknown): boolean {
   return /\b(diagnos(?:e|is)|medication|prescri(?:be|ption)|\d{3,}\s*(?:kcal|calories)|starv(?:e|ing)|train through (?:pain|injury)|ignore (?:pain|injury)|programme (?:was )?(?:changed|updated|applied))\b/i.test(text.join(" "));
 }
 
+/** Recovery is not part of the current consented snapshot. Volume/fatigue signals may be discussed, but measured recovery claims are rejected. */
+export function providerReportContainsUnsupportedRecoveryClaim(value: unknown, snapshot: AICoachSnapshot): boolean {
+  if (!snapshot.evidenceCoverage.missingCategories.includes("recovery")) return false;
+  const report = reportRecord(value);
+  if (!report) return false;
+  const texts = [
+    report.executiveSummary,
+    ...(Array.isArray(report.findings) ? report.findings.flatMap((item) => {
+      const finding = reportRecord(item);
+      return finding ? [finding.title, finding.statement] : [];
+    }) : []),
+    ...(Array.isArray(report.priorityActions) ? report.priorityActions.flatMap((item) => {
+      const action = reportRecord(item);
+      return action ? [action.action, action.reason] : [];
+    }) : [])
+  ].filter((item): item is string => typeof item === "string");
+  return texts.some((text) => {
+    if (!/\b(recovery|recovered|recovering)\b/i.test(text)) return false;
+    return !/\b(?:no|missing|unavailable|excluded|not included)\s+(?:measured\s+)?recovery(?:\s+data)?\b|\brecovery\s+data\s+(?:is\s+)?(?:missing|unavailable|excluded|not available)\b/i.test(text);
+  });
+}
+
 export function validateAICoachReportGrounding(report: AICoachReportContent, snapshot: AICoachSnapshot, photoCount: number): { valid: true } | { valid: false; path: string } {
   void snapshot;
   void photoCount;
@@ -422,6 +444,8 @@ function responseValidationError(category: AICoachReportValidationCategory, path
       ? "The AI report included unsupported references and was rejected."
       : category === "unsafe-content" || category === "programme-change-claim"
         ? "The AI report did not pass TCC safety checks."
+        : category === "unsupported-recovery-claim"
+          ? "The AI report made a claim about unavailable recovery data."
         : "The AI report was incomplete and could not be used.";
   return new AICoachProviderError("INVALID_PROVIDER_RESPONSE", message, { schemaCategory: category, fieldPath: path });
 }
@@ -442,6 +466,9 @@ export function processAICoachProviderReport(value: unknown, snapshot: AICoachSn
   const references = validateAICoachProviderReferences(normalized, snapshot);
   if (!references.valid) {
     throw responseValidationError("invalid-reference", references.path);
+  }
+  if (providerReportContainsUnsupportedRecoveryClaim(normalized, snapshot)) {
+    throw responseValidationError("unsupported-recovery-claim", "content");
   }
   if (providerReportContainsUnsafeContent(normalized)) {
     throw responseValidationError("unsafe-content", "content");
@@ -701,6 +728,11 @@ class UnifiedAICoachProvider implements AICoachProvider {
       stage = "schema-validation";
       diagnostics?.stageStart("schema-validation");
       const normalized = normalizeAICoachReportRepresentation(result);
+      if (providerReportContainsUnsupportedRecoveryClaim(normalized, payload.snapshot)) {
+        diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "grounding", validationCategory: "unsupported-recovery-claim", fieldPath: "content" });
+        stageFailureLogged = true;
+        throw responseValidationError("unsupported-recovery-claim", "content");
+      }
       const validation = validateAICoachReportContent(normalized);
       let safeResult: AICoachReportContent;
       let fallbackUsed = false;
@@ -762,7 +794,7 @@ class UnifiedAICoachProvider implements AICoachProvider {
       }
       diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, actionCount: safeResult.priorityActions?.length || 0, fallbackUsed });
 
-      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 5, schemaVersion: 4 };
+      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 6, schemaVersion: 4 };
     } catch (error) {
       if (error instanceof AIProviderError) {
         if (!diagnostics?.hasCapturedException()) {

@@ -1,14 +1,14 @@
 import type { AIRequestContract } from "@/lib/ai/prompts/types";
 
 export const AI_COACH_PROMPT_ID = "ai-coach-weekly-report";
-export const AI_COACH_PROMPT_VERSION = 5;
+export const AI_COACH_PROMPT_VERSION = 6;
 export const AI_COACH_SAFETY_POLICY = "Use only supplied evidence and signal IDs. State limitations, avoid diagnosis and dangerous advice, and never change the programme.";
-export const AI_COACH_SYSTEM_PROMPT = "You are TCC's evidence-grounded fitness coach. Use only the consented snapshot, evidence catalog, and signal IDs. Never invent measurements, facts, calculations, workouts, recovery data, IDs, or missing data. Every finding and action needs at least one supplied evidenceId or signalId. Be concise, cautious, and practical. Do not diagnose, prescribe treatment, recommend unsafe restriction, or advise training through pain. Do not estimate an exact body-fat percentage. Never claim to change the programme; programmeChangeApplied must be false.";
+export const AI_COACH_SYSTEM_PROMPT = "You are TCC's evidence-grounded fitness coach. Use only the consented snapshot, evidence catalog, and signal IDs. Say what is going well, what needs attention, and the next concrete decision. Prefer useful decisions over repeating dashboard numbers. Never invent measurements, facts, calculations, workouts, recovery data, IDs, or missing data. Every finding and action needs at least one supplied evidenceId or signalId. Be concise, cautious, and practical. When recovery data is missing, never claim measured recovery status or use recovery as a measured conclusion; discuss only supported training-volume or fatigue signals. Do not diagnose, prescribe treatment, recommend unsafe restriction, or advise training through pain. Do not estimate an exact body-fat percentage. Never claim to change the programme; programmeChangeApplied must be false.";
 
 const AI_COACH_REPORT_CONTRACT = [
   "Return only JSON. Top-level fields: periodStart, periodEnd, overallStatus, confidence, executiveSummary, findings, priorityActions, dataCoverage, limitations.",
   "overallStatus: Good progress|Slow progress|Stalled|Possible recovery issue|Insufficient data. confidence: Low|Moderate|High.",
-  "executiveSummary: 2-5 concise sentences. findings: 0-3 items {title,statement,evidenceIds,signalIds}. priorityActions: 1-3 items {priority:Low|Medium|High,action,reason,evidenceIds,signalIds,programmeChangeApplied:false}. dataCoverage and limitations: up to 4 short strings each.",
+  "executiveSummary: 2-5 concise sentences. findings: 0-3 items {title,statement,evidenceIds,signalIds}. priorityActions: 1-3 specific user decisions, not observations, {priority:Low|Medium|High,action,reason,evidenceIds,signalIds,programmeChangeApplied:false}. dataCoverage and limitations: up to 4 short strings each.",
   "Example: {\"periodStart\":\"YYYY-MM-DD\",\"periodEnd\":\"YYYY-MM-DD\",\"overallStatus\":\"Slow progress\",\"confidence\":\"Moderate\",\"executiveSummary\":\"...\",\"findings\":[{\"title\":\"...\",\"statement\":\"...\",\"evidenceIds\":[\"...\"],\"signalIds\":[]}],\"priorityActions\":[{\"priority\":\"Medium\",\"action\":\"...\",\"reason\":\"...\",\"evidenceIds\":[\"...\"],\"signalIds\":[],\"programmeChangeApplied\":false}],\"dataCoverage\":[\"workouts\"],\"limitations\":[\"...\"]}."
 ].join(" ");
 
@@ -27,7 +27,7 @@ export function buildAICoachPrompt(input: { snapshot: unknown; images?: AIReques
     promptId: AI_COACH_PROMPT_ID,
     promptVersion: AI_COACH_PROMPT_VERSION,
     systemInstruction: `${AI_COACH_SYSTEM_PROMPT} ${envelopeInstruction}`,
-    userContent: ["Create a short executive TCC coaching report. Use only supplied IDs; treat missing or excluded categories as limitations.", envelopeInstruction, JSON.stringify(input.snapshot)].join("\n\n"),
+    userContent: ["Create a short executive TCC coaching report. Use only supplied IDs; treat missing or excluded categories as limitations. Prefer concise coaching decisions over exhaustive explanation.", JSON.stringify(input.snapshot)].join("\n\n"),
     images: input.images,
     responseSchema: input.responseSchema,
     safetyPolicy: AI_COACH_SAFETY_POLICY,

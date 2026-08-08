@@ -87,8 +87,8 @@ const coachFixtureReport = {
   executiveSummary: "One completed workout and recent body check-ins support a cautious, evidence-grounded review.",
   findings: [{ title: "Training is recorded", statement: "One completed workout is recorded in the current period.", evidenceIds: ["adherence:current-period"], signalIds: ["adherence:stable-or-improving"] }],
   priorityActions: [{ priority: "Medium", action: "Complete the next scheduled workout before changing programme variables.", reason: "The current evidence is limited to one completed workout.", evidenceIds: ["adherence:current-period"], signalIds: ["adherence:stable-or-improving"], programmeChangeApplied: false }],
-  dataCoverage: ["workouts", "measurements", "consistency", "volume audit"],
-  limitations: ["Recovery evidence is not included."], inputFingerprint: "tcc-e2e0000", isMock: false, provider: "gemini", model: "gemini-3.6-flash", promptId: "ai-coach-weekly-report", promptVersion: 5, schemaVersion: 4
+  dataCoverage: ["programme", "adherence", "body", "checkInNotes excluded"],
+  limitations: ["recovery data missing"], inputFingerprint: "tcc-e2e0000", isMock: false, provider: "gemini", model: "gemini-3.6-flash", promptId: "ai-coach-weekly-report", promptVersion: 6, schemaVersion: 4
 };
 
 export function establishedStateWithCoachReport() {

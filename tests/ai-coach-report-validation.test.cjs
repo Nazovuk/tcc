@@ -15,6 +15,7 @@ const {
   parseGeminiAICoachOuterEnvelope,
   parseGeminiAICoachReportJson,
   processAICoachProviderReport,
+  providerReportContainsUnsupportedRecoveryClaim,
   unwrapGeminiAICoachReport
 } = require("../lib/ai-coach-provider.ts");
 const { defaultMetrics, defaultSettings, workoutTemplates } = require("../data/seed.ts");
@@ -102,7 +103,11 @@ assert.doesNotMatch(JSON.stringify(fallback.report), /undefined|raw provider/i, 
 const wrongEnum = validateAICoachReportContent({ ...fixture, confidence: "Certain" });
 assert.deepEqual(wrongEnum, { valid: false, category: "invalid-enum", path: "confidence" }, "invalid enums expose a safe path");
 assert.deepEqual(validateAICoachReportContent({ ...fixture, priorityActions: [] }), { valid: false, category: "invalid-recommendation-count", path: "priorityActions" }, "one to three actions are required");
+assert.deepEqual(validateAICoachReportContent({ ...fixture, priorityActions: [{ ...fixture.priorityActions[0], action: "Monitor progress." }] }), { valid: false, category: "invalid-action", path: "priorityActions[0].action" }, "priority actions must contain a concrete decision");
 assert.deepEqual(validateAICoachReportContent({ ...fixture, priorityActions: [{ ...fixture.priorityActions[0], programmeChangeApplied: true }] }), { valid: false, category: "programme-change-claim", path: "priorityActions[0].programmeChangeApplied" }, "programme changes are always rejected");
+
+assert.equal(providerReportContainsUnsupportedRecoveryClaim({ ...fixture, priorityActions: [{ ...fixture.priorityActions[0], action: "Monitor shoulder recovery this week." }] }, snapshot), true, "missing recovery data blocks measured-recovery claims");
+assert.equal(providerReportContainsUnsupportedRecoveryClaim({ ...fixture, priorityActions: [{ ...fixture.priorityActions[0], action: "Avoid increasing shoulder volume this week." }] }, snapshot), false, "volume decisions remain valid without recovery data");
 
 const unknownEvidence = { ...fixture, priorityActions: [{ ...fixture.priorityActions[0], evidenceIds: ["unknown:evidence"] }] };
 assert.throws(() => processAICoachProviderReport(unknownEvidence, snapshot), (error) => error.diagnostic?.schemaCategory === "invalid-reference" && error.diagnostic?.fieldPath === "priorityActions[0].evidenceIds", "unknown evidence IDs are rejected before fallback or persistence");
