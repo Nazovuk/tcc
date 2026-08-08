@@ -68,6 +68,7 @@ assert.match(dashboard, /Average weekly change/, "Body analytics interpretation 
 assert.match(dashboard, /BODY_ANALYTICS_PRIMARY_METRICS/, "Weight, Waist and Body Fat use a dedicated primary metric control");
 assert.match(dashboard, /BODY_ANALYTICS_SECONDARY_METRICS/, "secondary body measurements are separated from primary controls");
 assert.match(dashboard, /More metrics/, "secondary measurements are accessed through one compact control");
+assert.match(dashboard, /\{ id: "hip", label: "Hips" \}/, "More metrics includes hip measurements");
 assert.match(dashboard, /Left upper arm/, "More metrics exposes left upper arm independently");
 assert.match(dashboard, /Right upper arm/, "More metrics exposes right upper arm independently");
 assert.match(dashboard, /Left thigh/, "More metrics exposes left thigh independently");

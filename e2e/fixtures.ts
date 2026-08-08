@@ -114,6 +114,28 @@ export function stateWithPrivateProgressPhotos(): AppState {
   return state;
 }
 
+export function stateWithThreePrivateProgressPhotos(): AppState {
+  const state = structuredClone(establishedState) as unknown as AppState;
+  for (const checkIn of state.bodyMeasurements || []) {
+    checkIn.visualPhotos = Object.fromEntries((['front', 'side', 'back'] as const).map((view) => [view, {
+      view,
+      storagePath: `private/${checkIn.id}/${view}/comparison.jpg`,
+      capturedAt: `${checkIn.date}T08:00:00.000Z`,
+      width: 1,
+      height: 1,
+      fileSizeBytes: 68,
+      mimeType: 'image/jpeg',
+      pose: 'unknown',
+      lighting: 'unknown',
+      cameraHeight: 'unknown',
+      distance: 'unknown',
+      framing: 'unknown'
+    }])) as NonNullable<AppState['bodyMeasurements']>[number]['visualPhotos'];
+  }
+  state.visualProgress = { baselineCheckInId: null };
+  return state;
+}
+
 const dailyHealth = {
   connected: true,
   date: "2026-08-02",

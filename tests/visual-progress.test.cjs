@@ -24,6 +24,11 @@ assert.deepEqual(photographedCheckIns([second, first]).map((item) => item.id), [
 assert.equal(visualComparisonState([]).kind, "empty");
 assert.equal(visualComparisonState([first]).kind, "single");
 assert.equal(visualComparisonState([first, second]).kind, "ready");
+const third = { id: "check-in-3", date: "2026-08-10", bodyWeightKg: 78, waistCm: 87, createdAt: "2026-08-10T08:00:00.000Z", visualPhotos: { front: photo("check-in-3", "front"), side: photo("check-in-3", "side"), back: photo("check-in-3", "back") } };
+const threeCheckIns = visualComparisonState([third, first, second]);
+assert.equal(threeCheckIns.baseline.id, "check-in-1", "visual baseline defaults to the earliest usable photo check-in");
+assert.equal(threeCheckIns.previous.id, "check-in-2", "previous is the immediately preceding usable check-in before latest");
+assert.equal(visualComparisonState([third, first, second], "2026-08-01").baseline.id, "check-in-2", "a photo check-in on the baseline date is preferred when available");
 
 const editor = fs.readFileSync("components/measurement-entry-editor.tsx", "utf8");
 const panel = fs.readFileSync("components/visual-progress-panel.tsx", "utf8");
@@ -86,6 +91,8 @@ assert.match(panel, /analysisMode/, "analysis mode avoids creating a competing p
 assert.match(panel, /Manage photos in Body/, "Progress directs photo management back to Body");
 assert.match(panel, /Optional\. Manual comparison stays available without AI\./, "manual comparison remains useful without optional AI");
 assert.match(panel, /Previous/, "Visual Progress presents baseline, previous and latest comparison context");
+assert.match(panel, /previous\?: BodyMeasurement/, "photo comparison accepts the immediate previous check-in");
+assert.match(panel, /No photo for this view\./, "missing individual photo views have an explicit state");
 assert.match(cleanup, /VISUAL_PHOTO_BUCKET/);
 assert.match(panel, /I agree and analyse/);
 assert.match(panel, /Only these paired photos will be sent/);

@@ -88,9 +88,10 @@ export function visualPhotoViews(checkIn: Pick<BodyMeasurement, "visualPhotos">)
   return views.filter((view) => Boolean(checkIn.visualPhotos?.[view]));
 }
 
-export function visualComparisonState(checkIns: BodyMeasurement[]) {
+export function visualComparisonState(checkIns: BodyMeasurement[], baselineDate?: string) {
   const photographed = photographedCheckIns(checkIns);
   if (!photographed.length) return { kind: "empty" as const, photographed };
   if (photographed.length === 1) return { kind: "single" as const, photographed };
-  return { kind: "ready" as const, photographed, baseline: photographed[0], latest: photographed.at(-1)! };
+  const baseline = (baselineDate && photographed.find((checkIn) => checkIn.date === baselineDate)) || photographed[0];
+  return { kind: "ready" as const, photographed, baseline, previous: photographed.at(-2)!, latest: photographed.at(-1)! };
 }

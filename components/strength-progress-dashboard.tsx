@@ -60,7 +60,7 @@ function StrengthLineChart({ points, weightUnit }: { points: StrengthHistoryEntr
   </div>;
 }
 
-type BodyAnalyticsMetric = Exclude<CanonicalBodyMetric, "hip">;
+type BodyAnalyticsMetric = CanonicalBodyMetric;
 type BodyAnalyticsRange = "30d" | "90d" | "6m" | "1y" | "all";
 type BodyAnalyticsPoint = { date: string; value: number; source: string };
 
@@ -68,7 +68,7 @@ const BODY_ANALYTICS_PRIMARY_METRICS: Array<{ id: BodyAnalyticsMetric; label: st
   { id: "weight", label: "Weight" }, { id: "waist", label: "Waist" }, { id: "bodyFat", label: "Body fat" }
 ];
 const BODY_ANALYTICS_SECONDARY_METRICS: Array<{ id: BodyAnalyticsMetric; label: string }> = [
-  { id: "neck", label: "Neck" }, { id: "chest", label: "Chest" }, { id: "leftUpperArm", label: "Left upper arm" }, { id: "rightUpperArm", label: "Right upper arm" }, { id: "leftThigh", label: "Left thigh" }, { id: "rightThigh", label: "Right thigh" }
+  { id: "neck", label: "Neck" }, { id: "chest", label: "Chest" }, { id: "hip", label: "Hips" }, { id: "leftUpperArm", label: "Left upper arm" }, { id: "rightUpperArm", label: "Right upper arm" }, { id: "leftThigh", label: "Left thigh" }, { id: "rightThigh", label: "Right thigh" }
 ];
 const BODY_ANALYTICS_METRICS: Array<{ id: BodyAnalyticsMetric; label: string }> = [
   { id: "weight", label: "Weight" }, { id: "waist", label: "Waist" }, { id: "bodyFat", label: "Body fat" },
@@ -86,6 +86,7 @@ function initialAssessmentMetricValue(state: AppState, metric: BodyAnalyticsMetr
   if (metric === "weight") return assessment.bodyWeightKg;
   if (metric === "waist") return assessment.waistCm;
   if (metric === "bodyFat") return assessment.bodyFatPct;
+  if (metric === "hip") return assessment.hipCm;
   if (metric === "chest") return assessment.chestCm;
   if (metric === "leftUpperArm") return assessment.leftUpperArmCm;
   if (metric === "rightUpperArm") return assessment.rightUpperArmCm;
