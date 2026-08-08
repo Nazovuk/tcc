@@ -36,6 +36,9 @@ assert.doesNotMatch(photoSlots, /Use rear camera/, "technical rear-camera wordin
 assert.match(photoSlots, /startCamera\(cameraChoiceView, "environment"\).*Use camera/, "the first camera action uses the main outward-facing camera");
 assert.match(photoSlots, /startCamera\(cameraChoiceView, "user"\).*Use selfie camera/, "the secondary camera action requests the user-facing camera");
 assert.match(photoSlots, /Choose photo from device/, "file-picker fallback remains available");
+assert.match(photoSlots, /setCameraChoiceView\(undefined\);[\s\S]*inputRefs\.current\[view\]\?\.click\(\)/, "choosing a device photo closes the source dialog before opening the picker");
+assert.match(photoSlots, /onRetake=\{\(\) => \{[\s\S]*setCameraRequest\(undefined\);[\s\S]*setCameraChoiceView\(targetView\)/, "retake returns to source selection for the same view");
+assert.match(photoSlots, /onClick=\{onRetake\}[^>]*>Retake/, "camera retake uses the shared source-selection flow");
 assert.match(photoSlots, /Camera permission was denied or the selected camera is unavailable/, "permission failure gives an actionable fallback");
 assert.match(photoSlots, /onChange\(\(current\) => \{[\s\S]*\[view\]: prepared/, "each selected file updates only its own view from current state");
 assert.match(photoSlots, /const targetView = cameraRequest\.view;[\s\S]*\[targetView\]: photo/, "each captured photo writes only the selected view");
