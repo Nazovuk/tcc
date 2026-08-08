@@ -75,7 +75,7 @@ assert.match(bodyUi, /grid-cols-2 gap-2 sm:grid-cols-4/, "Body Progress uses a m
 assert.match(bodyUi, /tcc-google-health-sync/, "Body Progress refetches after Google Health sync");
 const todayUi = require("node:fs").readFileSync("components/today-health-summary.tsx", "utf8");
 assert.match(todayUi, /measuredAt/, "Today weight displays the observed timestamp");
-assert.match(todayUi, /Updated \$\{clockTime/, "Today uses compact locale-aware Updated metadata");
+assert.match(todayUi, /Last synced \$\{clockTime/, "Today uses compact locale-aware Last synced metadata");
 assert.match(todayUi, /const \[canUseLocalTime, setCanUseLocalTime\] = useState\(false\)/, "Today Health holds timezone-sensitive metadata until after hydration");
 assert.match(todayUi, /useEffect\(\(\) => \{ setCanUseLocalTime\(true\); \}, \[\]\)/, "Today Health enables local-time rendering only after hydration");
 assert.match(todayUi, /clockTime\(snapshot\?\.syncedAt \|\| null, canUseLocalTime\)/, "Today Health summary uses the hydration-safe time formatter");

@@ -37,6 +37,16 @@ export async function latestGoogleHealthSnapshotDate(userId: string) {
   return data?.snapshot_date || null;
 }
 
+export async function readGoogleHealthSnapshots(userId: string, dates: string[]) {
+  if (!dates.length) return new Map<string, GoogleHealthDailySnapshot>();
+  const { data, error } = await createSupabaseAdminClient().from("google_health_daily_snapshots").select("snapshot_date, time_zone, steps, sleep_minutes, sleep_session_minutes, sleep_asleep_minutes, sleep_awake_minutes, sleep_calculation_method, resting_heart_rate, sleep_session_count, sleep_stages_available, synced_at").eq("user_id", userId).in("snapshot_date", dates);
+  if (error) throw new Error("Google Health snapshots could not be read.");
+  return new Map((data || []).map((row) => {
+    const snapshot = mapped(row as SnapshotRow);
+    return [snapshot.date, snapshot] as const;
+  }));
+}
+
 export async function latestGoogleHealthSyncAt(userId: string) {
   const { data, error } = await createSupabaseAdminClient().from("google_health_daily_snapshots").select("synced_at").eq("user_id", userId).order("synced_at", { ascending: false }).limit(1).maybeSingle();
   if (error) throw new Error("Google Health sync time could not be read.");

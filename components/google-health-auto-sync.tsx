@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { requestGoogleHealthSync } from "@/lib/google-health/client-sync";
+import { GOOGLE_HEALTH_FOREGROUND_INTERVAL_MS, requestGoogleHealthSync } from "@/lib/google-health/client-sync";
 
 function localToday() {
   const now = new Date();
@@ -16,13 +16,15 @@ export function GoogleHealthAutoSync({ selectedDate }: { selectedDate: string })
 
   useEffect(() => {
     const trigger = () => {
+      if (document.visibilityState !== "visible") return;
       if (selectedDateRef.current > localToday()) return;
       void requestGoogleHealthSync(false);
     };
     trigger();
-    const onVisibility = () => { if (document.visibilityState === "visible") trigger(); };
+    const onVisibility = () => trigger();
     const onFocus = () => trigger();
     const onConnected = () => trigger();
+    const interval = window.setInterval(trigger, GOOGLE_HEALTH_FOREGROUND_INTERVAL_MS);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onFocus);
     window.addEventListener("tcc-google-health-connected", onConnected);
@@ -30,6 +32,7 @@ export function GoogleHealthAutoSync({ selectedDate }: { selectedDate: string })
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("tcc-google-health-connected", onConnected);
+      window.clearInterval(interval);
     };
   }, []);
   return null;

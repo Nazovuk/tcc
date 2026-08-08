@@ -32,7 +32,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     await expect(page.getByRole("heading", { name: "Health" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sync now" })).toHaveCount(1);
-    await page.getByText(/Updated/).click();
+    await page.getByText(/Last synced/).click();
     await expect(page.getByText(/87\.6 kg/)).toBeVisible();
     await expect(page.getByText("Data source")).toBeVisible();
   });

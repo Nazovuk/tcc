@@ -1,6 +1,9 @@
 "use client";
 
-export const GOOGLE_HEALTH_FRESH_MS = 30 * 60_000;
+import { GOOGLE_HEALTH_FRESH_MS, isGoogleHealthFresh } from "./freshness";
+
+export { GOOGLE_HEALTH_FRESH_MS };
+export const GOOGLE_HEALTH_FOREGROUND_INTERVAL_MS = GOOGLE_HEALTH_FRESH_MS;
 export const GOOGLE_HEALTH_FAILURE_COOLDOWN_MS = 15 * 60_000;
 const LOCK_KEY = "tcc-google-health-sync-lock-v1";
 const FAILURE_KEY = "tcc-google-health-sync-failure-v1";
@@ -14,8 +17,8 @@ function storage() {
   try { return window.localStorage; } catch { return null; }
 }
 
-function hasFreshSync(lastHealthSyncAt?: string | null) {
-  return Boolean(lastHealthSyncAt && Date.now() - Date.parse(lastHealthSyncAt) < GOOGLE_HEALTH_FRESH_MS);
+export function shouldAutoSync(lastHealthSyncAt?: string | null, now = Date.now()) {
+  return !isGoogleHealthFresh(lastHealthSyncAt, now);
 }
 
 function failureCoolingDown() {
@@ -43,7 +46,7 @@ async function performSync(manual: boolean): Promise<GoogleHealthSyncResponse> {
     const statusResponse = await fetch("/api/google-health/status", { cache: "no-store" });
     if (!statusResponse.ok) return { success: false, state: "not-connected" };
     const status = await statusResponse.json() as { state?: string; lastHealthSyncAt?: string | null };
-    if (status.state !== "connected" || hasFreshSync(status.lastHealthSyncAt) || failureCoolingDown()) return { success: false, state: "skipped" };
+    if (status.state !== "connected" || !shouldAutoSync(status.lastHealthSyncAt) || failureCoolingDown()) return { success: false, state: "skipped" };
   }
   if (!acquireLock()) return { success: false, state: "locked" };
   try {

@@ -4,7 +4,7 @@ import { runGoogleHealthDataProof, type SleepSession, type SleepStage } from "./
 import { decryptGoogleHealthRefreshToken } from "./token-vault";
 import { readGoogleHealthConnection, markGoogleHealthConnection } from "./connection";
 import { refreshGoogleHealthAccessToken } from "./oauth";
-import { latestGoogleHealthSnapshotDate, upsertGoogleHealthSnapshots, type GoogleHealthDailySnapshot } from "./snapshots";
+import { latestGoogleHealthSnapshotDate, readGoogleHealthSnapshots, upsertGoogleHealthSnapshots, type GoogleHealthDailySnapshot } from "./snapshots";
 import { latestGoogleHealthWeightDate, upsertGoogleHealthWeightSamples } from "./weight-samples";
 
 type Category = "success" | "no-data" | "error";
@@ -108,11 +108,29 @@ export async function syncGoogleHealth(userId: string): Promise<GoogleHealthSync
   const steps = new Map(proof.steps.data.map((entry) => [entry.date, entry.steps]));
   const heartRate = new Map(proof.restingHeartRate.data.map((entry) => [entry.date, entry.beatsPerMinute]));
   const dates = new Set([...Array.from(steps.keys()), ...Array.from(sleep.keys()), ...Array.from(heartRate.keys())]);
-  const snapshots: GoogleHealthDailySnapshot[] = Array.from(dates).map((date) => ({ date, timeZone: proof.query.timeZone, steps: steps.get(date) ?? null, sleepMinutes: sleep.get(date)?.asleepMinutes ?? null, sleepSessionMinutes: sleep.get(date)?.sessionDurationMinutes ?? null, sleepAsleepMinutes: sleep.get(date)?.asleepMinutes ?? null, sleepAwakeMinutes: sleep.get(date)?.awakeMinutes ?? null, sleepCalculationMethod: sleep.get(date)?.calculationMethod ?? "unavailable", restingHeartRate: heartRate.get(date) ?? null, sleepSessionCount: sleep.get(date)?.sessionCount || 0, sleepStagesAvailable: sleep.has(date) ? sleep.get(date)!.stagesAvailable : null, syncedAt: new Date().toISOString() })).filter((snapshot) => snapshot.steps !== null || snapshot.sleepMinutes !== null || snapshot.restingHeartRate !== null);
   const categories = { steps: proof.steps.status === "error" ? "error" : proof.steps.status === "no-data" ? "no-data" : "success", sleep: proof.sleep.status === "error" ? "error" : proof.sleep.status === "no-data" ? "no-data" : "success", restingHeartRate: proof.restingHeartRate.status === "error" ? "error" : proof.restingHeartRate.status === "no-data" ? "no-data" : "success", weight: proof.weight.status === "error" ? "error" : proof.weight.status === "no-data" ? "no-data" : "success" } as const;
   const anySuccess = Object.values(categories).includes("success");
   const anyError = Object.values(categories).includes("error");
-  const count = await upsertGoogleHealthSnapshots(userId, snapshots);
+  const existingSnapshots = await readGoogleHealthSnapshots(userId, Array.from(dates));
+  const snapshots: GoogleHealthDailySnapshot[] = Array.from(dates).map((date) => {
+    const existing = existingSnapshots.get(date);
+    const snapshot = sleep.get(date);
+    return {
+      date,
+      timeZone: proof.query.timeZone,
+      steps: categories.steps === "error" ? existing?.steps ?? null : steps.get(date) ?? null,
+      sleepMinutes: categories.sleep === "error" ? existing?.sleepMinutes ?? null : snapshot?.asleepMinutes ?? null,
+      sleepSessionMinutes: categories.sleep === "error" ? existing?.sleepSessionMinutes ?? null : snapshot?.sessionDurationMinutes ?? null,
+      sleepAsleepMinutes: categories.sleep === "error" ? existing?.sleepAsleepMinutes ?? null : snapshot?.asleepMinutes ?? null,
+      sleepAwakeMinutes: categories.sleep === "error" ? existing?.sleepAwakeMinutes ?? null : snapshot?.awakeMinutes ?? null,
+      sleepCalculationMethod: categories.sleep === "error" ? existing?.sleepCalculationMethod || "unavailable" : snapshot?.calculationMethod ?? "unavailable",
+      restingHeartRate: categories.restingHeartRate === "error" ? existing?.restingHeartRate ?? null : heartRate.get(date) ?? null,
+      sleepSessionCount: categories.sleep === "error" ? existing?.sleepSessionCount || 0 : snapshot?.sessionCount || 0,
+      sleepStagesAvailable: categories.sleep === "error" ? existing?.sleepStagesAvailable ?? null : sleep.has(date) ? snapshot!.stagesAvailable : null,
+      syncedAt: new Date().toISOString()
+    };
+  }).filter((snapshot) => snapshot.steps !== null || snapshot.sleepMinutes !== null || snapshot.restingHeartRate !== null);
+  const count = anySuccess ? await upsertGoogleHealthSnapshots(userId, snapshots) : 0;
   const weightCount = await upsertGoogleHealthWeightSamples(userId, proof.weight.data.map((sample) => ({ ...sample, timeZone: proof.query.timeZone })));
   const state = !anySuccess ? "no-data" : anyError ? "partial" : "synced";
   console.info("[google-health] sync completed", { categories, days, records: count, state });

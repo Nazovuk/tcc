@@ -10,6 +10,8 @@ const {
 const { refreshGoogleHealthAccessToken } = require("../lib/google-health/oauth.ts");
 const { GOOGLE_HEALTH_PROOF_SCOPES } = require("../lib/google-health/client.ts");
 const { publicGoogleHealthConnectionStatus } = require("../lib/google-health/connection.ts");
+const { GOOGLE_HEALTH_FRESH_MS, GOOGLE_HEALTH_FOREGROUND_INTERVAL_MS, shouldAutoSync } = require("../lib/google-health/client-sync.ts");
+const { isGoogleHealthFresh } = require("../lib/google-health/freshness.ts");
 const { aggregateSleepByEndDate, syncDaysForLatestSnapshot } = require("../lib/google-health/sync.ts");
 
 const originalEnvironment = {
@@ -128,12 +130,32 @@ async function run() {
   assert.match(todayHealth, /No Google Health data for this date/, "Today has an intentional no-data state");
   assert.match(todayHealth, /Sleep calculation/, "Today discloses the sleep calculation method");
   const autoSync = fs.readFileSync("lib/google-health/client-sync.ts", "utf8");
-  assert.match(autoSync, /30 \* 60_000/, "automatic sync uses a thirty-minute freshness window");
+  assert.match(fs.readFileSync("lib/google-health/freshness.ts", "utf8"), /15 \* 60_000/, "automatic sync uses a fifteen-minute freshness window");
+  assert.match(autoSync, /GOOGLE_HEALTH_FOREGROUND_INTERVAL_MS/, "foreground refresh uses the shared interval constant");
+  assert.match(autoSync, /shouldAutoSync/, "automatic sync advances only when the last provider-backed sync is stale");
   assert.match(autoSync, /15 \* 60_000/, "automatic failures use a fifteen-minute cooldown");
+  const freshnessNow = Date.parse("2026-08-08T12:00:00.000Z");
+  assert.equal(GOOGLE_HEALTH_FRESH_MS, 15 * 60_000, "the automatic freshness window is fifteen minutes");
+  assert.equal(GOOGLE_HEALTH_FOREGROUND_INTERVAL_MS, 15 * 60_000, "the foreground interval is fifteen minutes");
+  assert.equal(shouldAutoSync("2026-08-08T11:46:00.000Z", freshnessNow), false, "a recent successful sync skips an automatic request");
+  assert.equal(shouldAutoSync("2026-08-08T11:45:00.000Z", freshnessNow), true, "an expired successful sync allows an automatic request");
+  assert.equal(shouldAutoSync(null, freshnessNow), true, "missing successful sync time allows the initial automatic request");
+  assert.equal(isGoogleHealthFresh("2026-08-08T11:46:00.000Z", freshnessNow), true, "Today treats a recent provider sync as fresh");
+  assert.equal(isGoogleHealthFresh("2026-08-08T11:30:00.000Z", freshnessNow), false, "Today exposes an expired provider sync as stale");
   assert.match(autoSync, /inFlight/, "automatic and manual sync requests share one in-flight promise");
   assert.match(autoSync, /LOCK_KEY/, "cross-tab sync uses an expiring local lock");
   assert.match(autoSync, /tcc-google-health-sync/, "successful sync dispatches the existing refresh event");
-  assert.match(fs.readFileSync("components/google-health-auto-sync.tsx", "utf8"), /visibilitychange/);
+  const autoComponent = fs.readFileSync("components/google-health-auto-sync.tsx", "utf8");
+  assert.match(autoComponent, /visibilitychange/);
+  assert.match(autoComponent, /setInterval\(trigger, GOOGLE_HEALTH_FOREGROUND_INTERVAL_MS\)/, "open foreground sessions refresh on a bounded interval");
+  assert.match(autoComponent, /clearInterval\(interval\)/, "foreground interval is cleaned up on unmount");
+  assert.match(todayHealth, /Last synced \$\{clockTime/, "Today labels provider freshness as Last synced");
+  assert.match(fs.readFileSync("app/api/google-health/daily/route.ts", "utf8"), /isGoogleHealthFresh/, "daily Health freshness uses the shared threshold");
+  const healthSync = fs.readFileSync("lib/google-health/sync.ts", "utf8");
+  assert.match(healthSync, /readGoogleHealthSnapshots/, "partial refreshes read existing snapshots before writing");
+  assert.match(healthSync, /categories\.steps === "error" \? existing\?\.steps/, "a failed steps refresh preserves its last valid value");
+  assert.match(healthSync, /const count = anySuccess \?/, "all-category failures do not advance snapshot freshness");
+  assert.match(healthPanel, />Last synced</, "Settings labels provider freshness as Last synced");
   assert.match(fs.readFileSync("app/api/google-health/sync/route.ts", "utf8"), /429/);
   console.log("google health connection tests passed");
 }
