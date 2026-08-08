@@ -1,0 +1,76 @@
+# TCC Product Rules
+
+This document is the canonical source of truth for stable TCC product semantics. Read it before changing or auditing product behaviour. If implementation, tests or older documentation disagree with these rules, report the conflict rather than silently redefining the product.
+
+## Workout Results
+
+- `Done` means the prescribed target was successfully completed.
+- `Fail` means the prescribed target was not successfully completed. It does not mean the exercise was skipped, that no work was performed, or that volume is zero.
+- A failed target may still have a lower reachable attempted load and a recorded performed/completed load.
+- TCC distinguishes target outcome, attempted load, performed load where known, training volume and progression history.
+- Failure history remains meaningful to progression. Repeated failures may reduce the next target where the current progression rules apply.
+
+## Volume
+
+- Volume represents actual performed work where that information exists.
+- A failed target may contribute real training volume.
+- Prescribed target load must not be silently presented as performed load.
+- Where per-set performance is unavailable, the UI must describe the result as an exercise-level or set-equivalent estimate rather than a precise load-volume measurement.
+
+## Progressive and Manual Modes
+
+- Progressive mode lets TCC determine increase, hold, decrease and deload decisions; equipment intelligence resolves the physically reachable resulting load.
+- Manual mode lets the user control target load. Automatic progression, regression and deload decisions are disabled.
+- Manual workout history still records actual performance. Manual target changes must not create fake workout or progression history.
+
+## Equipment and Load Display
+
+- Barbell: displayed load is total loaded barbell weight.
+- Smith machine: displayed load is total displayed load.
+- Dumbbell: displayed load is kilograms per dumbbell.
+- Selectorised machine and cable: displayed load is the selected stack value.
+- Plate-loaded machine: displayed load is total external plate load.
+- Exact reachable-load lists outrank generic increments.
+- Physical equipment mechanics determine reachable increases and decreases.
+- Historical loads are never rewritten because equipment intelligence improves.
+
+## Equipment Configuration
+
+Normal use must remain low-friction. Users must not be required to complete a complex equipment questionnaire. TCC owns built-in equipment and exercise intelligence; future user-specific differences may use simple overrides.
+
+## Body and Progress
+
+- `Body` is management and input. It owns baseline, targets, check-ins, measurement entry, edit/delete and progress-photo management.
+- `Progress -> Body` is analytics and interpretation. It owns trends, comparisons, recent check-in interpretation and Visual Progress comparison.
+- Progress must not duplicate Body management architecture.
+
+## Visual Progress
+
+- Front compares only with Front, Side with Side, and Back with Back.
+- Photos remain private.
+- Comparison state is derived from canonical check-ins and is not independently persisted.
+- Body manages photos; Progress interprets them.
+
+## Google Health
+
+- Google Health is optional.
+- `Last synced` means the last successful provider-backed persisted sync.
+- Render, local hydration, Cloud Sync or a failed provider request must not advance that timestamp.
+- Google Health data does not automatically imply recovery or readiness conclusions.
+
+## Recovery and Readiness
+
+TCC does not currently provide a deterministic recovery/readiness score. Sleep and resting-HR data must not be represented as a recovery model unless one is explicitly implemented. Training volume and failures may support cautious fatigue-risk language, not claims of measured recovery state.
+
+## AI and Weekly Coach
+
+- AI is optional; TCC CORE remains useful without an AI provider.
+- AI uses consented canonical evidence, remains grounded, does not invent dates, recovery status or health claims, and never silently modifies programmes.
+- Fallback, rejected or failed AI output must not become valid report history.
+- Weekly Coach is a compact projection of the latest valid, current, persisted, provider-origin AI Coach report. It must not use fallback output, failed regeneration, rejected responses or stale evidence.
+
+## Cloud and Product Philosophy
+
+- The normal user experience should not require users to understand sync queues, databases or storage providers.
+- AI remains BYOK where configured.
+- Prefer smart defaults, deterministic CORE algorithms, low configuration burden, data integrity, progressive disclosure, optional AI and minimum operating cost.

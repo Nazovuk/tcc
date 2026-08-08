@@ -12,7 +12,7 @@ Planned direct sets come from the active workout templates and show programme de
 
 Completed volume comes only from workout history in `AppState.sessions` for the selected local Monday-to-Sunday week. Planned but skipped work is not displayed as completed.
 
-Only `Done` results count as completed working sets. `Fail`, skipped, missing and undone exercises contribute zero completed sets.
+`Done` and `Fail` are different target outcomes, but `Fail` does not mean that no training occurred. A failed exercise may contribute performed work when that information is available. This audit currently reports exercise-level/set-equivalent volume because the session model does not store per-set repetitions or partial-set completion. Failed results therefore use the current documented fallback contribution and must not be described as successful target completion or as the prescribed load being performed.
 
 Warm-up sets are not counted because they are not stored in the programme definition.
 
@@ -87,7 +87,7 @@ The audit reads existing `tcc-state-v1` sessions, templates and progression stat
 ## Limitations
 
 - The app records exercise-level `Done` or `Fail`, not per-set reps, partial-set counts, soreness or pain.
-- A failed exercise counts as zero completed volume because the app cannot know how many productive sets were completed before the failure.
+- A failed exercise remains an attempted training result. When per-set performance is unavailable, the audit uses its exercise-level/set-equivalent fallback and does not claim that the prescribed target or load was successfully completed. If actual performed load is recorded, it remains distinguishable in workout history.
 - Historical programme changes are handled when the exercise ID still exists in the current programme. Retired unknown IDs are ignored.
 - Effective-set fractions are practical estimates, not direct measurements of muscle stimulus.
 

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 require("./register-typescript.cjs");
-const { normalizeVisualPhotos, normalizeVisualComparison, visualPhotoCount, photographedCheckIns, visualComparisonState } = require("../lib/visual-progress.ts");
+const { normalizeVisualPhotos, normalizeVisualComparison, visualPhotoCount, photographedCheckIns, visualComparisonEntries, visualComparisonState } = require("../lib/visual-progress.ts");
 const { privateCheckInPhotoUrl, storedVisualPhotos } = require("../lib/private-checkin-photos.ts");
 
 const photo = (id, view) => ({ view, storagePath: `user/${id}/${view}/opaque-file`, capturedAt: "2026-08-01T08:00:00.000Z", width: 1200, height: 1600, fileSizeBytes: 12000, mimeType: "image/jpeg", pose: "relaxed", lighting: "front-lit", cameraHeight: "mid", distance: "standard", framing: "full-body" });
@@ -26,12 +26,20 @@ assert.equal(visualComparisonState([]).kind, "empty");
 assert.equal(visualComparisonState([first]).kind, "single");
 assert.equal(visualComparisonState([first, second]).kind, "ready");
 assert.equal(visualComparisonState([first, second]).showBaseline, false, "two usable photo dates do not invent a Baseline position");
+assert.equal(visualComparisonState([first, second]).baseline, undefined, "without an explicit baseline, the earliest photo is not relabelled as Baseline");
 const third = { id: "check-in-3", date: "2026-08-10", bodyWeightKg: 78, waistCm: 87, createdAt: "2026-08-10T08:00:00.000Z", visualPhotos: { front: photo("check-in-3", "front"), side: photo("check-in-3", "side"), back: photo("check-in-3", "back") } };
 const threeCheckIns = visualComparisonState([third, first, second]);
-assert.equal(threeCheckIns.baseline.id, "check-in-1", "visual baseline defaults to the earliest usable photo check-in");
 assert.equal(threeCheckIns.previous.id, "check-in-2", "previous is the immediately preceding usable check-in before latest");
-assert.equal(visualComparisonState([third, first, second], "2026-08-01").baseline.id, "check-in-2", "a photo check-in on the baseline date is preferred when available");
-assert.equal(visualComparisonState([third, first, second]).showBaseline, true, "three usable photo dates expose Baseline, Previous and Latest");
+assert.equal(threeCheckIns.baseline, undefined, "three photos without an explicit baseline still expose only Previous and Latest");
+assert.equal(threeCheckIns.showBaseline, false, "three photos without an explicit baseline do not invent a Baseline position");
+const explicitBaseline = visualComparisonState([third, first, second], "check-in-1");
+assert.equal(explicitBaseline.baseline.id, "check-in-1", "an explicit baseline check-in is preserved");
+assert.equal(explicitBaseline.showBaseline, true, "an explicit distinct baseline exposes Baseline, Previous and Latest");
+assert.deepEqual(visualComparisonEntries(threeCheckIns).map(({ label, checkIn }) => [label, checkIn.id]), [["Previous", "check-in-2"], ["Latest", "check-in-3"]], "no-baseline comparisons use the immediate previous and latest check-ins");
+assert.deepEqual(visualComparisonEntries(explicitBaseline).map(({ label, checkIn }) => [label, checkIn.id]), [["Baseline", "check-in-1"], ["Previous", "check-in-2"], ["Latest", "check-in-3"]], "explicit comparisons keep three distinct positions");
+assert.equal(new Set(visualComparisonEntries(explicitBaseline).map(({ checkIn }) => checkIn.id)).size, 3, "comparison cards never duplicate a check-in");
+const afterDeletion = visualComparisonState([third, second]);
+assert.deepEqual(visualComparisonEntries(afterDeletion).map(({ label, checkIn }) => [label, checkIn.id]), [["Previous", "check-in-2"], ["Latest", "check-in-3"]], "deleting the oldest photo recalculates Previous and Latest without stale baseline state");
 
 const editor = fs.readFileSync("components/measurement-entry-editor.tsx", "utf8");
 const panel = fs.readFileSync("components/visual-progress-panel.tsx", "utf8");
@@ -99,6 +107,7 @@ assert.match(panel, /VisualProgressManagementSummary/, "Body receives a compact 
 assert.match(panel, /Manage photos in Body/, "Progress directs photo management back to Body");
 assert.match(panel, /Optional\. Manual comparison stays available without AI\./, "manual comparison remains useful without optional AI");
 assert.match(panel, /Previous/, "Visual Progress presents baseline, previous and latest comparison context");
+assert.match(panel, /visualComparisonEntries/, "comparison cards use the canonical distinct-position resolver");
 assert.match(panel, /previous\?: BodyMeasurement/, "photo comparison accepts the immediate previous check-in");
 assert.match(panel, /No photo for this view\./, "missing individual photo views have an explicit state");
 assert.match(cleanup, /VISUAL_PHOTO_BUCKET/);

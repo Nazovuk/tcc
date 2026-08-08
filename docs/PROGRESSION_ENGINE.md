@@ -1,5 +1,7 @@
 # Progression Engine
 
+Before changing or auditing progression behaviour, read `docs/TCC_PRODUCT_RULES.md`.
+
 Date: 2026-07-29
 
 ## User interaction
@@ -115,4 +117,4 @@ Each result stores the previous exercise progression and a full previous progres
 - TCC still does not record per-set reps, pain, or actual set quality.
 - Exercise equipment metadata is inferred from current exercises rather than fully authored per exercise.
 - Available load ladders are not yet modelled for every machine/cable/dumbbell.
-- The current app remains localStorage-only.
+- TCC remains local-first, with localStorage as the offline application cache and optional authenticated Cloud Sync for durable user-owned records. The product rules above remain authoritative for workout and progression semantics.

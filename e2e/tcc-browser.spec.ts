@@ -282,7 +282,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
-  test("Progress > Body compares three photo check-ins as Baseline, Previous, and Latest", async ({ page }) => {
+  test("Progress > Body compares three photo check-ins as Previous and Latest without a fake Baseline", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installBrowserFixture(page, stateWithThreePrivateProgressPhotos());
     await page.goto("/");
@@ -292,9 +292,9 @@ test.describe("TCC browser smoke and responsive quality", () => {
     const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
     await visualProgress.getByRole("button", { name: "Compare photos" }).click();
     const dialog = page.getByRole("dialog", { name: "Compare photos" });
-    await expect(dialog.getByText("Baseline · 2026-06-01", { exact: true })).toBeVisible();
     await expect(dialog.getByText("Previous · 2026-07-01", { exact: true })).toBeVisible();
     await expect(dialog.getByText("Latest · 2026-08-01", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/Baseline ·/, { exact: false })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Side" }).click();
     await expect(dialog.getByAltText("Previous Side progress photo")).toBeVisible();
     await assertNoHorizontalOverflow(page);

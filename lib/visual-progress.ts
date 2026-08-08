@@ -88,10 +88,35 @@ export function visualPhotoViews(checkIn: Pick<BodyMeasurement, "visualPhotos">)
   return views.filter((view) => Boolean(checkIn.visualPhotos?.[view]));
 }
 
-export function visualComparisonState(checkIns: BodyMeasurement[], baselineDate?: string) {
+export type VisualComparisonReadyState = {
+  kind: "ready";
+  photographed: BodyMeasurement[];
+  baseline?: BodyMeasurement;
+  previous: BodyMeasurement;
+  latest: BodyMeasurement;
+  showBaseline: boolean;
+};
+
+export type VisualComparisonEntry = {
+  label: "Baseline" | "Previous" | "Latest";
+  checkIn: BodyMeasurement;
+};
+
+export function visualComparisonState(checkIns: BodyMeasurement[], baselineCheckInId?: string): VisualComparisonReadyState | { kind: "empty"; photographed: BodyMeasurement[] } | { kind: "single"; photographed: BodyMeasurement[] } {
   const photographed = photographedCheckIns(checkIns);
   if (!photographed.length) return { kind: "empty" as const, photographed };
   if (photographed.length === 1) return { kind: "single" as const, photographed };
-  const baseline = (baselineDate && photographed.find((checkIn) => checkIn.date === baselineDate)) || photographed[0];
-  return { kind: "ready" as const, photographed, baseline, previous: photographed.at(-2)!, latest: photographed.at(-1)!, showBaseline: photographed.length >= 3 };
+  const previous = photographed.at(-2)!;
+  const latest = photographed.at(-1)!;
+  const baseline = baselineCheckInId ? photographed.find((checkIn) => checkIn.id === baselineCheckInId) : undefined;
+  const showBaseline = Boolean(baseline && baseline.id !== previous.id && baseline.id !== latest.id);
+  return { kind: "ready" as const, photographed, baseline, previous, latest, showBaseline };
+}
+
+export function visualComparisonEntries({ baseline, previous, latest, showBaseline }: Pick<VisualComparisonReadyState, "baseline" | "previous" | "latest" | "showBaseline">): VisualComparisonEntry[] {
+  const entries: VisualComparisonEntry[] = [];
+  if (showBaseline && baseline && baseline.id !== previous.id && baseline.id !== latest.id) entries.push({ label: "Baseline", checkIn: baseline });
+  if (previous.id !== latest.id) entries.push({ label: "Previous", checkIn: previous });
+  entries.push({ label: "Latest", checkIn: latest });
+  return entries;
 }
