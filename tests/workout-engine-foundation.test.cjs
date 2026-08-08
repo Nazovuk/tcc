@@ -4,7 +4,10 @@ const { workoutTemplates } = require("../data/seed.ts");
 const { createDefaultProgramme, createProgramme, programmeTrainingMode, programmeDraft, saveProgrammeWizard, workoutDayDrafts } = require("../lib/programme.ts");
 const { migratePackage2State } = require("../lib/state-migration.ts");
 const { applyProgressionResult, createResult, initialProgressionState, isWeightProgressionEligible, workingVolumeKg } = require("../lib/training.ts");
-const { equipmentTypeForExercise, getManualOverrideLoad, getNextReachableLoad } = require("../lib/equipment-intelligence.ts");
+const { equipmentTypeForExercise, getManualOverrideLoad, getNextReachableLoad, loadMetadataForExercise } = require("../lib/equipment-intelligence.ts");
+const { seededExerciseLoadMetadata } = require("../lib/exercise-load-catalogue.ts");
+const seededIds = new Set(workoutTemplates.flatMap((template) => template.exercises.map((exercise) => exercise.id)));
+assert.deepEqual([...seededIds].filter((id) => !seededExerciseLoadMetadata[id]), [], "every seeded exercise has explicit load metadata");
 const { reconcileProgressionFromHistory } = require("../lib/history-continuity.ts");
 
 const baseState = {
@@ -41,6 +44,23 @@ assert.equal(created.programmes[0].trainingMode, "manual", "new Manual mode is c
 assert.equal(created.activeProgrammeId, "manual-created", "first programme becomes active without a separate setting");
 
 const seatedRow = legacyProgramme.templates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "seated-row");
+assert.equal(seededExerciseLoadMetadata["bench-press"].displayedLoad, "total", "seeded Bench Press uses total barbell-load semantics");
+assert.equal(seededExerciseLoadMetadata["seated-row"].equipmentType, "selectorised-machine", "seeded Seated Row has explicit selectorised metadata");
+assert.equal(seededExerciseLoadMetadata["shoulder-press"].equipmentType, "selectorised-machine", "seeded Machine Shoulder Press has explicit selectorised metadata");
+assert.equal(seededExerciseLoadMetadata["lat-pulldown"].equipmentType, "selectorised-machine", "seeded Lat Pulldown has explicit selectorised metadata");
+assert.equal(seededExerciseLoadMetadata["db-curl"].displayedLoad, "per-dumbbell", "seeded Dumbbell Curl uses per-dumbbell semantics");
+assert.equal(seededExerciseLoadMetadata["lateral-raise"].equipmentType, "cable-stack", "seeded Cable Lateral Raise has explicit cable metadata");
+assert.equal(seededExerciseLoadMetadata.rdl.equipmentType, "barbell", "seeded Romanian Deadlift has explicit barbell metadata");
+assert.equal(seededExerciseLoadMetadata["leg-press"].equipmentType, "plate-loaded-machine", "seeded Leg Press has explicit plate-loaded metadata");
+assert.equal(seededExerciseLoadMetadata["bulgarian-split-squat"].equipmentType, "dumbbell-pair", "seeded Bulgarian Split Squat uses dumbbell-pair fallback semantics");
+assert.equal(seededExerciseLoadMetadata["chest-supported-row"].equipmentType, "selectorised-machine", "seeded Chest Supported Row keeps the selectorised family fallback");
+assert.equal(seededExerciseLoadMetadata["back-extension"].equipmentType, "fixed-weight", "seeded Back Extension keeps the safe fixed-weight fallback");
+assert.equal(seededExerciseLoadMetadata["standing-calf"].equipmentType, "selectorised-machine", "seeded Standing Calf Raise keeps the selectorised family fallback");
+assert.equal(seededExerciseLoadMetadata["seated-calf"].equipmentType, "selectorised-machine", "seeded Seated Calf Raise keeps the selectorised family fallback");
+assert.equal(seededExerciseLoadMetadata["single-leg-calf-pump"].equipmentType, "dumbbell-pair", "seeded Single-Leg Calf Pump uses its explicit dumbbell note");
+assert.equal(seededExerciseLoadMetadata["superset-arms"].equipmentType, "cable-stack", "seeded Arms Superset uses its explicit cable alternative");
+assert.equal(seededExerciseLoadMetadata["incline-walk-mon"].loadProgressionApplicable, false, "seeded cardio has explicit non-load metadata");
+assert.equal(seededExerciseLoadMetadata["chin-tuck"].loadProgressionApplicable, false, "seeded mobility has explicit non-load metadata");
 {
   assert.equal(getNextReachableLoad(80, seatedRow, "increase"), 85, "a selectorised machine does not inherit the legacy 2.5 kg micro-step");
   assert.equal(getNextReachableLoad(80, seatedRow, "increase", [70, 75, 80, 85, 90]), 85, "a Seated Row machine load list chooses the next reachable 85 kg step");
@@ -99,6 +119,7 @@ assert.equal(getNextReachableLoad(20, { ...dumbbell, loadMetadata: { displayedLo
 assert.equal(getNextReachableLoad(30, cable, "decrease", [20, 25, 30, 35]), 25, "known cable loads step down to the previous reachable load");
 assert.equal(getNextReachableLoad(80, { ...machineChestPress, loadMetadata: { displayedLoad: "stack", availableLoadsKg: [70, 80, 90, 100] } }, "increase"), 90, "coarse selectorised stacks do not invent intermediate loads");
 assert.equal(getNextReachableLoad(80, { ...cable, loadMetadata: { displayedLoad: "stack", availableLoadsKg: [70, 77.5, 80, 87.5] } }, "increase"), 87.5, "cable exact loads take precedence over the generic cable step");
+assert.equal(getNextReachableLoad(15, legacyProgramme.templates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "low-incline-cable-fly"), "increase"), 20, "cable metadata prevents a legacy 1.25 kg micro-step");
 assert.equal(getNextReachableLoad(80, { ...machineChestPress, loadMetadata: { displayedLoad: "total", smallestIncrementKg: 2.5, incrementMode: "per-loading-point", symmetricLoadingPoints: 2 } }, "increase"), 85, "bilateral plate-loaded machines apply the symmetric external-load increment");
 assert.equal(getNextReachableLoad(0, bodyweight, "increase"), 0, "bodyweight does not receive a kilogram target");
 assert.equal(workingVolumeKg(dumbbell, { targetWeightKg: 20, completedWeightKg: 20 }), 20 * dumbbell.targetSets * Number(dumbbell.targetReps.match(/\d+/)[0]), "dumbbell volume preserves the existing per-dumbbell displayed-load semantics");

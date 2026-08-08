@@ -75,8 +75,8 @@ delete global.indexedDB;
 
 const prepared = prepareCloudImport(fixture, "00000000-0000-4000-a000-000000000001", "Europe/London");
 const cloudPayloadFixture = JSON.stringify(prepared.cloudState.state_payload);
-assert.equal(cloudPayloadFixture.length, 40835, "the canonical cloud payload fixture includes the programme training mode");
-assert.equal(crypto.createHash("sha256").update(cloudPayloadFixture).digest("hex"), "7aadd37220efd6ca8fa2d494d3762a21148e143eb119cef225ab6fbc9e53b4a9", "persistence extraction does not change the serialized cloud payload");
+assert.equal(cloudPayloadFixture.length, 40810, "the canonical cloud payload fixture includes the programme training mode");
+assert.equal(crypto.createHash("sha256").update(cloudPayloadFixture).digest("hex"), "222f90ee83203c3d458a7b5f74f166369e7421cae57bdcb862fa79fac242c39e", "persistence extraction does not change the serialized cloud payload");
 assert.equal(prepared.cloudState.state_payload.programmes[0].trainingMode, "progressive", "the canonical cloud payload preserves the default training mode");
 assert.equal(prepared.cloudState.state_payload.userProfile.avatarDataUrl, fixture.userProfile.avatarDataUrl, "avatar is included in the canonical cloud payload");
 assert.equal(prepared.results[0].exercise_id, "leg-press", "legacy exercise IDs are canonicalised before upload");

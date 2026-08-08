@@ -1,4 +1,5 @@
 import type { EquipmentType, Exercise, ExerciseLoadMetadata } from "@/lib/types";
+import { seededLoadMetadata } from "@/lib/exercise-load-catalogue";
 
 export type ReachableLoadDirection = "increase" | "decrease" | "same";
 
@@ -21,8 +22,8 @@ function normalizedLoads(loads?: number[]): number[] {
     .map((load) => Number(load.toFixed(2))))).sort((a, b) => a - b);
 }
 
-function metadataFor(exercise: Pick<Exercise, "loadMetadata">): ExerciseLoadMetadata | undefined {
-  return exercise.loadMetadata;
+export function loadMetadataForExercise(exercise: Pick<Exercise, "id" | "loadMetadata">): ExerciseLoadMetadata | undefined {
+  return exercise.loadMetadata || seededLoadMetadata(exercise.id);
 }
 
 function metadataIncrementKg(metadata?: ExerciseLoadMetadata): number | undefined {
@@ -38,7 +39,8 @@ function metadataIncrementKg(metadata?: ExerciseLoadMetadata): number | undefine
 }
 
 export function equipmentTypeForExercise(exercise: Pick<Exercise, "id" | "name" | "type" | "muscleGroup" | "targetWeightKg" | "loadMetadata">): EquipmentType {
-  if (exercise.loadMetadata?.equipmentType) return exercise.loadMetadata.equipmentType;
+  const metadata = loadMetadataForExercise(exercise);
+  if (metadata?.equipmentType) return metadata.equipmentType;
   const name = exercise.name.toLowerCase();
   const id = exercise.id.toLowerCase();
   if (exercise.type === "cardio") return "cardio";
@@ -55,11 +57,12 @@ export function equipmentTypeForExercise(exercise: Pick<Exercise, "id" | "name" 
 
 export function equipmentIncrementKg(exercise: LoadAwareExercise): number {
   if (exercise.loadProgression === false) return 0;
-  const metadataIncrement = metadataIncrementKg(metadataFor(exercise));
+  const metadataIncrement = metadataIncrementKg(loadMetadataForExercise(exercise));
   if (metadataIncrement !== undefined) return metadataIncrement;
-  // Legacy selectorised-machine increments are not provenance for stack spacing.
+  // Legacy machine/cable increments are not provenance for stack spacing.
   // Without an authored reachable-load list, use the conservative category step.
-  if (equipmentTypeForExercise(exercise) === "selectorised-machine") return defaultIncrements["selectorised-machine"] || 0;
+  const family = equipmentTypeForExercise(exercise);
+  if (family === "selectorised-machine" || family === "cable-stack") return defaultIncrements[family] || 0;
   const explicit = Number(exercise.progressionRule.incrementKg);
   if (Number.isFinite(explicit) && explicit > 0) return explicit;
   return defaultIncrements[equipmentTypeForExercise(exercise)] || 0;
@@ -74,7 +77,7 @@ export function getNextReachableLoad(
 ): number {
   const current = Number.isFinite(currentLoad) ? Math.max(0, currentLoad) : 0;
   if (direction === "same" || exercise.loadProgression === false) return Number(current.toFixed(2));
-  const loads = normalizedLoads(availableLoadsKg ?? exercise.loadMetadata?.availableLoadsKg);
+  const loads = normalizedLoads(availableLoadsKg ?? loadMetadataForExercise(exercise)?.availableLoadsKg);
   if (loads.length) {
     const candidates = direction === "increase" ? loads.filter((load) => load > current) : loads.filter((load) => load < current);
     if (candidates.length) return direction === "increase" ? candidates[0] : candidates[candidates.length - 1];
@@ -103,7 +106,7 @@ export function getManualOverrideLoad(
   availableLoadsKg?: number[]
 ): number {
   const current = Number.isFinite(currentLoad) ? Math.max(0, currentLoad) : 0;
-  const authoredLoads = normalizedLoads(exercise.loadMetadata?.availableLoadsKg);
+  const authoredLoads = normalizedLoads(loadMetadataForExercise(exercise)?.availableLoadsKg);
   if (authoredLoads.length) return getNextReachableLoad(current, exercise, direction, authoredLoads);
   const loads = normalizedLoads(availableLoadsKg);
   const hasCandidate = direction === "increase"

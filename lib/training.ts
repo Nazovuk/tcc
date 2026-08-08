@@ -15,7 +15,7 @@ import {
   VolumeAuditItem,
   WorkoutTemplate
 } from "@/lib/types";
-import { equipmentIncrementKg, equipmentTypeForExercise, getNextReachableLoad } from "@/lib/equipment-intelligence";
+import { equipmentIncrementKg, equipmentTypeForExercise, getNextReachableLoad, loadMetadataForExercise } from "@/lib/equipment-intelligence";
 
 export const dayKeys: DayKey[] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -82,7 +82,8 @@ export function isWeightProgressionEligible(exercise: Exercise): boolean {
   if (exercise.loadProgression === false) return false;
   if (exercise.type === "cardio" || exercise.muscleGroup === "recovery") return false;
   if (exercise.targetWeightKg <= 0) return false;
-  return exercise.progressionRule.incrementKg > 0 || Boolean(exercise.loadMetadata?.availableLoadsKg?.length || exercise.loadMetadata?.smallestIncrementKg) || isSaturdayPumpExercise(exercise);
+  if (loadMetadataForExercise(exercise)?.loadProgressionApplicable === false && !isSaturdayPumpExercise(exercise)) return false;
+  return exercise.progressionRule.incrementKg > 0 || Boolean(loadMetadataForExercise(exercise)?.availableLoadsKg?.length || loadMetadataForExercise(exercise)?.smallestIncrementKg) || isSaturdayPumpExercise(exercise);
 }
 
 /** A completed external load can be useful in Strength history even without auto-progression. */
@@ -103,8 +104,9 @@ function rangeLoads(min: number, max: number, step: number): number[] {
 }
 
 function inferredAvailableLoadsKg(exercise: Exercise): number[] | undefined {
-  if (exercise.loadMetadata?.availableLoadsKg?.length) {
-    return Array.from(new Set(exercise.loadMetadata.availableLoadsKg
+  const metadataLoads = loadMetadataForExercise(exercise)?.availableLoadsKg;
+  if (metadataLoads?.length) {
+    return Array.from(new Set(metadataLoads
       .filter((load) => Number.isFinite(load) && load >= 0)
       .map((load) => Number(load.toFixed(2))))).sort((a, b) => a - b);
   }

@@ -65,6 +65,7 @@ export interface ProgressionRule {
 export interface ExerciseLoadMetadata {
   equipmentType?: EquipmentType;
   displayedLoad?: "total" | "per-dumbbell" | "stack";
+  loadProgressionApplicable?: boolean;
   availableLoadsKg?: number[];
   smallestIncrementKg?: number;
   incrementMode?: LoadIncrementMode;
