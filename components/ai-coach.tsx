@@ -168,6 +168,8 @@ export function AICoachProgressPanel({
   const [showHistory, setShowHistory] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [regenerationError, setRegenerationError] = useState("");
+  const [isRegeneration, setIsRegeneration] = useState(false);
   const [notice, setNotice] = useState("");
   const [transientReport, setTransientReport] = useState<AICoachReport>();
   const [photoMode, setPhotoMode] = useState<PhotoComparisonMode>("previous");
@@ -229,6 +231,7 @@ export function AICoachProgressPanel({
 
   function beginAnalysis(forceRefresh = false) {
     setError("");
+    setRegenerationError("");
     setNotice("");
     const decision = decideAICoachRun(
       state.aiCoach,
@@ -252,12 +255,14 @@ export function AICoachProgressPanel({
       setNotice("Cached report: the selected evidence, provider, model and report contract are unchanged. No API call was made.");
       return;
     }
+    setIsRegeneration(Boolean(latest) && (forceRefresh || decision.kind === "confirm-regeneration"));
     setShowConsent(true);
   }
 
   async function confirmAnalysis() {
     setLoading(true);
     setError("");
+    setRegenerationError("");
     setNotice("");
     setShowConsent(false);
     setState((current) => ({
@@ -293,10 +298,15 @@ export function AICoachProgressPanel({
           refreshProviderReadiness();
           return;
         }
-        setError(result.message);
+        if (isRegeneration && latest) {
+          setRegenerationError("New analysis could not be generated. Your previous report is still shown.");
+        } else {
+          setError(result.message);
+        }
         return;
       }
       setTransientReport(result.report);
+      setRegenerationError("");
       setState((current) => ({
         ...current,
         aiCoach: saveAICoachReport(current.aiCoach, result.report)
@@ -310,7 +320,11 @@ export function AICoachProgressPanel({
       );
       setShowFullReport(true);
     } catch {
-      setError("AI analysis failed. The previous valid report remains available.");
+      if (isRegeneration && latest) {
+        setRegenerationError("New analysis could not be generated. Your previous report is still shown.");
+      } else {
+        setError("AI analysis failed. The previous valid report remains available.");
+      }
     } finally {
       setLoading(false);
     }
@@ -418,6 +432,7 @@ export function AICoachProgressPanel({
       {preferences.enabled ? <details className="mt-3 rounded-md bg-night/45 p-3 text-sm text-white/60"><summary className="cursor-pointer font-semibold text-aqua">Data used for this analysis</summary><div className="mt-3 space-y-2"><div className="grid grid-cols-2 gap-2 text-xs">{[["Body measurements", preferences.includeBodyMeasurements], ["Workout history", preferences.includeWorkoutHistory], ["Weekly volume", preferences.includeWeeklyVolumeAudit], ["Check-in notes", preferences.includeCheckInNotes], ["Progress photos", preferences.includeProgressPhotos]].map(([label, included]) => <div key={String(label)} className="flex items-center justify-between gap-2 rounded-md bg-night/50 px-3 py-2"><span>{label}</span><span className={included ? "text-moss" : "text-white/40"}>{included ? "Included" : "Excluded"}</span></div>)}</div>{preferences.includeProgressPhotos ? hasComparablePhotos ? <PhotoSelectionControls state={state} mode={photoMode} setMode={setPhotoMode} baselineCheckInId={baselineCheckInId} setBaselineCheckInId={setBaselineCheckInId} comparability={photoSelection.comparability} matchedViews={photoSelection.matchedViews} limitations={photoSelection.limitations} /> : <p className="rounded-md bg-night/50 p-3 text-xs">No comparable progress photos are available yet.</p> : null}</div></details> : null}
 
       {error ? <p className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember">{error}</p> : null}
+      {regenerationError ? <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember"><p>{regenerationError}</p><button type="button" onClick={() => setRegenerationError("")} className="tcc-focus shrink-0 rounded px-2 py-1 text-xs font-bold text-ember">Dismiss</button></div> : null}
       {notice ? <p className="mt-3 rounded-md border border-moss/25 bg-moss/10 p-3 text-sm text-moss">{notice}</p> : null}
 
       <div className="mt-4 flex flex-wrap gap-2">

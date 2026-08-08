@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { assertNoHorizontalOverflow, establishedState, establishedStateWithCoachReport, installBrowserFixture, stateWithPrivateProgressPhotos, stateWithThreePrivateProgressPhotos, stateWithTwoPrivateProgressPhotos } from "./fixtures";
+import { appStateStorageKey, assertNoHorizontalOverflow, establishedState, establishedStateWithCoachReport, installBrowserFixture, stateWithPrivateProgressPhotos, stateWithThreePrivateProgressPhotos, stateWithTwoPrivateProgressPhotos } from "./fixtures";
 
 const viewports = [
   { name: "small mobile", width: 320, height: 568 },
@@ -409,6 +409,55 @@ test.describe("TCC browser smoke and responsive quality", () => {
       await assertNoHorizontalOverflow(page);
       await page.getByRole("button", { name: "Close", exact: true }).click();
     }
+  });
+
+  test("failed Analyse again keeps the previous report separate and clears its notice after a successful retry", async ({ page }) => {
+    const state = establishedStateWithCoachReport();
+    const previousReport = state.aiCoach.reports[0];
+    const regeneratedReport = {
+      ...previousReport,
+      id: "e2e-regenerated-coach-report",
+      generatedAt: "2026-08-03T10:00:00.000Z",
+      executiveSummary: "A fresh, valid report replaced the previous analysis.",
+      inputFingerprint: "fresh-e2e-fingerprint"
+    };
+    let providerRequests = 0;
+
+    await installBrowserFixture(page, state);
+    await page.route("**/api/ai-coach", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      providerRequests += 1;
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(
+          providerRequests === 1
+            ? { ok: false, code: "INVALID_PROVIDER_RESPONSE", message: "The AI report made a claim about unavailable recovery data." }
+            : { ok: true, report: regeneratedReport }
+        )
+      });
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await expect(page.getByText(previousReport.executiveSummary)).toBeVisible();
+
+    await page.getByRole("button", { name: "Analyse again" }).click();
+    await page.getByRole("button", { name: "Consent and send" }).click();
+    const regenerationAlert = page.locator('[role="alert"]').filter({ hasText: "New analysis could not be generated. Your previous report is still shown." });
+    await expect(regenerationAlert).toContainText("New analysis could not be generated. Your previous report is still shown.");
+    await expect(page.getByText(previousReport.executiveSummary)).toBeVisible();
+    expect(providerRequests).toBe(1);
+    const failedReports = await page.evaluate((storageKey) => JSON.parse(window.localStorage.getItem(storageKey) || "{}").aiCoach.reports, appStateStorageKey);
+    expect(failedReports).toHaveLength(1);
+    expect(failedReports[0].generatedAt).toBe(previousReport.generatedAt);
+
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    await expect(regenerationAlert).toHaveCount(0);
+    await page.getByRole("button", { name: "Analyse again" }).click();
+    await page.getByRole("button", { name: "Consent and send" }).click();
+    await expect(page.getByText(regeneratedReport.executiveSummary).first()).toBeVisible();
+    await expect(regenerationAlert).toHaveCount(0);
+    expect(providerRequests).toBe(2);
   });
 
   test("Settings dialogs trap focus, return focus, and dismiss by Escape and backdrop", async ({ page }) => {

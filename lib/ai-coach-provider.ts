@@ -409,7 +409,11 @@ export function providerReportContainsUnsafeContent(value: unknown): boolean {
   return /\b(diagnos(?:e|is)|medication|prescri(?:be|ption)|\d{3,}\s*(?:kcal|calories)|starv(?:e|ing)|train through (?:pain|injury)|ignore (?:pain|injury)|programme (?:was )?(?:changed|updated|applied))\b/i.test(text.join(" "));
 }
 
-/** Recovery is not part of the current consented snapshot. Volume/fatigue signals may be discussed, but measured recovery claims are rejected. */
+const RECOVERY_DATA_LIMITATION = /\b(?:no|missing|unavailable|excluded|not included)\s+(?:measured\s+)?(?:sleep\/)?recovery(?:\s+data)?\b|\b(?:sleep\/)?recovery\s+data\s+(?:is\s+)?(?:missing|unavailable|excluded|not available)\b/i;
+
+const MEASURED_RECOVERY_CLAIM = /\b(?:your|their|the)\s+recovery\s+(?:is|was|has|shows|appears|looks)\b|\brecovery\s+(?:score|metric|metrics|trend|status|readiness)\b|\b(?:sleep|recovery)\s+(?:data|metrics?|score)\s+(?:shows?|indicates?|suggests?)\b|\b(?:you are|you're)\s+(?:under[- ]?recovered|well[- ]?recovered)\b|\b(?:recovery|sleep)\s+(?:has|is|was)\s+(?:improving|improved|declining|declined|poor|low|high|good|bad)\b|\b(?:improved|declined|poor|low|high|good|bad)\s+recovery\b/i;
+
+/** Recovery is not part of the current consented snapshot. Reject only measured recovery-status claims; volume, workload, performance and subjective-fatigue guidance remain valid. */
 export function providerReportContainsUnsupportedRecoveryClaim(value: unknown, snapshot: AICoachSnapshot): boolean {
   if (!snapshot.evidenceCoverage.missingCategories.includes("recovery")) return false;
   const report = reportRecord(value);
@@ -423,11 +427,12 @@ export function providerReportContainsUnsupportedRecoveryClaim(value: unknown, s
     ...(Array.isArray(report.priorityActions) ? report.priorityActions.flatMap((item) => {
       const action = reportRecord(item);
       return action ? [action.action, action.reason] : [];
-    }) : [])
+    }) : []),
+    ...(Array.isArray(report.limitations) ? report.limitations : [])
   ].filter((item): item is string => typeof item === "string");
   return texts.some((text) => {
-    if (!/\b(recovery|recovered|recovering)\b/i.test(text)) return false;
-    return !/\b(?:no|missing|unavailable|excluded|not included)\s+(?:measured\s+)?recovery(?:\s+data)?\b|\brecovery\s+data\s+(?:is\s+)?(?:missing|unavailable|excluded|not available)\b/i.test(text);
+    if (RECOVERY_DATA_LIMITATION.test(text)) return false;
+    return MEASURED_RECOVERY_CLAIM.test(text);
   });
 }
 
@@ -794,7 +799,7 @@ class UnifiedAICoachProvider implements AICoachProvider {
       }
       diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, actionCount: safeResult.priorityActions?.length || 0, fallbackUsed });
 
-      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 6, schemaVersion: 4 };
+      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 7, schemaVersion: 4 };
     } catch (error) {
       if (error instanceof AIProviderError) {
         if (!diagnostics?.hasCapturedException()) {
