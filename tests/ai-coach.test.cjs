@@ -10,12 +10,15 @@ const {
   decideAICoachRun,
   deleteAICoachHistory,
   fingerprintCoachInput,
+  highestPriorityAICoachAction,
   isAICoachReport,
   isAICoachReportContent,
   normalizeAICoachState,
+  latestAICoachReport,
   providerReportIsSafeAndGrounded,
   reportForFingerprint,
   reportUsesOnlySnapshotEvidence,
+  nextAICoachReviewDate,
   saveAICoachReport
 } = require("../lib/ai-coach.ts");
 const { defaultMetrics, defaultSettings, workoutTemplates } = require("../data/seed.ts");
@@ -112,6 +115,8 @@ function session(date, status = "done") {
   const withoutNotes = buildAICoachSnapshot(current, current.aiCoach.preferences, new Date(2026, 6, 29));
   assert.equal(withoutNotes.checkIns.at(-1).notes, undefined, "unselected notes must not be sent");
   assert.equal(withoutNotes.currentPeriod.completedWorkouts, 1);
+  assert.equal(nextAICoachReviewDate("2026-08-08"), "2026-08-15", "weekly review date is seven calendar days after period end");
+  assert.equal(highestPriorityAICoachAction([{ priority: "Low", id: "low" }, { priority: "High", id: "high" }, { priority: "Medium", id: "medium" }]).id, "high", "Today selects the highest-priority surviving action");
   assert.match(JSON.stringify(withoutNotes), /Recovery data is excluded/);
   assert.doesNotMatch(JSON.stringify(withoutNotes), /restingHeartRate|stepCount|googleHealth/i);
   assert.ok(withoutNotes.evidenceCatalog.length <= 32, "evidence window is bounded");
@@ -166,6 +171,7 @@ function session(date, status = "done") {
   const stored = saveAICoachReport(current.aiCoach, report);
   assert.equal(reportForFingerprint(stored, fingerprint).id, report.id);
   assert.equal(deleteAICoachHistory(stored).reports.length, 0);
+  assert.equal(latestAICoachReport(normalizeAICoachState({ reports: [{ ...report, reportOrigin: "fallback" }] })), undefined, "fallback reports cannot become the persisted Weekly Coach source");
 
   const noHistory = {
     ...current.aiCoach,
@@ -238,6 +244,17 @@ function session(date, status = "done") {
   });
   const snapshot = buildAICoachSnapshot(current, current.aiCoach.preferences, new Date(2026, 7, 2));
   assert.deepEqual(snapshot.initialAssessment, { measurementDate: "2026-05-01", weightKg: 87, waistCm: 94 }, "AI context labels the starting assessment separately from check-ins");
+  assert.deepEqual(snapshot.longerTrend.weightComparison, {
+    startDate: "2026-05-01",
+    startWeightKg: 87,
+    startSource: "initial-assessment",
+    endDate: "2026-07-29",
+    endWeightKg: 84.5,
+    endSource: "manual-check-in",
+    semantics: "first-valid-weight-observation-to-latest-valid-weight-observation"
+  }, "weight change uses the first valid unified observation and latest valid observation");
+  assert.match(snapshot.evidenceCatalog.find((item) => item.id === "body:weight-start").label, /2026-05-01/);
+  assert.match(snapshot.evidenceCatalog.find((item) => item.id === "body:weight-latest").label, /2026-07-29/);
 }
 
 {

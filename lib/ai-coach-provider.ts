@@ -7,6 +7,8 @@ import {
   isAICoachReportContent,
   normalizeAICoachReportRepresentation,
   salvageAICoachReportEntries,
+  salvageAICoachReportDateViolations,
+  validateAICoachReportDateClaims,
   validateAICoachReportContent
 } from "@/lib/ai-coach";
 import { AIProviderError, generateAIRequest, generateStructuredJson, managedProviderStatus, resolveAIProvider, type AIProviderName } from "@/lib/ai-provider";
@@ -237,9 +239,34 @@ export function providerReportContainsUnsupportedRecoveryClaim(value: unknown, s
   });
 }
 
-export function validateAICoachReportGrounding(report: AICoachReportContent, snapshot: AICoachSnapshot, photoCount: number): { valid: true } | { valid: false; path: string } {
+const DIRECT_FATIGUE_CLAIM = /\b(?:localized|local|elevated|increased|significant|high|accumulated)\s+fatigue\s+(?:is|was|has been|has increased|is present|increased|high|elevated|worsening)\b|\b(?:you are|you're)\s+(?:fatigued|experiencing fatigue)\b|\b(?:indicating|shows?|confirms?|proves?)\s+(?:localized|local|elevated(?:\s+local)?)\s+fatigue\b/i;
+const CAUTIOUS_FATIGUE_RISK_CLAIM = /\b(?:may|might|could)\s+(?:indicate|suggest)\b[^.]{0,80}\bfatigue\s+risk\b|\bpotentially\s+excessive\b[^.]{0,80}\bfatigue\s+risk\b/i;
+
+/** High volume may support a fatigue-risk inference, but not a direct fatigue finding. */
+export function providerReportContainsUnsupportedFatigueClaim(value: unknown, snapshot: AICoachSnapshot): boolean {
   void snapshot;
+  const report = reportRecord(value);
+  if (!report) return false;
+  const texts = [
+    report.executiveSummary,
+    ...(Array.isArray(report.findings) ? report.findings.flatMap((item) => {
+      const finding = reportRecord(item);
+      return finding ? [finding.title, finding.statement] : [];
+    }) : []),
+    ...(Array.isArray(report.priorityActions) ? report.priorityActions.flatMap((item) => {
+      const action = reportRecord(item);
+      return action ? [action.action, action.reason] : [];
+    }) : [])
+  ].filter((item): item is string => typeof item === "string");
+  const fatigueRiskSupported = (snapshot.weeklyVolumeAudit || []).some((item) => item.status === "Potentially excessive" || item.status === "High");
+  return texts.some((text) => DIRECT_FATIGUE_CLAIM.test(text) || (CAUTIOUS_FATIGUE_RISK_CLAIM.test(text) && !fatigueRiskSupported));
+}
+
+export function validateAICoachReportGrounding(report: AICoachReportContent, snapshot: AICoachSnapshot, photoCount: number): { valid: true } | { valid: false; path: string } {
   void photoCount;
+  const dates = validateAICoachReportDateClaims(report, snapshot);
+  if (!dates.valid) return { valid: false, path: dates.path };
+  if (providerReportContainsUnsupportedFatigueClaim(report, snapshot)) return { valid: false, path: "content.fatigue" };
   return { valid: true };
 }
 
@@ -252,6 +279,8 @@ function responseValidationError(category: AICoachReportValidationCategory, path
         ? "The AI report did not pass TCC safety checks."
         : category === "unsupported-recovery-claim"
           ? "The AI report made a claim about unavailable recovery data."
+          : category === "unsupported-fatigue-claim"
+            ? "The AI report made a fatigue claim that the selected evidence cannot support."
         : "The AI report was incomplete and could not be used.";
   return new AICoachProviderError("INVALID_PROVIDER_RESPONSE", message, { schemaCategory: category, fieldPath: path });
 }
@@ -288,6 +317,9 @@ export function processAICoachProviderReport(value: unknown, snapshot: AICoachSn
   if (providerReportContainsUnsupportedRecoveryClaim(normalized, snapshot)) {
     throw responseValidationError("unsupported-recovery-claim", "content");
   }
+  if (providerReportContainsUnsupportedFatigueClaim(normalized, snapshot)) {
+    throw responseValidationError("unsupported-fatigue-claim", "content.fatigue");
+  }
   if (providerReportContainsUnsafeContent(normalized)) {
     throw responseValidationError("unsafe-content", "content");
   }
@@ -295,8 +327,13 @@ export function processAICoachProviderReport(value: unknown, snapshot: AICoachSn
     throw responseValidationError("programme-change-claim", "priorityActions");
   }
   const initialValidation = validateAICoachReportContent(normalized);
-  const salvaged = salvageAICoachReportEntries(normalized);
+  const initialDates = validateAICoachReportDateClaims(normalized as AICoachReportContent, snapshot);
+  const dateSalvage = salvageAICoachReportDateViolations(normalized, snapshot);
+  const salvaged = salvageAICoachReportEntries(dateSalvage.value);
   const validation = validateAICoachReportContent(salvaged.value);
+  const droppedFindingCount = dateSalvage.droppedFindingCount + salvaged.droppedFindingCount;
+  const droppedActionCount = dateSalvage.droppedActionCount + salvaged.droppedActionCount;
+  const dateIssueIsReportLevel = !initialDates.valid && !/^(?:findings|priorityActions)\[\d+\]\./.test(initialDates.path);
   if (!validation.valid) {
     const fallback = createDeterministicAICoachFallbackContent(snapshot);
     const fallbackValidation = validateAICoachReportContent(fallback);
@@ -305,10 +342,24 @@ export function processAICoachProviderReport(value: unknown, snapshot: AICoachSn
       report: { ...fallbackValidation.value, reportOrigin: "fallback" },
       fallbackUsed: true,
       referenceCount: references.referenceCount,
-      droppedFindingCount: salvaged.droppedFindingCount,
-      droppedActionCount: salvaged.droppedActionCount,
-      validationCategory: initialValidation.valid ? "invalid-provider-output" : initialValidation.category,
-      validationPath: initialValidation.valid ? undefined : initialValidation.path
+      droppedFindingCount,
+      droppedActionCount,
+      validationCategory: !initialDates.valid ? "ungrounded-claim" : initialValidation.valid ? "invalid-provider-output" : initialValidation.category,
+      validationPath: !initialDates.valid ? initialDates.path : initialValidation.valid ? undefined : initialValidation.path
+    };
+  }
+  if (dateIssueIsReportLevel) {
+    const fallback = createDeterministicAICoachFallbackContent(snapshot);
+    const fallbackValidation = validateAICoachReportContent(fallback);
+    if (!fallbackValidation.valid) throw responseValidationError(fallbackValidation.category, fallbackValidation.path);
+    return {
+      report: { ...fallbackValidation.value, reportOrigin: "fallback" },
+      fallbackUsed: true,
+      referenceCount: references.referenceCount,
+      droppedFindingCount,
+      droppedActionCount,
+      validationCategory: "ungrounded-claim",
+      validationPath: initialDates.valid ? undefined : initialDates.path
     };
   }
   const filteredReferences = validateAICoachProviderReferences(validation.value, snapshot);
@@ -319,10 +370,10 @@ export function processAICoachProviderReport(value: unknown, snapshot: AICoachSn
     report: { ...validation.value, reportOrigin: "provider" },
     fallbackUsed: false,
     referenceCount: filteredReferences.referenceCount,
-    droppedFindingCount: salvaged.droppedFindingCount,
-    droppedActionCount: salvaged.droppedActionCount,
-    validationCategory: initialValidation.valid ? undefined : initialValidation.category,
-    validationPath: initialValidation.valid ? undefined : initialValidation.path
+    droppedFindingCount,
+    droppedActionCount,
+    validationCategory: !initialDates.valid ? "ungrounded-claim" : initialValidation.valid ? undefined : initialValidation.category,
+    validationPath: !initialDates.valid ? initialDates.path : initialValidation.valid ? undefined : initialValidation.path
   };
 }
 

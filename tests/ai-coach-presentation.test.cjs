@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 require("./register-typescript.cjs");
 
 const {
@@ -27,5 +28,12 @@ assert.equal(explanation, "Moderate confidence · Training and body data availab
 assert.equal(isActionableAICoachAction("Keep your current 5-session schedule next week."), true);
 assert.equal(isActionableAICoachAction("Do not increase shoulder volume this week."), true);
 assert.equal(isActionableAICoachAction("Monitor progress."), false);
+
+const page = fs.readFileSync("app/page.tsx", "utf8");
+const todayCard = fs.readFileSync("components/ai-coach.tsx", "utf8");
+assert.match(page, /latestCoachReport\.reportOrigin === "provider"/, "Today only projects provider-origin reports");
+assert.match(page, /latestCoachReport\.inputFingerprint === coachFingerprint/, "Today rejects reports whose selected evidence changed");
+assert.match(todayCard, /highestPriorityAICoachAction\(reportActions\(report\)\)/, "Weekly Coach selects a deterministic highest-priority action");
+assert.match(todayCard, /nextAICoachReviewDate\(report\.periodEnd\)/, "Weekly Coach next review is derived from the report period end");
 
 console.log("AI Coach presentation tests passed");

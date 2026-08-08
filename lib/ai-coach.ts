@@ -1,6 +1,7 @@
 import { attemptedWorkingWeight, completedWorkingWeight, localWeekBounds, volumeAudit } from "@/lib/training";
 import { checkInsAsLegacyMetrics, bodyCheckIns } from "@/lib/body-checkins";
 import { unifiedWeightTimeline } from "@/lib/body-timeline";
+import type { BodyWeightObservation } from "@/lib/body-weight";
 import type { AIProviderReadinessState } from "@/lib/ai-provider-readiness";
 import {
   AICoachConfidence,
@@ -132,6 +133,15 @@ export interface AICoachSnapshot {
     firstCheckInDate?: string;
     latestCheckInDate?: string;
     weightChangeKg?: number;
+    weightComparison?: {
+      startDate: string;
+      startWeightKg: number;
+      startSource: BodyWeightObservation["source"];
+      endDate: string;
+      endWeightKg: number;
+      endSource: BodyWeightObservation["source"];
+      semantics: "first-valid-weight-observation-to-latest-valid-weight-observation";
+    };
     waistChangeCm?: number;
     checkInCount?: number;
   };
@@ -220,6 +230,19 @@ function shiftDate(value: string, amount: number): string {
   const date = parseDate(value);
   date.setDate(date.getDate() + amount);
   return dateKey(date);
+}
+
+/** Weekly Coach reviews are scheduled exactly seven calendar days after the report period ends. */
+export function nextAICoachReviewDate(periodEnd: string): string {
+  return shiftDate(periodEnd, 7);
+}
+
+export function highestPriorityAICoachAction<T extends { priority: string }>(actions: T[]): T | undefined {
+  const rank: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
+  return actions.reduce<T | undefined>((selected, action) => {
+    if (!selected) return action;
+    return (rank[action.priority] ?? 3) < (rank[selected.priority] ?? 3) ? action : selected;
+  }, undefined);
 }
 
 function normalizeResultStatus(status: ExerciseSessionResult["status"]): "done" | "failed" {
@@ -359,7 +382,9 @@ function snapshotEvidence(
   currentPeriod: CoachPeriodSummary,
   checkIns: CoachMetricSnapshot[] | undefined,
   workouts: CoachWorkoutSnapshot[] | undefined,
-  initialAssessment: AICoachSnapshot["initialAssessment"]
+  initialAssessment: AICoachSnapshot["initialAssessment"],
+  weightStart: BodyWeightObservation | undefined,
+  weightEnd: BodyWeightObservation | undefined
 ): AICoachEvidenceReference[] {
   const evidence: AICoachEvidenceReference[] = [
     evidenceReference("programme:goal", "programme", "Current programme goal", "TCC settings"),
@@ -373,6 +398,10 @@ function snapshotEvidence(
   }
   if (preferences.includeBodyMeasurements) {
     if (initialAssessment) evidence.push(evidenceReference("body:initial-assessment", "body", "Initial Assessment", "TCC Initial Assessment", initialAssessment.measurementDate));
+    if (weightStart && weightEnd) {
+      evidence.push(evidenceReference("body:weight-start", "body", `Weight observation ${weightStart.date}: ${weightStart.weightKg} kg (${weightStart.source})`, "TCC unified weight timeline", weightStart.date));
+      if (weightEnd.id !== weightStart.id) evidence.push(evidenceReference("body:weight-latest", "body", `Weight observation ${weightEnd.date}: ${weightEnd.weightKg} kg (${weightEnd.source})`, "TCC unified weight timeline", weightEnd.date));
+    }
     for (const checkIn of (checkIns || []).slice(-12)) {
       evidence.push(evidenceReference(`check-in:${checkIn.id}`, "body", `Body check-in on ${checkIn.date}`, "TCC body check-ins", checkIn.date));
     }
@@ -419,7 +448,7 @@ function deterministicSignals(input: {
   } else if ((input.longerTrend.checkInCount || 0) < 2) {
     add("body:insufficient-observations", "measurement-quality", "medium", "Low", "Fewer than two valid body check-ins are available for a trend.", [], "Canonical body check-in count");
   } else {
-    if (typeof input.longerTrend.weightChangeKg === "number") add("body:weight-trend", "body", "low", "Moderate", `Recorded weight change from the first to latest check-in is ${input.longerTrend.weightChangeKg} kg.`, ["body:initial-assessment", "check-in:" + (input.checkIns?.at(-1)?.id || "latest")], "Canonical unified weight timeline");
+    if (typeof input.longerTrend.weightChangeKg === "number") add("body:weight-trend", "body", "low", "Moderate", `Recorded weight change from ${input.longerTrend.weightComparison?.startDate || "the first valid observation"} to ${input.longerTrend.weightComparison?.endDate || "the latest valid observation"} is ${input.longerTrend.weightChangeKg} kg.`, input.longerTrend.weightComparison && input.longerTrend.weightComparison.startDate !== input.longerTrend.weightComparison.endDate ? ["body:weight-start", "body:weight-latest"] : ["body:weight-start"], "Canonical unified weight timeline: first valid weight observation to latest valid weight observation");
     if (typeof input.longerTrend.waistChangeCm === "number") add("body:waist-trend", "body", "low", "Moderate", `Recorded waist change from the first to latest check-in is ${input.longerTrend.waistChangeCm} cm.`, ["check-in:" + (input.checkIns?.at(-1)?.id || "latest")], "Canonical body check-in timeline");
     const latest = input.checkIns?.at(-1);
     if (latest && shiftDate(latest.date, 28) < input.today) add("data:measurements-stale", "measurement-quality", "medium", "Low", "The latest body check-in is more than 28 days old.", [`check-in:${latest.id}`], "Check-in recency policy");
@@ -476,6 +505,18 @@ export function buildAICoachSnapshot(
       preferences.includeBodyMeasurements && firstWeight && latestWeight
         ? round(latestWeight.weightKg - firstWeight.weightKg)
         : undefined,
+    weightComparison:
+      preferences.includeBodyMeasurements && firstWeight && latestWeight
+        ? {
+            startDate: firstWeight.date,
+            startWeightKg: firstWeight.weightKg,
+            startSource: firstWeight.source,
+            endDate: latestWeight.date,
+            endWeightKg: latestWeight.weightKg,
+            endSource: latestWeight.source,
+            semantics: "first-valid-weight-observation-to-latest-valid-weight-observation" as const
+          }
+        : undefined,
     waistChangeCm:
       preferences.includeBodyMeasurements && firstMetric && latestMetric
         ? round(latestMetric.waistCm - firstMetric.waistCm)
@@ -485,7 +526,7 @@ export function buildAICoachSnapshot(
         ? sortedMetrics.length
         : undefined
   };
-  const evidenceCatalog = snapshotEvidence(state, preferences, currentPeriod, checkIns, selectedWorkouts(state.sessions, periodStart, todayKey, preferences), initialAssessment);
+  const evidenceCatalog = snapshotEvidence(state, preferences, currentPeriod, checkIns, selectedWorkouts(state.sessions, periodStart, todayKey, preferences), initialAssessment, firstWeight, latestWeight);
   const intelligence = deterministicSignals({
     today: todayKey,
     preferences,
@@ -922,6 +963,7 @@ export type AICoachReportValidationCategory =
   | "invalid-action"
   | "programme-change-claim"
   | "unsupported-recovery-claim"
+  | "unsupported-fatigue-claim"
   | "malformed-json"
   | "truncated-response"
   | "unknown";
@@ -1139,6 +1181,104 @@ function unsafeCoachLanguage(report: AICoachReportContent): boolean {
     report.priorityActions?.map((item) => `${item.action} ${item.reason}`).join(" ")
   ].join(" ");
   return /\b(diagnos(?:e|is)|medication|prescri(?:be|ption)|\d{3,}\s*(?:kcal|calories)|starv(?:e|ing)|train through (?:pain|injury)|ignore (?:pain|injury))\b/i.test(content);
+}
+
+const COACH_MONTHS: Record<string, number> = {
+  january: 1, february: 2, march: 3, april: 4, may: 5, june: 6,
+  july: 7, august: 8, september: 9, october: 10, november: 11, december: 12
+};
+const COACH_DATE_CLAIM = /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+(?:19|20)\d{2}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+)(?:19|20)\d{2}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+(?:19|20)\d{2}|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}|(?:19|20)\d{2})\b/gi;
+
+function snapshotDates(snapshot: AICoachSnapshot): Set<string> {
+  const dates = new Set<string>();
+  const visit = (value: unknown) => {
+    if (typeof value === "string") {
+      (value.match(/\b(?:19|20)\d{2}-\d{2}-\d{2}\b/g) || []).forEach((date) => dates.add(date));
+    } else if (Array.isArray(value)) {
+      value.forEach(visit);
+    } else if (value && typeof value === "object") {
+      Object.values(value).forEach(visit);
+    }
+  };
+  visit(snapshot);
+  return dates;
+}
+
+function claimMatchesSnapshotDate(claim: string, dates: Set<string>): boolean {
+  const normalized = claim.replace(/,/g, " ").replace(/\s+/g, " ").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) return dates.has(normalized);
+  const fullDate = normalized.match(/^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\s+((?:19|20)\d{2})$/i) || normalized.match(/^([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?\s+((?:19|20)\d{2})$/i);
+  if (fullDate) {
+    const firstIsDay = /^\d/.test(fullDate[1]);
+    const month = COACH_MONTHS[(firstIsDay ? fullDate[2] : fullDate[1]).toLowerCase()];
+    const day = Number((firstIsDay ? fullDate[1] : fullDate[2]).match(/\d+/)?.[0]);
+    const year = Number(fullDate[3]);
+    return Array.from(dates).some((date) => {
+      const [dateYear, dateMonth, dateDay] = date.split("-").map(Number);
+      return dateYear === year && dateMonth === month && dateDay === day;
+    });
+  }
+  const monthYear = normalized.match(/^([A-Za-z]+)\s+((?:19|20)\d{2})$/i);
+  if (monthYear) {
+    const month = COACH_MONTHS[monthYear[1].toLowerCase()];
+    const year = Number(monthYear[2]);
+    return Array.from(dates).some((date) => date.startsWith(`${year}-${String(month).padStart(2, "0")}-`));
+  }
+  if (/^(?:19|20)\d{2}$/.test(normalized)) return Array.from(dates).some((date) => date.startsWith(`${normalized}-`));
+  // Month + day without a year is intentionally rejected: it is ambiguous in a report.
+  return false;
+}
+
+function textDateClaim(text: string, dates: Set<string>): string | undefined {
+  for (const claim of text.match(COACH_DATE_CLAIM) || []) {
+    if (!claimMatchesSnapshotDate(claim, dates)) return claim;
+  }
+  return undefined;
+}
+
+function reportTextFields(report: Record<string, unknown>): Array<[string, string]> {
+  const fields: Array<[string, string]> = [];
+  if (typeof report.executiveSummary === "string") fields.push(["executiveSummary", report.executiveSummary]);
+  for (const [collection, key] of [["findings", "title"], ["findings", "statement"], ["priorityActions", "action"], ["priorityActions", "reason"], ["dataCoverage", ""], ["limitations", ""]] as const) {
+    const values = report[collection];
+    if (!Array.isArray(values)) continue;
+    values.forEach((item, index) => {
+      if (key) {
+        const value = reportRecord(item)?.[key];
+        if (typeof value === "string") fields.push([`${collection}[${index}].${key}`, value]);
+      } else if (typeof item === "string") fields.push([`${collection}[${index}]`, item]);
+    });
+  }
+  return fields;
+}
+
+export function validateAICoachReportDateClaims(report: AICoachReportContent, snapshot: AICoachSnapshot): { valid: true } | { valid: false; path: string; claim: string } {
+  const dates = snapshotDates(snapshot);
+  for (const [path, text] of reportTextFields(report as Record<string, unknown>)) {
+    const claim = textDateClaim(text, dates);
+    if (claim) return { valid: false, path, claim };
+  }
+  return { valid: true };
+}
+
+export function salvageAICoachReportDateViolations(value: unknown, snapshot: AICoachSnapshot): { value: unknown; droppedFindingCount: number; droppedActionCount: number } {
+  const report = reportRecord(value);
+  if (!report) return { value, droppedFindingCount: 0, droppedActionCount: 0 };
+  const dates = snapshotDates(snapshot);
+  const safeText = (values: unknown[]) => values.filter((item): item is string => typeof item === "string").every((text) => !textDateClaim(text, dates));
+  const findings = Array.isArray(report.findings) ? report.findings.filter((item) => {
+    const entry = reportRecord(item);
+    return entry ? safeText([entry.title, entry.statement]) : true;
+  }) : report.findings;
+  const actions = Array.isArray(report.priorityActions) ? report.priorityActions.filter((item) => {
+    const entry = reportRecord(item);
+    return entry ? safeText([entry.action, entry.reason]) : true;
+  }) : report.priorityActions;
+  return {
+    value: { ...report, findings, priorityActions: actions },
+    droppedFindingCount: Array.isArray(report.findings) ? report.findings.length - (findings as unknown[]).length : 0,
+    droppedActionCount: Array.isArray(report.priorityActions) ? report.priorityActions.length - (actions as unknown[]).length : 0
+  };
 }
 
 /**

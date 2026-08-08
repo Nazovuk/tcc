@@ -4,6 +4,7 @@ require("./register-typescript.cjs");
 const {
   buildAICoachSnapshot,
   createMockAICoachReport,
+  validateAICoachReportDateClaims,
   isAICoachReport,
   normalizeAICoachState,
   saveAICoachReport,
@@ -15,6 +16,7 @@ const {
   findGeminiSchemaCompatibilityIssues,
   measureGeminiSchemaComplexity,
   processAICoachProviderReport,
+  providerReportContainsUnsupportedFatigueClaim,
   providerReportContainsUnsupportedRecoveryClaim
 } = require("../lib/ai-coach-provider.ts");
 const { defaultMetrics, defaultSettings, workoutTemplates } = require("../data/seed.ts");
@@ -57,6 +59,25 @@ assert.equal(completedGeminiReport.reportJson, undefined, "a STOP response is co
 assert.deepEqual(processAICoachProviderReport(completedGeminiReport, snapshot).report, { ...fixture, reportOrigin: "provider" }, "a realistic direct Gemini object passes canonical validation");
 assert.throws(() => JSON.parse("{\"executiveSummary\":"), SyntaxError, "malformed provider JSON remains rejectable before application validation");
 assert.equal(validateAICoachReportContent({ ...fixture, executiveSummary: undefined }).valid, false, "malformed structured content fails canonical validation safely");
+
+assert.deepEqual(validateAICoachReportDateClaims({ ...fixture, executiveSummary: "Weight changed since 24 May 2026." }, snapshot), { valid: true }, "full dates grounded by the snapshot are accepted");
+const may2026Snapshot = { ...snapshot, evidenceCatalog: [...snapshot.evidenceCatalog, { id: "date:may-10", category: "body", label: "Weight observation 2026-05-10", source: "fixture", date: "2026-05-10" }] };
+assert.deepEqual(validateAICoachReportDateClaims({ ...fixture, executiveSummary: "Weight changed during May 2026." }, may2026Snapshot), { valid: true }, "an ISO evidence month grounds a full-year month claim");
+assert.equal(validateAICoachReportDateClaims({ ...fixture, executiveSummary: "Weight changed since May 2024." }, snapshot).valid, false, "unsupported years are rejected");
+assert.equal(validateAICoachReportDateClaims({ ...fixture, executiveSummary: "Weight changed since May 24." }, snapshot).valid, false, "month-day claims without a year remain ambiguous and are rejected");
+const dateSafeFinding = { ...fixture.findings[0], title: "A grounded comparison" };
+const dateUnsafeFinding = { ...fixture.findings[0], statement: "The change began in May 2024." };
+const dateSalvaged = processAICoachProviderReport({ ...fixture, findings: [dateUnsafeFinding, dateSafeFinding] }, snapshot);
+assert.equal(dateSalvaged.fallbackUsed, false, "an unsupported date in one finding is selectively salvaged");
+assert.equal(dateSalvaged.report.findings.length, 1, "the dated finding is removed without discarding a safe finding");
+const dateSummaryFallback = processAICoachProviderReport({ ...fixture, executiveSummary: "Weight fell since May 2024." }, snapshot);
+assert.equal(dateSummaryFallback.fallbackUsed, true, "an unsupported executive-summary date falls back instead of being retained");
+assert.doesNotMatch(dateSummaryFallback.report.executiveSummary, /May 2024/, "unsupported summary dates never reach the fallback report");
+assert.equal(providerReportContainsUnsupportedFatigueClaim({ ...fixture, findings: [{ ...fixture.findings[0], statement: "Volume is potentially excessive, indicating localized fatigue." }] }, snapshot), true, "direct localized-fatigue claims are rejected");
+const fatigueSupportedSnapshot = { ...snapshot, weeklyVolumeAudit: [{ status: "Potentially excessive" }] };
+assert.equal(providerReportContainsUnsupportedFatigueClaim({ ...fixture, findings: [{ ...fixture.findings[0], statement: "High volume may indicate elevated local fatigue risk." }] }, fatigueSupportedSnapshot), false, "cautious fatigue-risk inferences remain allowed when volume evidence supports them");
+assert.equal(providerReportContainsUnsupportedFatigueClaim({ ...fixture, findings: [{ ...fixture.findings[0], statement: "High volume may indicate elevated local fatigue risk." }] }, snapshot), true, "fatigue-risk inferences without supporting volume evidence are rejected");
+assert.equal(providerReportContainsUnsupportedFatigueClaim({ ...fixture, findings: [{ ...fixture.findings[0], statement: "Volume is potentially excessive." }] }, snapshot), false, "a supported volume observation remains allowed");
 
 const valid = processAICoachProviderReport(fixture, snapshot);
 assert.equal(valid.fallbackUsed, false, "a realistic provider-free Gemini report passes the complete validation pipeline");
@@ -118,6 +139,7 @@ assert.equal(providerReportContainsUnsupportedRecoveryClaim({ ...fixture, priori
 assert.equal(providerReportContainsUnsupportedRecoveryClaim({ ...fixture, priorityActions: [{ ...fixture.priorityActions[0], action: "Monitor shoulder and bicep volume recovery in upcoming workouts." }] }, snapshot), false, "unmeasured volume-recovery wording does not masquerade as a recovery-status claim");
 assert.equal(providerReportContainsUnsupportedRecoveryClaim({ ...fixture, priorityActions: [{ ...fixture.priorityActions[0], action: "Monitor fatigue in upcoming workouts." }] }, snapshot), false, "subjective fatigue guidance remains valid without recovery data");
 assert.equal(providerReportContainsUnsupportedRecoveryClaim({ ...fixture, limitations: ["Recovery data is not available."] }, snapshot), false, "missing recovery data remains valid as a limitation");
+assert.ok(snapshot.evidenceCatalog.filter((item) => item.date).every((item) => !/\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}\b/i.test(item.label)), "provider-facing evidence dates are unambiguous");
 
 const unknownEvidence = { ...fixture, priorityActions: [{ ...fixture.priorityActions[0], evidenceIds: ["unknown:evidence"] }] };
 assert.throws(() => processAICoachProviderReport(unknownEvidence, snapshot), (error) => error.diagnostic?.schemaCategory === "invalid-reference" && error.diagnostic?.fieldPath === "priorityActions[0].evidenceIds", "unknown evidence IDs are rejected before fallback or persistence");

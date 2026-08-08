@@ -18,7 +18,9 @@ import {
   decideAICoachRun,
   deleteAICoachHistory,
   fingerprintCoachInput,
+  highestPriorityAICoachAction,
   latestAICoachReport,
+  nextAICoachReviewDate,
   removePhotoAnalysisFromReport,
   saveAICoachReport
 } from "@/lib/ai-coach";
@@ -85,17 +87,6 @@ function loadProviderStatus(forceRefresh = false): Promise<ProviderStatus> {
   return request;
 }
 
-function addDays(value: string, days: number): string {
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-  date.setDate(date.getDate() + days);
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0")
-  ].join("-");
-}
-
 function selectedCategoryLabels(preferences: AICoachPreferences): string[] {
   return [
     "Goal and report period",
@@ -134,7 +125,7 @@ export function AICoachTodayCard({
   onOpen: () => void;
 }) {
   if (!report) return null;
-  const action = reportActions(report)[0]?.action || "Review the latest weekly report.";
+  const action = highestPriorityAICoachAction(reportActions(report))?.action || "Review the latest weekly report.";
   return (
     <button
       type="button"
@@ -149,7 +140,7 @@ export function AICoachTodayCard({
         <ChevronDown size={18} className="-rotate-90" />
       </div>
       <p className="mt-2 text-sm text-white/75">{action}</p>
-      <p className="mt-2 text-xs text-white/50">Next review {addDays(report.periodEnd, 7)}</p>
+      <p className="mt-2 text-xs text-white/50">Next review {nextAICoachReviewDate(report.periodEnd)}</p>
     </button>
   );
 }

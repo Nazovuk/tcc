@@ -36,7 +36,8 @@ import { effectiveUnitPreferences, writeUnitPreferences } from "@/lib/unit-prefe
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { clearCloudMutations } from "@/lib/cloud-sync";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
-import { defaultAICoachState, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
+import { buildAICoachSnapshot, defaultAICoachState, fingerprintCoachInput, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
+import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION } from "@/lib/ai/prompts/ai-coach";
 import { providerReadinessLabel, resolveAIProviderReadiness, type ProviderStatus } from "@/lib/ai-provider-readiness";
 import { initialAssessmentNeedsDateConfirmation } from "@/lib/body-weight";
 import { hasEstablishedTrainingHistory } from "@/lib/initial-assessment";
@@ -303,7 +304,15 @@ export default function Home() {
   const consistency = workoutConsistency(state, today);
   const plateau = plateauDetected(displayMetrics, consistency);
   const latestCoachReport = latestAICoachReport(state.aiCoach);
-  const currentCoachReport = latestCoachReport && isCurrentCoachReport(latestCoachReport.generatedAt) ? latestCoachReport : undefined;
+  const coachSnapshot = useMemo(() => buildAICoachSnapshot(state, state.aiCoach.preferences, today), [state, today]);
+  const coachFingerprint = useMemo(() => fingerprintCoachInput(coachSnapshot, [{
+    provider: state.aiCoach.preferences.provider || "gemini",
+    model: state.aiCoach.preferences.aiCoachModel || state.aiCoach.preferences.providerModel || "gemini-3.6-flash",
+    promptId: AI_COACH_PROMPT_ID,
+    promptVersion: AI_COACH_PROMPT_VERSION,
+    schemaVersion: 4
+  }]), [coachSnapshot, state.aiCoach.preferences.aiCoachModel, state.aiCoach.preferences.provider, state.aiCoach.preferences.providerModel]);
+  const currentCoachReport = latestCoachReport && state.aiCoach.preferences.enabled && latestCoachReport.reportOrigin === "provider" && !latestCoachReport.isMock && latestCoachReport.inputFingerprint === coachFingerprint && isCurrentCoachReport(latestCoachReport.generatedAt) ? latestCoachReport : undefined;
 
   function updateSetting<K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) {
     setState((current) => ({
