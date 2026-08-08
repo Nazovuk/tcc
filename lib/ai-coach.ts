@@ -818,6 +818,7 @@ function isV1PriorityAction(value: unknown): boolean {
   const action = value as Record<string, unknown>;
   return typeof action.priority === "string" && priorities.includes(action.priority) &&
     typeof action.action === "string" && action.action.trim().length > 0 &&
+    isActionableAICoachAction(action.action) &&
     typeof action.reason === "string" && action.reason.trim().length > 0 &&
     isEvidenceReferenceArray(action.evidenceIds) && isEvidenceReferenceArray(action.signalIds) &&
     (action.evidenceIds.length > 0 || action.signalIds.length > 0) && action.programmeChangeApplied === false;
@@ -845,7 +846,7 @@ export function isAICoachReport(value: unknown): value is AICoachReport {
   if ((report.schemaVersion || 2) >= AI_COACH_SCHEMA_VERSION) {
     return Boolean(
       typeof report.executiveSummary === "string" && report.executiveSummary.trim() &&
-        Array.isArray(report.findings) && report.findings.length <= 3 && report.findings.every(isV1Finding) &&
+        Array.isArray(report.findings) && report.findings.length >= 1 && report.findings.length <= 3 && report.findings.every(isV1Finding) &&
         Array.isArray(report.priorityActions) && report.priorityActions.length >= 1 && report.priorityActions.length <= 3 && report.priorityActions.every(isV1PriorityAction) &&
         isStringArray(report.dataCoverage) && report.dataCoverage.length <= 4 &&
         isStringArray(report.limitations) && report.limitations.length <= 4
@@ -917,6 +918,7 @@ export type AICoachReportValidationCategory =
   | "ungrounded-claim"
   | "unsafe-content"
   | "invalid-recommendation-count"
+  | "invalid-finding-count"
   | "invalid-action"
   | "programme-change-claim"
   | "unsupported-recovery-claim"
@@ -968,8 +970,8 @@ function enumField(value: Record<string, unknown>, path: string, values: readonl
 }
 
 export function isActionableAICoachAction(value: string): boolean {
-  if (/^(?:monitor progress|continue training|watch recovery|keep going)\.?$/i.test(value.trim())) return false;
-  return /\b(keep|maintain|record|complete|avoid|reduce|increase|hold|set|schedule|review|choose|prioriti[sz]e|track|add|remove|repeat|use|focus|limit|replace|continue|do not)\b/i.test(value);
+  if (/^(?:monitor(?: progress)?|continue(?: training)?|watch(?: recovery)?|keep going)\.?$/i.test(value.trim())) return false;
+  return /\b(keep|maintain|record|complete|avoid|reduce|increase|hold|set|schedule|review|choose|prioriti[sz]e|track|monitor|watch|add|remove|repeat|use|focus|limit|replace|continue|do not)\b/i.test(value);
 }
 
 /**
@@ -998,6 +1000,7 @@ export function validateAICoachReportContent(value: unknown): AICoachReportValid
 
   const findings = reportArray(report.findings);
   if (!findings || findings.length > 3) return { valid: false, category: "invalid-type", path: "findings" };
+  if (findings.length < 1) return { valid: false, category: "invalid-finding-count", path: "findings" };
   for (let index = 0; index < findings.length; index += 1) {
     const finding = reportRecord(findings[index]);
     if (!finding) return { valid: false, category: "invalid-type", path: `findings[${index}]` };
@@ -1033,6 +1036,51 @@ export function validateAICoachReportContent(value: unknown): AICoachReportValid
   }
   if (!isAICoachReportContent(value)) return { valid: false, category: "unknown", path: "$" };
   return { valid: true, value };
+}
+
+export type AICoachEntrySalvageResult = {
+  value: unknown;
+  droppedFindingCount: number;
+  droppedActionCount: number;
+};
+
+function normalizedActionKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * Drops only structurally weak, otherwise untrusted-by-reference entries.
+ * Safety, recovery and reference checks intentionally remain outside this
+ * helper so unsafe or ungrounded content can never be hidden by salvage.
+ */
+export function salvageAICoachReportEntries(value: unknown): AICoachEntrySalvageResult {
+  const report = reportRecord(value);
+  if (!report) return { value, droppedFindingCount: 0, droppedActionCount: 0 };
+
+  const findings = Array.isArray(report.findings) ? report.findings.filter(isV1Finding) : report.findings;
+  const droppedFindingCount = Array.isArray(report.findings) ? report.findings.length - (findings as unknown[]).length : 0;
+  let droppedActionCount = 0;
+  const seenActions = new Set<string>();
+  const actions = Array.isArray(report.priorityActions)
+    ? report.priorityActions.filter((item) => {
+        if (!isV1PriorityAction(item)) {
+          droppedActionCount += 1;
+          return false;
+        }
+        const actionKey = normalizedActionKey((item as { action: string }).action);
+        if (seenActions.has(actionKey)) {
+          droppedActionCount += 1;
+          return false;
+        }
+        seenActions.add(actionKey);
+        return true;
+      })
+    : report.priorityActions;
+  return {
+    value: { ...report, findings, priorityActions: actions },
+    droppedFindingCount,
+    droppedActionCount
+  };
 }
 
 const normalizedEnumValues: Record<string, readonly string[]> = {

@@ -305,6 +305,20 @@ export function AICoachProgressPanel({
         }
         return;
       }
+      if (result.report.reportOrigin === "fallback") {
+        if (storedLatest && storedLatest.reportOrigin !== "fallback") {
+          setTransientReport(storedLatest);
+          setRegenerationError("New analysis could not be generated. Your previous report is still shown.");
+          setNotice("");
+          setShowFullReport(false);
+        } else {
+          setTransientReport(result.report);
+          setRegenerationError("");
+          setNotice("TCC created a temporary safe summary from verified data. It was not saved as report history.");
+          setShowFullReport(true);
+        }
+        return;
+      }
       setTransientReport(result.report);
       setRegenerationError("");
       setState((current) => ({
@@ -314,9 +328,7 @@ export function AICoachProgressPanel({
       setNotice(
         result.report.isMock
           ? "Development mock report completed. It is clearly marked and is not real provider analysis."
-          : result.report.reportOrigin === "fallback"
-            ? "TCC created a safe summary from your verified data because the AI response could not be fully validated."
-            : "Weekly AI Coach report completed."
+          : "Weekly AI Coach report completed."
       );
       setShowFullReport(true);
     } catch {

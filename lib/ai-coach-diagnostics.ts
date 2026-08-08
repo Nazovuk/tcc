@@ -41,7 +41,10 @@ type AICoachDiagnosticInput = {
   fieldPath?: string;
   findingCount?: number;
   actionCount?: number;
+  droppedFindingCount?: number;
+  droppedActionCount?: number;
   fallbackUsed?: boolean;
+  persistenceSkipped?: boolean;
   candidateCount?: number;
   finishReason?: string;
   outputTokenCount?: number;
@@ -172,7 +175,10 @@ export function createAICoachDiagnostics(input: {
       ...(safeFieldPath(details.fieldPath) ? { fieldPath: safeFieldPath(details.fieldPath) } : {}),
       ...(typeof details.findingCount === "number" ? { findingCount: details.findingCount } : {}),
       ...(typeof details.actionCount === "number" ? { actionCount: details.actionCount } : {}),
+      ...(typeof details.droppedFindingCount === "number" ? { droppedFindingCount: details.droppedFindingCount } : {}),
+      ...(typeof details.droppedActionCount === "number" ? { droppedActionCount: details.droppedActionCount } : {}),
       ...(typeof details.fallbackUsed === "boolean" ? { fallbackUsed: details.fallbackUsed } : {}),
+      ...(typeof details.persistenceSkipped === "boolean" ? { persistenceSkipped: details.persistenceSkipped } : {}),
       ...(safeCode(details.validationCategory) ? { validationCategory: safeCode(details.validationCategory) } : {}),
       ...(typeof details.candidateCount === "number" ? { candidateCount: details.candidateCount } : {}),
       ...(safeStructuralValue(details.finishReason) ? { finishReason: safeStructuralValue(details.finishReason) } : {}),

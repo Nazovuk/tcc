@@ -161,7 +161,8 @@ async function generateReport(
     durationMs: Date.now() - startedAt,
     findingCount: report.findings?.length || 0,
     actionCount: report.priorityActions?.length || 0,
-    fallbackUsed: report.reportOrigin === "fallback"
+    fallbackUsed: report.reportOrigin === "fallback",
+    persistenceSkipped: report.reportOrigin === "fallback"
   });
   return report;
 }
@@ -274,7 +275,12 @@ export async function POST(request: Request): Promise<Response> {
     }
     const report = await pending;
 
-    recordAISecurityEvent("provider-succeeded", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
+    if (report.reportOrigin === "fallback") {
+      recordAISecurityEvent("provider-output-rejected", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
+      recordAISecurityEvent("fallback-served", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
+    } else {
+      recordAISecurityEvent("provider-succeeded", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
+    }
     diagnostics.stageStart("response-build");
     const response = Response.json({ ok: true, report, cached: false });
     diagnostics.stageSuccess("response-build", {

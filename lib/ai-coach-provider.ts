@@ -6,6 +6,7 @@ import {
   createDeterministicAICoachFallbackContent,
   isAICoachReportContent,
   normalizeAICoachReportRepresentation,
+  salvageAICoachReportEntries,
   validateAICoachReportContent
 } from "@/lib/ai-coach";
 import { AIProviderError, generateAIRequest, generateStructuredJson, managedProviderStatus, resolveAIProvider, type AIProviderName } from "@/lib/ai-provider";
@@ -259,7 +260,19 @@ export type ProcessedAICoachProviderReport = {
   report: AICoachReportContent;
   fallbackUsed: boolean;
   referenceCount: number;
+  droppedFindingCount: number;
+  droppedActionCount: number;
+  validationCategory?: string;
+  validationPath?: string;
 };
+
+function providerReportClaimsProgrammeChange(value: unknown): boolean {
+  const report = reportRecord(value);
+  if (!report) return false;
+  return [report.findings, report.priorityActions].some((entries) =>
+    Array.isArray(entries) && entries.some((entry) => reportRecord(entry)?.programmeChangeApplied === true)
+  );
+}
 
 /**
  * Validates only provider output. A structurally incomplete but otherwise safe
@@ -278,16 +291,39 @@ export function processAICoachProviderReport(value: unknown, snapshot: AICoachSn
   if (providerReportContainsUnsafeContent(normalized)) {
     throw responseValidationError("unsafe-content", "content");
   }
-  const validation = validateAICoachReportContent(normalized);
+  if (providerReportClaimsProgrammeChange(normalized)) {
+    throw responseValidationError("programme-change-claim", "priorityActions");
+  }
+  const initialValidation = validateAICoachReportContent(normalized);
+  const salvaged = salvageAICoachReportEntries(normalized);
+  const validation = validateAICoachReportContent(salvaged.value);
   if (!validation.valid) {
     const fallback = createDeterministicAICoachFallbackContent(snapshot);
     const fallbackValidation = validateAICoachReportContent(fallback);
     if (!fallbackValidation.valid) throw responseValidationError(fallbackValidation.category, fallbackValidation.path);
-    return { report: { ...fallbackValidation.value, reportOrigin: "fallback" }, fallbackUsed: true, referenceCount: references.referenceCount };
+    return {
+      report: { ...fallbackValidation.value, reportOrigin: "fallback" },
+      fallbackUsed: true,
+      referenceCount: references.referenceCount,
+      droppedFindingCount: salvaged.droppedFindingCount,
+      droppedActionCount: salvaged.droppedActionCount,
+      validationCategory: initialValidation.valid ? "invalid-provider-output" : initialValidation.category,
+      validationPath: initialValidation.valid ? undefined : initialValidation.path
+    };
   }
+  const filteredReferences = validateAICoachProviderReferences(validation.value, snapshot);
+  if (!filteredReferences.valid) throw responseValidationError("invalid-reference", filteredReferences.path);
   const grounding = validateAICoachReportGrounding(validation.value, snapshot, 0);
   if (!grounding.valid) throw responseValidationError("ungrounded-claim", grounding.path);
-  return { report: { ...validation.value, reportOrigin: "provider" }, fallbackUsed: false, referenceCount: references.referenceCount };
+  return {
+    report: { ...validation.value, reportOrigin: "provider" },
+    fallbackUsed: false,
+    referenceCount: filteredReferences.referenceCount,
+    droppedFindingCount: salvaged.droppedFindingCount,
+    droppedActionCount: salvaged.droppedActionCount,
+    validationCategory: initialValidation.valid ? undefined : initialValidation.category,
+    validationPath: initialValidation.valid ? undefined : initialValidation.path
+  };
 }
 
 export function mapAIProviderError(error: AIProviderError): AICoachProviderError {
@@ -501,33 +537,32 @@ class UnifiedAICoachProvider implements AICoachProvider {
 
       stage = "schema-validation";
       diagnostics?.stageStart("schema-validation");
-      const normalized = normalizeAICoachReportRepresentation(result);
-      if (providerReportContainsUnsupportedRecoveryClaim(normalized, payload.snapshot)) {
-        diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "grounding", validationCategory: "unsupported-recovery-claim", fieldPath: "content" });
+      const processed = processAICoachProviderReport(result, payload.snapshot);
+      const safeResult = processed.report;
+      const fallbackUsed = processed.fallbackUsed;
+      if (fallbackUsed) {
+        diagnostics?.stageFailed(stage, {
+          durationMs: Date.now() - startedAt,
+          errorCategory: "schema",
+          validationCategory: processed.validationCategory || "invalid-provider-output",
+          fieldPath: processed.validationPath,
+          fallbackUsed,
+          schemaVersion: 4,
+          findingCount: safeResult.findings?.length || 0,
+          actionCount: safeResult.priorityActions?.length || 0,
+          referenceCount: processed.referenceCount
+        });
         stageFailureLogged = true;
-        throw responseValidationError("unsupported-recovery-claim", "content");
-      }
-      const validation = validateAICoachReportContent(normalized);
-      let safeResult: AICoachReportContent;
-      let fallbackUsed = false;
-      if (!validation.valid) {
-        if (providerReportContainsUnsafeContent(normalized)) {
-          diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "safety", validationCategory: "unsafe-content", fieldPath: "content" });
-          stageFailureLogged = true;
-          throw responseValidationError("unsafe-content", "content");
-        }
-        const references = validateAICoachProviderReferences(normalized, payload.snapshot);
-        if (!references.valid) {
-          diagnostics?.stageFailed(stage, { durationMs: Date.now() - startedAt, errorCategory: "grounding", validationCategory: "invalid-reference", fieldPath: references.path, unknownEvidenceIdCount: references.unknownEvidenceIdCount, unknownSignalIdCount: references.unknownSignalIdCount, referenceCount: references.referenceCount });
-          stageFailureLogged = true;
-          throw responseValidationError("invalid-reference", references.path);
-        }
-        safeResult = { ...createDeterministicAICoachFallbackContent(payload.snapshot), reportOrigin: "fallback" };
-        fallbackUsed = true;
-        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, validationCategory: validation.category, fieldPath: validation.path, fallbackUsed, schemaVersion: 4, findingCount: safeResult.findings?.length || 0, actionCount: safeResult.priorityActions?.length || 0, referenceCount: references.referenceCount });
       } else {
-        safeResult = { ...validation.value, reportOrigin: "provider" };
-        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, schemaVersion: 4, findingCount: safeResult.findings?.length || 0, actionCount: safeResult.priorityActions?.length || 0 });
+        diagnostics?.stageSuccess(stage, {
+          durationMs: Date.now() - startedAt,
+          ...(processed.validationCategory ? { validationCategory: processed.validationCategory } : {}),
+          findingCount: safeResult.findings?.length || 0,
+          actionCount: safeResult.priorityActions?.length || 0,
+          droppedFindingCount: processed.droppedFindingCount,
+          droppedActionCount: processed.droppedActionCount,
+          schemaVersion: 4
+        });
       }
 
       stage = "reference-validation";
@@ -568,7 +603,7 @@ class UnifiedAICoachProvider implements AICoachProvider {
       }
       diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, actionCount: safeResult.priorityActions?.length || 0, fallbackUsed });
 
-      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 7, schemaVersion: 4 };
+      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 8, schemaVersion: 4 };
     } catch (error) {
       if (error instanceof AIProviderError) {
         if (!diagnostics?.hasCapturedException()) {

@@ -65,6 +65,36 @@ const finalReport = { ...valid.report, id: "report-1", generatedAt: "2026-07-29T
 assert.equal(isAICoachReport(finalReport), true, "a valid report can be serialized into the UI and persistence shape");
 assert.equal(saveAICoachReport(state.aiCoach, finalReport).reports.length, 1, "only a valid report reaches report history");
 
+const validSecondAction = {
+  ...fixture.priorityActions[0],
+  action: "Maintain the current schedule before changing programme variables."
+};
+const validTwoWeakOne = {
+  ...fixture,
+  priorityActions: [fixture.priorityActions[0], validSecondAction, { ...fixture.priorityActions[0], action: "Monitor progress." }]
+};
+const salvagedTwo = processAICoachProviderReport(validTwoWeakOne, snapshot);
+assert.equal(salvagedTwo.fallbackUsed, false, "two valid actions survive one weak safe action");
+assert.deepEqual(salvagedTwo.report.priorityActions.map((item) => item.action), [fixture.priorityActions[0].action, validSecondAction.action], "weak actions are dropped in original order");
+assert.equal(salvagedTwo.droppedActionCount, 1, "one weak action is reported as dropped without exposing its content");
+
+const validOneWeakOne = { ...fixture, priorityActions: [fixture.priorityActions[0], { ...fixture.priorityActions[0], action: "Continue training." }] };
+assert.equal(processAICoachProviderReport(validOneWeakOne, snapshot).fallbackUsed, false, "one valid action is enough after weak-action salvage");
+assert.equal(processAICoachProviderReport({ ...fixture, priorityActions: [{ ...fixture.priorityActions[0], action: "Monitor shoulder and bicep volume in upcoming workouts before adding sets." }] }, snapshot).fallbackUsed, false, "specific monitoring guidance remains actionable");
+const duplicateActions = { ...fixture, priorityActions: [fixture.priorityActions[0], { ...fixture.priorityActions[0], action: `  ${fixture.priorityActions[0].action.toUpperCase()}  ` }] };
+const deduplicated = processAICoachProviderReport(duplicateActions, snapshot);
+assert.equal(deduplicated.fallbackUsed, false, "duplicate safe actions are filtered");
+assert.equal(deduplicated.report.priorityActions.length, 1, "equivalent actions are emitted once");
+assert.equal(deduplicated.report.priorityActions[0].action, fixture.priorityActions[0].action, "action text is never rewritten");
+
+const weakFinding = { ...fixture, findings: [{ ...fixture.findings[0], title: "" }, fixture.findings[0]] };
+const salvagedFinding = processAICoachProviderReport(weakFinding, snapshot);
+assert.equal(salvagedFinding.fallbackUsed, false, "a structurally weak finding does not destroy valid findings");
+assert.equal(salvagedFinding.report.findings.length, 1, "weak findings are dropped selectively");
+assert.equal(salvagedFinding.droppedFindingCount, 1);
+const noFindings = { ...fixture, findings: [] };
+assert.equal(processAICoachProviderReport(noFindings, snapshot).fallbackUsed, true, "a report without a valid finding cannot remain a normal Gemini report");
+
 const missingSummary = { ...fixture, executiveSummary: undefined };
 const missingValidation = validateAICoachReportContent(missingSummary);
 assert.deepEqual(missingValidation, { valid: false, category: "missing-field", path: "executiveSummary" }, "missing required fields expose only a safe path");
@@ -72,6 +102,7 @@ const fallback = processAICoachProviderReport(missingSummary, snapshot);
 assert.equal(fallback.fallbackUsed, true, "safe structural omissions use a deterministic fallback");
 assert.equal(fallback.report.reportOrigin, "fallback", "fallbacks are explicitly typed and not provider reports");
 assert.equal(saveAICoachReport(state.aiCoach, { ...fallback.report, id: "fallback-report", generatedAt: "2026-07-29T12:00:00.000Z" }).reports.length, 0, "failed or incomplete provider attempts are not persisted as normal report history");
+assert.equal(saveAICoachReport({ ...state.aiCoach, reports: [finalReport] }, { ...fallback.report, id: "fallback-report", generatedAt: "2026-07-29T12:00:00.000Z" }).reports.length, 1, "fallback cannot overwrite a previous valid report");
 assert.doesNotMatch(JSON.stringify(fallback.report), /undefined|raw provider/i, "the fallback does not preserve invalid provider content");
 
 const wrongEnum = validateAICoachReportContent({ ...fixture, confidence: "Certain" });

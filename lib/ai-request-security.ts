@@ -1,7 +1,7 @@
 import "server-only";
 
 export type AIRequestScope = "ai-coach" | "visual-progress" | "provider-validation";
-export type AISecurityEvent = "unauthenticated-attempt" | "ownership-rejected" | "rate-limit-rejected" | "provider-started" | "provider-succeeded" | "provider-failed";
+export type AISecurityEvent = "unauthenticated-attempt" | "ownership-rejected" | "rate-limit-rejected" | "provider-started" | "provider-succeeded" | "provider-output-rejected" | "fallback-served" | "provider-failed";
 
 type RateLimitPolicy = { limit: number; windowMs: number };
 export type RateLimitDecision = { allowed: boolean; retryAfterSeconds: number; implementation: "in-memory-non-durable" };

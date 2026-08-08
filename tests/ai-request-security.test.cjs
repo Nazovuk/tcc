@@ -129,6 +129,9 @@ async function main() {
   assert.match(provider, /consumeAuthenticatedAIRateLimit\("provider-validation", current\.id\)/);
   assert.match(provider, /managedAIEligibility\(selected, current\.id/);
   assert.match(coach, /recordAISecurityEvent\("provider-started"/);
+  assert.match(coach, /recordAISecurityEvent\("provider-output-rejected"/);
+  assert.match(coach, /recordAISecurityEvent\("fallback-served"/);
+  assert.doesNotMatch(coach, /recordAISecurityEvent\("provider-succeeded"[^\n]*fallback/);
   assert.match(coach, /createAICoachDiagnostics/);
   assert.match(coach, /createAICoachProvider\(diagnostics, payload\.provider, payload\.model\)/, "provider entry receives request diagnostics without payload content");
   const providerModule = fs.readFileSync("lib/ai-coach-provider.ts", "utf8");
