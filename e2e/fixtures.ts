@@ -177,6 +177,11 @@ export async function installBrowserFixture(page: Page, state: unknown = establi
   await page.route("**/api/google-health/weights?*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ observations: dailyHealth.weights }) }));
   await page.route("**/api/google-health/status", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ state: "connected", lastHealthSyncAt: dailyHealth.snapshot.syncedAt }) }));
   await page.route("**/api/ai-coach*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ configured: true, providerLabel: "Google Gemini", mockMode: false }) }));
+  await page.route("**/api/body-checkins/**/photos/**", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (route.request().method() !== "GET" || !/\/(?:front|side|back)$/.test(pathname)) return route.fallback();
+    await route.fulfill({ contentType: "image/png", headers: { "cache-control": "private, no-store" }, body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") });
+  });
 }
 
 export async function assertNoHorizontalOverflow(page: Page) {

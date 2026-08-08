@@ -18,6 +18,8 @@ const migrationCheck = fs.readFileSync("scripts/check-migrations.cjs", "utf8");
 const secretCheck = fs.readFileSync("scripts/check-secret-safety.cjs", "utf8");
 const engineeringDoc = fs.readFileSync("docs/ENGINEERING_FOUNDATION.md", "utf8");
 const appPage = fs.readFileSync("app/page.tsx", "utf8");
+const serviceWorker = fs.readFileSync("public/sw.js", "utf8");
+const e2eFixtures = fs.readFileSync("e2e/fixtures.ts", "utf8");
 const playwrightConfig = fs.readFileSync("playwright.config.ts", "utf8");
 const gitignore = fs.readFileSync(".gitignore", "utf8");
 
@@ -107,6 +109,11 @@ for (const header of ["Content-Security-Policy-Report-Only", "X-Content-Type-Opt
 assert.match(nextConfig, /camera=\(self\)/);
 assert.match(nextConfig, /source: "\/sw\.js"/);
 assert.doesNotMatch(layout, /maximumScale|userScalable/, "viewport leaves browser and pinch zoom enabled");
+assert.match(serviceWorker, /event\.request\.mode === "navigate"/, "service-worker app-shell fallback is limited to document navigation");
+assert.match(serviceWorker, /isDocumentNavigation \? fetch\(event\.request\)\.catch\(\(\) => caches\.match\("\/"\)\) : fetch\(event\.request\)/, "failed API and data requests preserve network failure semantics");
+assert.doesNotMatch(serviceWorker, /cached \|\| caches\.match\("\/"\)/, "non-navigation requests never fall back to cached app-shell HTML");
+assert.match(serviceWorker, /cacheableAsset[\s\S]*catch\(\(\) => caches\.match\(event\.request\)\)/, "static assets may fall back only to their own cached response");
+assert.match(e2eFixtures, /page\.route\("\*\*\/api\/body-checkins\/\*\*\/photos\/\*\*"[\s\S]*method\(\) !== "GET"[\s\S]*front[\s\S]*side[\s\S]*back/, "browser fixtures intercept authenticated private-photo GET requests");
 
 assert.match(migrationCheck, /MIGRATION_BASE_REF/);
 assert.match(migrationCheck, /Duplicate migration timestamp/);

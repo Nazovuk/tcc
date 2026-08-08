@@ -21,10 +21,11 @@ self.addEventListener("fetch", (event) => {
   const cacheableAsset =
     url.origin === self.location.origin &&
     (url.pathname.startsWith("/_next/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/exercise-media/") || url.pathname === "/manifest.webmanifest");
+  const isDocumentNavigation = event.request.mode === "navigate" || event.request.destination === "document";
 
-  // Auth routes and APIs must always reach the network; never cache session-aware responses.
+  // Auth routes and APIs must always reach the network; never return the app shell for data requests.
   if (!cacheableAsset) {
-    event.respondWith(fetch(event.request).catch(() => caches.match(event.request).then((cached) => cached || caches.match("/"))));
+    event.respondWith(isDocumentNavigation ? fetch(event.request).catch(() => caches.match("/")) : fetch(event.request));
     return;
   }
   event.respondWith(
@@ -35,6 +36,6 @@ self.addEventListener("fetch", (event) => {
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
         return response;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("/")))
+      .catch(() => caches.match(event.request))
   );
 });
