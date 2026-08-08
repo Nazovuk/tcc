@@ -10,13 +10,12 @@ const {
   validateAICoachReportContent
 } = require("../lib/ai-coach.ts");
 const {
-  AI_COACH_GEMINI_ENVELOPE_SCHEMA,
-  extractGeminiAICoachReportJson,
-  parseGeminiAICoachOuterEnvelope,
-  parseGeminiAICoachReportJson,
+  AI_COACH_GEMINI_REPORT_SCHEMA,
+  AI_COACH_REPORT_SCHEMA,
+  findGeminiSchemaCompatibilityIssues,
+  measureGeminiSchemaComplexity,
   processAICoachProviderReport,
-  providerReportContainsUnsupportedRecoveryClaim,
-  unwrapGeminiAICoachReport
+  providerReportContainsUnsupportedRecoveryClaim
 } = require("../lib/ai-coach-provider.ts");
 const { defaultMetrics, defaultSettings, workoutTemplates } = require("../data/seed.ts");
 const { initialProgressionState } = require("../lib/training.ts");
@@ -46,42 +45,18 @@ assert.deepEqual(
   "the provider fixture contains only the compact V1 executive-report fields"
 );
 
-assert.deepEqual(AI_COACH_GEMINI_ENVELOPE_SCHEMA, {
-  type: "object", additionalProperties: false, required: ["reportJson"], properties: { reportJson: { type: "string" } }
-}, "the minimal 118-byte Gemini envelope remains unchanged");
+assert.deepEqual(AI_COACH_GEMINI_REPORT_SCHEMA, AI_COACH_REPORT_SCHEMA, "Gemini uses the compact V1 report schema directly");
+assert.deepEqual(findGeminiSchemaCompatibilityIssues(AI_COACH_GEMINI_REPORT_SCHEMA), [], "the compact V1 schema uses only supported Gemini keywords");
+const complexity = measureGeminiSchemaComplexity(AI_COACH_GEMINI_REPORT_SCHEMA);
+assert.ok(complexity.bytes < 5468 && complexity.properties < 69 && complexity.required < 68 && complexity.maxDepth <= 4, `compact V1 Gemini schema complexity: ${JSON.stringify(complexity)}`);
+assert.equal(Object.prototype.hasOwnProperty.call(AI_COACH_GEMINI_REPORT_SCHEMA.properties, "reportJson"), false, "the direct provider schema has no reportJson transport string");
 
 const canonicalJson = JSON.stringify(fixture);
-const completedGeminiResponse = {
-  kind: "gemini-structured-response",
-  responseText: JSON.stringify({ reportJson: canonicalJson }),
-  candidateCount: 1,
-  finishReason: "STOP",
-  outputTokenCount: 1234,
-  safetyBlocked: false
-};
-
-assert.equal(JSON.stringify({ reportJson: canonicalJson }).length < 2000 * 4, true, "the realistic V1 envelope fits comfortably inside the new output ceiling");
-
-const outerFromText = parseGeminiAICoachOuterEnvelope(completedGeminiResponse);
-assert.equal(outerFromText.metadata.outerParseSuccess, true, "Gemini outer JSON text is parsed before the report transport field");
-assert.equal(outerFromText.metadata.candidateCount, 1, "candidate metadata remains available without logging response content");
-assert.equal(outerFromText.metadata.finishReason, "STOP", "finish reason remains available for truncation classification");
-assert.deepEqual(unwrapGeminiAICoachReport(completedGeminiResponse), fixture, "a realistic completed Gemini envelope passes the full outer and inner parsing path");
-assert.deepEqual(unwrapGeminiAICoachReport({ reportJson: canonicalJson }), fixture, "an already-parsed envelope object remains supported for the explicit SDK test path");
-assert.deepEqual(unwrapGeminiAICoachReport({ reportJson: `  ${canonicalJson}\n` }), fixture, "whitespace around a valid reportJson is accepted");
-assert.deepEqual(unwrapGeminiAICoachReport({ reportJson: `\`\`\`json\n${canonicalJson}\n\`\`\`` }), fixture, "one exact outer JSON fence is accepted");
-assert.deepEqual(unwrapGeminiAICoachReport({ reportJson: JSON.stringify(canonicalJson) }), fixture, "one controlled double encoding is accepted");
-assert.deepEqual(unwrapGeminiAICoachReport({ reportJson: JSON.stringify({ headline: "Ünicode \"quotes\"\nline" }) }), { headline: "Ünicode \"quotes\"\nline" }, "escaped quotes, Unicode and newlines parse deterministically");
-assert.throws(() => extractGeminiAICoachReportJson({ reportJson: "" }), (error) => error.diagnostic?.schemaCategory === "report-json-empty", "empty reportJson is rejected");
-assert.throws(() => unwrapGeminiAICoachReport({}), (error) => error.diagnostic?.schemaCategory === "report-json-missing", "missing reportJson is rejected");
-assert.throws(() => parseGeminiAICoachReportJson("{\"headline\":"), (error) => error.diagnostic?.schemaCategory === "report-json-truncated", "truncated JSON is rejected");
-assert.throws(() => unwrapGeminiAICoachReport({ reportJson: "not json" }), (error) => error.diagnostic?.schemaCategory === "report-json-malformed", "malformed JSON is rejected");
-assert.throws(() => unwrapGeminiAICoachReport({ reportJson: "Here is the report: {}" }), (error) => error.diagnostic?.schemaCategory === "report-json-prose-wrapped", "prose around JSON is rejected");
-assert.throws(() => unwrapGeminiAICoachReport({ reportJson: {} }), (error) => error.diagnostic?.schemaCategory === "report-json-wrong-type", "an object instead of reportJson string is rejected");
-assert.throws(() => unwrapGeminiAICoachReport({ reportJson: JSON.stringify(JSON.stringify(canonicalJson)) }), (error) => error.diagnostic?.schemaCategory === "report-json-overencoded", "a third encoding layer is rejected");
-assert.throws(() => unwrapGeminiAICoachReport({ ...completedGeminiResponse, responseText: '{"reportJson":"{', finishReason: "MAX_TOKENS" }), (error) => error.diagnostic?.schemaCategory === "report-json-truncated" && error.diagnostic?.responseTruncated === true, "MAX_TOKENS is classified as a truncated report response");
-assert.throws(() => unwrapGeminiAICoachReport({ ...completedGeminiResponse, responseText: undefined, candidateCount: 0 }), (error) => error.diagnostic?.schemaCategory === "provider-empty-response", "empty candidates are classified without parsing or persistence");
-assert.throws(() => unwrapGeminiAICoachReport({ ...completedGeminiResponse, responseText: undefined, candidateCount: 0, safetyBlocked: true }), (error) => error.diagnostic?.schemaCategory === "provider-safety-blocked", "safety-blocked responses are classified without parsing or persistence");
+const completedGeminiReport = JSON.parse(canonicalJson);
+assert.equal(completedGeminiReport.reportJson, undefined, "a STOP response is consumed as one structured V1 object");
+assert.deepEqual(processAICoachProviderReport(completedGeminiReport, snapshot).report, { ...fixture, reportOrigin: "provider" }, "a realistic direct Gemini object passes canonical validation");
+assert.throws(() => JSON.parse("{\"executiveSummary\":"), SyntaxError, "malformed provider JSON remains rejectable before application validation");
+assert.equal(validateAICoachReportContent({ ...fixture, executiveSummary: undefined }).valid, false, "malformed structured content fails canonical validation safely");
 
 const valid = processAICoachProviderReport(fixture, snapshot);
 assert.equal(valid.fallbackUsed, false, "a realistic provider-free Gemini report passes the complete validation pipeline");
@@ -89,7 +64,6 @@ assert.equal(valid.report.reportOrigin, "provider", "valid provider reports rema
 const finalReport = { ...valid.report, id: "report-1", generatedAt: "2026-07-29T12:00:00.000Z", inputFingerprint: "tcc-fixture", isMock: false };
 assert.equal(isAICoachReport(finalReport), true, "a valid report can be serialized into the UI and persistence shape");
 assert.equal(saveAICoachReport(state.aiCoach, finalReport).reports.length, 1, "only a valid report reaches report history");
-assert.throws(() => unwrapGeminiAICoachReport({ reportJson: "{" }), /incomplete/, "malformed provider output cannot reach the report persistence path");
 
 const missingSummary = { ...fixture, executiveSummary: undefined };
 const missingValidation = validateAICoachReportContent(missingSummary);

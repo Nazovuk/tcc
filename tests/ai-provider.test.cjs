@@ -20,7 +20,7 @@ const diagnosticRoute = fs.readFileSync("app/api/ai-provider/diagnose/route.ts",
 const diagnosticRunner = fs.readFileSync("lib/ai-provider-diagnostic.ts", "utf8");
 
 const responseShape = providerModule.readGeminiStructuredResponse({
-  text: '{"reportJson":"{\\\"headline\\\":\\\"safe\\\"}"}',
+  text: '{"periodStart":"2026-07-27","periodEnd":"2026-08-02"}',
   candidates: [{ finishReason: "STOP", tokenCount: 42 }],
   usageMetadata: { promptTokenCount: 17, candidatesTokenCount: 43, thoughtsTokenCount: 29, totalTokenCount: 89 }
 });
@@ -49,14 +49,13 @@ assert.equal(coachProviderModule.mapAIProviderError(new providerModule.AIProvide
 assert.equal(coachProviderModule.mapAIProviderError(new providerModule.AIProviderError("unsupported-model", "bad model")).code, "INVALID_PROVIDER_REQUEST");
 assert.doesNotMatch(JSON.stringify(coachProviderModule.mapAIProviderError(new providerModule.AIProviderError("provider-error", "quota", { status: 429, code: "RESOURCE_EXHAUSTED" }))), /quota|token|secret|prompt/i, "browser-facing mapped errors never expose provider details");
 
-assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues(coachProviderModule.AI_COACH_GEMINI_ENVELOPE_SCHEMA), [], "Gemini receives only a documented small transport schema");
+assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues(coachProviderModule.AI_COACH_GEMINI_REPORT_SCHEMA), [], "Gemini receives only the compact V1 report schema");
 assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues({ anyOf: [{ $ref: "#/$defs/example" }] }), [], "documented anyOf and $ref remain available to provider schemas");
 assert.match(JSON.stringify(coachProviderModule.AI_COACH_REPORT_SCHEMA), /programmeChangeApplied/);
-assert.deepEqual(coachProviderModule.unwrapGeminiAICoachReport({ reportJson: '{"headline":"safe"}' }), { headline: "safe" }, "Gemini output is unwrapped before strict application validation");
-assert.throws(() => coachProviderModule.unwrapGeminiAICoachReport({ reportJson: "not-json" }), /could not be read/, "invalid Gemini envelopes fail before report use or persistence");
+assert.equal(Object.prototype.hasOwnProperty.call(coachProviderModule.AI_COACH_GEMINI_REPORT_SCHEMA.properties, "reportJson"), false, "the direct Gemini schema has no nested reportJson field");
 assert.deepEqual(coachProviderModule.findGeminiSchemaCompatibilityIssues({ type: "boolean", enum: [false] }), ["$schema.enum"], "boolean enums are rejected before a Gemini request");
-const complexity = coachProviderModule.measureGeminiSchemaComplexity(coachProviderModule.AI_COACH_GEMINI_ENVELOPE_SCHEMA);
-assert.ok(complexity.bytes < 1000 && complexity.maxDepth <= 2 && complexity.properties === 1 && complexity.required === 1, `Gemini transport schema remains deliberately minimal: ${JSON.stringify(complexity)}`);
+const complexity = coachProviderModule.measureGeminiSchemaComplexity(coachProviderModule.AI_COACH_GEMINI_REPORT_SCHEMA);
+assert.ok(complexity.bytes < 5468 && complexity.properties < 69 && complexity.required < 68 && complexity.maxDepth <= 4, `Gemini V1 schema remains compact: ${JSON.stringify(complexity)}`);
 
 assert.match(route, /GEMINI_API_KEY|personal/);
 assert.match(route, /managedAIEligibility/);
@@ -122,12 +121,12 @@ assert.match(diagnosticRunner, /schema-isolation-findings/);
 assert.match(diagnosticRunner, /schema-isolation-priority-actions/);
 assert.match(diagnosticRunner, /schema-isolation-limitations/);
 assert.match(diagnosticRunner, /schemaForGeminiDiagnostic/);
-assert.equal(diagnosticModule.schemaForGeminiDiagnostic("production-schema").responseJsonSchema.properties.reportJson.type, "string", "production diagnostic uses the same minimal Gemini transport schema as AI Coach");
+assert.equal(diagnosticModule.schemaForGeminiDiagnostic("production-schema").responseJsonSchema.properties.priorityActions.type, "array", "production diagnostic uses the direct compact V1 report schema");
 assert.equal(diagnosticModule.schemaForGeminiDiagnostic("schema-isolation-priority-actions").responseJsonSchema.properties.priorityActions.type, "array", "each schema branch is selected explicitly for a single provider call");
 const diagnosticRequest = diagnosticModule.buildGeminiDiagnosticRequest("production-schema");
 assert.deepEqual(Object.keys(diagnosticRequest), ["contents", "config"], "provider-free diagnostic request inspection omits undefined fields");
 assert.equal(diagnosticRequest.config.responseMimeType, "application/json");
-assert.equal(diagnosticRequest.config.responseJsonSchema.properties.reportJson.type, "string");
+assert.equal(diagnosticRequest.config.responseJsonSchema.properties.priorityActions.type, "array");
 assert.match(diagnosticRoute, /request\.json\(\)/, "the route accepts one explicit test id");
 assert.match(diagnosticRoute, /parseGeminiDiagnosticTestId/);
 assert.match(diagnosticRoute, /status: 400/);

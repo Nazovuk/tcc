@@ -8,7 +8,7 @@ import {
   normalizeAICoachReportRepresentation,
   validateAICoachReportContent
 } from "@/lib/ai-coach";
-import { AIProviderError, generateAIRequest, generateStructuredJson, isGeminiStructuredResponse, managedProviderStatus, resolveAIProvider, type AIProviderName } from "@/lib/ai-provider";
+import { AIProviderError, generateAIRequest, generateStructuredJson, managedProviderStatus, resolveAIProvider, type AIProviderName } from "@/lib/ai-provider";
 import { AI_COACH_SYSTEM_PROMPT, buildAICoachPrompt } from "@/lib/ai/prompts/ai-coach";
 import type { AIImageInput } from "@/lib/ai/prompts/types";
 import type { AICoachDiagnostics, AICoachDiagnosticStage } from "@/lib/ai-coach-diagnostics";
@@ -61,19 +61,8 @@ export const AI_COACH_REPORT_SCHEMA = {
   }
 } as const;
 
-/**
- * Gemini is given a deliberately small transport contract. The embedded report
- * still has to pass AI_COACH_REPORT_SCHEMA-equivalent runtime, grounding and
- * safety validation before TCC can use or persist it.
- */
-export const AI_COACH_GEMINI_ENVELOPE_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["reportJson"],
-  properties: {
-    reportJson: { type: "string" }
-  }
-} as const;
+/** Gemini receives the compact V1 report directly; the application validator remains authoritative. */
+export const AI_COACH_GEMINI_REPORT_SCHEMA = AI_COACH_REPORT_SCHEMA;
 
 const GEMINI_UNSUPPORTED_SCHEMA_KEYWORDS = new Set(["const", "maxLength", "minLength", "pattern", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "uniqueItems", "contains", "minProperties", "maxProperties", "allOf", "not", "if", "then", "else", "default", "examples"]);
 
@@ -133,185 +122,8 @@ export function findGeminiSchemaCompatibilityIssues(schema: unknown): string[] {
   return issues;
 }
 
-function stripOneOuterJsonFence(value: string): string | undefined {
-  const match = value.match(/^```json\s*\n([\s\S]*?)\n?```$/i);
-  return match ? match[1].trim() : undefined;
-}
-
-export type GeminiReportParsingMetadata = {
-  candidateCount?: number;
-  finishReason?: string;
-  outputTokenCount?: number;
-  responseTextPresent?: boolean;
-  outerResponseType?: string;
-  outerResponseCharacterLength?: number;
-  outerParseSuccess?: boolean;
-  reportJsonPresent?: boolean;
-  reportJsonType?: string;
-  reportJsonCharacterLength?: number;
-  innerParseSuccess?: boolean;
-  jsonParseErrorPosition?: number;
-  firstNonWhitespaceCharacter?: string;
-  lastNonWhitespaceCharacter?: string;
-  markdownFenceDetected?: boolean;
-  doubleDecodeRequired?: boolean;
-  responseTruncated?: boolean;
-  safetyBlocked?: boolean;
-};
-
 function reportRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
-
-function responseBoundaries(value: string): Pick<GeminiReportParsingMetadata, "firstNonWhitespaceCharacter" | "lastNonWhitespaceCharacter"> {
-  const trimmed = value.trim();
-  return trimmed ? { firstNonWhitespaceCharacter: trimmed[0], lastNonWhitespaceCharacter: trimmed[trimmed.length - 1] } : {};
-}
-
-function parseErrorPosition(error: unknown): number | undefined {
-  if (!(error instanceof SyntaxError)) return undefined;
-  const match = error.message.match(/position\s+(\d+)/i);
-  return match ? Number(match[1]) : undefined;
-}
-
-function maxTokensFinishReason(value: string | undefined): boolean {
-  return typeof value === "string" && /max[_ -]?tokens/i.test(value);
-}
-
-function looksLikeTruncatedJson(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  const first = trimmed[0];
-  const last = trimmed[trimmed.length - 1];
-  return (first === "{" && last !== "}") || (first === "[" && last !== "]") || (first === '"' && last !== '"');
-}
-
-function parsingError(
-  category: "outer-envelope-invalid" | "report-json-missing" | "report-json-wrong-type" | "report-json-empty" | "report-json-malformed" | "report-json-truncated" | "report-json-prose-wrapped" | "report-json-overencoded" | "provider-empty-response" | "provider-safety-blocked",
-  metadata: GeminiReportParsingMetadata
-): AICoachProviderError {
-  const message = category === "report-json-truncated"
-    ? "The AI response was incomplete. Please try again."
-    : category === "provider-empty-response"
-      ? "Gemini returned an empty response. Please try again."
-      : category === "provider-safety-blocked"
-        ? "Gemini could not complete this analysis safely."
-        : "The AI response could not be read. Please try again.";
-  return new AICoachProviderError("INVALID_PROVIDER_RESPONSE", message, { schemaCategory: category, ...metadata });
-}
-
-export type GeminiAICoachOuterEnvelope = {
-  value: Record<string, unknown>;
-  metadata: GeminiReportParsingMetadata;
-};
-
-/**
- * Reads the one Gemini JSON transport layer. It deliberately does not repair
- * output, and it accepts an object only for the already-parsed SDK test path.
- */
-export function parseGeminiAICoachOuterEnvelope(value: unknown): GeminiAICoachOuterEnvelope {
-  if (isGeminiStructuredResponse(value)) {
-    const metadata: GeminiReportParsingMetadata = {
-      candidateCount: value.candidateCount,
-      finishReason: value.finishReason,
-      outputTokenCount: value.outputTokenCount,
-      responseTextPresent: typeof value.responseText === "string",
-      outerResponseType: typeof value.responseText,
-      outerResponseCharacterLength: value.responseText?.length,
-      safetyBlocked: value.safetyBlocked,
-      responseTruncated: maxTokensFinishReason(value.finishReason),
-      ...(typeof value.responseText === "string" ? responseBoundaries(value.responseText) : {})
-    };
-    if (value.safetyBlocked) throw parsingError("provider-safety-blocked", metadata);
-    if (!value.responseText) throw parsingError("provider-empty-response", metadata);
-    try {
-      const parsed = JSON.parse(value.responseText) as unknown;
-      const envelope = reportRecord(parsed);
-      if (!envelope) throw parsingError("outer-envelope-invalid", { ...metadata, outerParseSuccess: true });
-      return { value: envelope, metadata: { ...metadata, outerParseSuccess: true } };
-    } catch (error) {
-      if (error instanceof AICoachProviderError) throw error;
-      const truncated = maxTokensFinishReason(value.finishReason) || looksLikeTruncatedJson(value.responseText) || (error instanceof SyntaxError && /unexpected end/i.test(error.message));
-      throw parsingError(truncated ? "report-json-truncated" : "outer-envelope-invalid", {
-        ...metadata,
-        outerParseSuccess: false,
-        jsonParseErrorPosition: parseErrorPosition(error),
-        responseTruncated: truncated
-      });
-    }
-  }
-
-  const envelope = reportRecord(value);
-  if (!envelope) {
-    throw parsingError("outer-envelope-invalid", { outerResponseType: Array.isArray(value) ? "array" : typeof value, outerParseSuccess: false });
-  }
-  return { value: envelope, metadata: { outerResponseType: "object", outerParseSuccess: true } };
-}
-
-/** Extracts the declared string transport field without attempting content repair. */
-export function extractGeminiAICoachReportJson(value: unknown): string {
-  const envelope = reportRecord(value);
-  const reportJson = envelope?.reportJson;
-  const metadata: GeminiReportParsingMetadata = {
-    reportJsonPresent: Boolean(envelope && Object.prototype.hasOwnProperty.call(envelope, "reportJson")),
-    reportJsonType: reportJson === null ? "null" : Array.isArray(reportJson) ? "array" : typeof reportJson,
-    ...(typeof reportJson === "string" ? { reportJsonCharacterLength: reportJson.length, ...responseBoundaries(reportJson), markdownFenceDetected: /^\s*```json\s*\n/i.test(reportJson) } : {})
-  };
-  if (!envelope || !Object.prototype.hasOwnProperty.call(envelope, "reportJson")) throw parsingError("report-json-missing", metadata);
-  if (typeof reportJson !== "string") throw parsingError("report-json-wrong-type", metadata);
-  const supplied = reportJson.trim();
-  if (!supplied) throw parsingError("report-json-empty", metadata);
-  return stripOneOuterJsonFence(supplied) || supplied;
-}
-
-/** Parses the supplied JSON once, with one explicit double-encoding pass only. */
-export function parseGeminiAICoachReportJson(json: string, options: Pick<GeminiReportParsingMetadata, "finishReason"> = {}): unknown {
-  const metadata: GeminiReportParsingMetadata = {
-    reportJsonCharacterLength: json.length,
-    ...responseBoundaries(json),
-    markdownFenceDetected: /^\s*```json\s*\n/i.test(json),
-    responseTruncated: maxTokensFinishReason(options.finishReason)
-  };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json) as unknown;
-  } catch (error) {
-    const truncated = maxTokensFinishReason(options.finishReason) || looksLikeTruncatedJson(json) || (error instanceof SyntaxError && /unexpected end/i.test(error.message));
-    const trimmed = json.trim();
-    const proseWrapped = !/^(?:\{|\[|")/u.test(trimmed) && /[\[{]/u.test(trimmed);
-    throw parsingError(truncated ? "report-json-truncated" : proseWrapped ? "report-json-prose-wrapped" : "report-json-malformed", {
-      ...metadata,
-      innerParseSuccess: false,
-      jsonParseErrorPosition: parseErrorPosition(error),
-      responseTruncated: truncated
-    });
-  }
-  if (typeof parsed !== "string") {
-    if (!reportRecord(parsed)) throw parsingError("report-json-wrong-type", { ...metadata, innerParseSuccess: true });
-    return parsed;
-  }
-  try {
-    const decoded = JSON.parse(parsed) as unknown;
-    if (typeof decoded === "string") throw parsingError("report-json-overencoded", { ...metadata, innerParseSuccess: true, doubleDecodeRequired: true });
-    if (!reportRecord(decoded)) throw parsingError("report-json-wrong-type", { ...metadata, innerParseSuccess: true, doubleDecodeRequired: true });
-    return decoded;
-  } catch (error) {
-    if (error instanceof AICoachProviderError) throw error;
-    const truncated = maxTokensFinishReason(options.finishReason) || looksLikeTruncatedJson(parsed) || (error instanceof SyntaxError && /unexpected end/i.test(error.message));
-    throw parsingError(truncated ? "report-json-truncated" : "report-json-overencoded", {
-      ...metadata,
-      innerParseSuccess: false,
-      doubleDecodeRequired: true,
-      jsonParseErrorPosition: parseErrorPosition(error),
-      responseTruncated: truncated
-    });
-  }
-}
-
-/** Parses one strictly bounded provider envelope without attempting content repair. */
-export function unwrapGeminiAICoachReport(value: unknown): unknown {
-  const outer = parseGeminiAICoachOuterEnvelope(value);
-  return parseGeminiAICoachReportJson(extractGeminiAICoachReportJson(outer.value), { finishReason: outer.metadata.finishReason });
 }
 
 export class AICoachProviderError extends Error {
@@ -337,18 +149,6 @@ export class AICoachProviderError extends Error {
       finishReason?: string;
       outputTokenCount?: number;
       responseTextPresent?: boolean;
-      outerResponseType?: string;
-      outerResponseCharacterLength?: number;
-      outerParseSuccess?: boolean;
-      reportJsonPresent?: boolean;
-      reportJsonType?: string;
-      reportJsonCharacterLength?: number;
-      innerParseSuccess?: boolean;
-      jsonParseErrorPosition?: number;
-      firstNonWhitespaceCharacter?: string;
-      lastNonWhitespaceCharacter?: string;
-      markdownFenceDetected?: boolean;
-      doubleDecodeRequired?: boolean;
       responseTruncated?: boolean;
       safetyBlocked?: boolean;
     }
@@ -679,12 +479,10 @@ class UnifiedAICoachProvider implements AICoachProvider {
         const match = photo.dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
         return match ? { mimeType: match[1] as "image/jpeg" | "image/png" | "image/webp", bytes: Buffer.from(match[2], "base64") } : undefined;
       }).filter((photo): photo is AIImageInput => photo !== undefined);
-      const useGeminiEnvelope = resolution.provider === "gemini";
       const request = buildAICoachPrompt({
         snapshot: payload.snapshot,
         images,
-        responseSchema: (useGeminiEnvelope ? AI_COACH_GEMINI_ENVELOPE_SCHEMA : AI_COACH_REPORT_SCHEMA) as Record<string, unknown>,
-        useJsonStringEnvelope: useGeminiEnvelope
+        responseSchema: AI_COACH_REPORT_SCHEMA as Record<string, unknown>
       });
       diagnostics?.stageSuccess("prompt-construction", { durationMs: Date.now() - startedAt });
       const generated = await generateAIRequest({
@@ -692,43 +490,14 @@ class UnifiedAICoachProvider implements AICoachProvider {
         request,
         fetchImplementation: this.fetchImplementation,
         diagnostics,
-        returnGeminiStructuredResponse: useGeminiEnvelope
+        returnGeminiStructuredResponse: false
       });
 
       stage = "provider-response";
       diagnostics?.stageStart(stage);
       diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt });
 
-      let result = generated;
-      if (useGeminiEnvelope) {
-        stage = "structured-parsing";
-        diagnostics?.stageStart(stage);
-        const outer = parseGeminiAICoachOuterEnvelope(generated);
-        diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, ...outer.metadata });
-        stage = "report-envelope";
-        diagnostics?.stageStart(stage);
-        const reportValue = outer.value.reportJson;
-        const reportJson = extractGeminiAICoachReportJson(outer.value);
-        diagnostics?.stageSuccess(stage, {
-          durationMs: Date.now() - startedAt,
-          reportJsonPresent: Object.prototype.hasOwnProperty.call(outer.value, "reportJson"),
-          reportJsonType: reportValue === null ? "null" : Array.isArray(reportValue) ? "array" : typeof reportValue,
-          reportJsonCharacterLength: typeof reportValue === "string" ? reportValue.length : undefined,
-          markdownFenceDetected: typeof reportValue === "string" ? /^\s*```json\s*\n/i.test(reportValue) : false
-        });
-        stage = "report-json-parse";
-        diagnostics?.stageStart(stage);
-        result = parseGeminiAICoachReportJson(reportJson, { finishReason: outer.metadata.finishReason });
-        diagnostics?.stageSuccess(stage, {
-          durationMs: Date.now() - startedAt,
-          innerParseSuccess: true,
-          reportJsonCharacterLength: reportJson.length,
-          firstNonWhitespaceCharacter: reportJson.trim()[0],
-          lastNonWhitespaceCharacter: reportJson.trim().at(-1),
-          markdownFenceDetected: /^\s*```json\s*\n/i.test(reportJson),
-          doubleDecodeRequired: /^\s*"/.test(reportJson)
-        });
-      }
+      const result = generated;
 
       stage = "schema-validation";
       diagnostics?.stageStart("schema-validation");
@@ -821,19 +590,6 @@ class UnifiedAICoachProvider implements AICoachProvider {
             candidateCount: error.diagnostic?.candidateCount,
             finishReason: error.diagnostic?.finishReason,
             outputTokenCount: error.diagnostic?.outputTokenCount,
-            responseTextPresent: error.diagnostic?.responseTextPresent,
-            outerResponseType: error.diagnostic?.outerResponseType,
-            outerResponseCharacterLength: error.diagnostic?.outerResponseCharacterLength,
-            outerParseSuccess: error.diagnostic?.outerParseSuccess,
-            reportJsonPresent: error.diagnostic?.reportJsonPresent,
-            reportJsonType: error.diagnostic?.reportJsonType,
-            reportJsonCharacterLength: error.diagnostic?.reportJsonCharacterLength,
-            innerParseSuccess: error.diagnostic?.innerParseSuccess,
-            jsonParseErrorPosition: error.diagnostic?.jsonParseErrorPosition,
-            firstNonWhitespaceCharacter: error.diagnostic?.firstNonWhitespaceCharacter,
-            lastNonWhitespaceCharacter: error.diagnostic?.lastNonWhitespaceCharacter,
-            markdownFenceDetected: error.diagnostic?.markdownFenceDetected,
-            doubleDecodeRequired: error.diagnostic?.doubleDecodeRequired,
             responseTruncated: error.diagnostic?.responseTruncated,
             safetyBlocked: error.diagnostic?.safetyBlocked
           });

@@ -55,7 +55,7 @@ const GEMINI_DIAGNOSTIC_TESTS = [
   ["json-mime-only", "JSON mode", "Confirms application/json response mode."],
   ["minimal-schema", "Minimal schema", "Confirms basic structured output."],
   ["minimal-schema-additional-properties", "Additional properties", "Confirms additionalProperties: false support."],
-  ["production-schema", "Production schema", "Confirms the current Gemini report envelope is accepted."],
+  ["production-schema", "Production V1 schema", "Confirms Gemini accepts the compact V1 report directly."],
   ["schema-isolation-identity", "Schema branch · identity", "Manual isolation: report identity and status fields."],
   ["schema-isolation-summary", "Schema branch · summary", "Manual isolation: executive summary."],
   ["schema-isolation-findings", "Schema branch · findings", "Manual isolation: concise findings and references."],

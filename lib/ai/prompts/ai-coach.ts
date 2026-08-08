@@ -12,16 +12,13 @@ const AI_COACH_REPORT_CONTRACT = [
   "Example: {\"periodStart\":\"YYYY-MM-DD\",\"periodEnd\":\"YYYY-MM-DD\",\"overallStatus\":\"Slow progress\",\"confidence\":\"Moderate\",\"executiveSummary\":\"...\",\"findings\":[{\"title\":\"...\",\"statement\":\"...\",\"evidenceIds\":[\"...\"],\"signalIds\":[]}],\"priorityActions\":[{\"priority\":\"Medium\",\"action\":\"...\",\"reason\":\"...\",\"evidenceIds\":[\"...\"],\"signalIds\":[],\"programmeChangeApplied\":false}],\"dataCoverage\":[\"workouts\"],\"limitations\":[\"...\"]}."
 ].join(" ");
 
-export function buildAICoachPrompt(input: { snapshot: unknown; images?: AIRequestContract["images"]; responseSchema: Record<string, unknown>; useJsonStringEnvelope?: boolean }): AIRequestContract {
-  const envelopeInstruction = input.useJsonStringEnvelope
-    ? [
-        "Return one JSON object with a single reportJson string.",
-        "reportJson must contain valid JSON only: no Markdown fence, no prose outside JSON, and no omitted required fields.",
-        "Use exact property names and enum values. Prefer short wording over exhaustive explanation.",
-        "TCC owns report id, generatedAt, inputFingerprint, isMock, and schemaVersion; return periodStart and periodEnd but do not add those application-owned fields.",
-        AI_COACH_REPORT_CONTRACT
-      ].join(" ")
-    : "Return only the required structured schema.";
+export function buildAICoachPrompt(input: { snapshot: unknown; images?: AIRequestContract["images"]; responseSchema: Record<string, unknown> }): AIRequestContract {
+  const envelopeInstruction = [
+    "Return one JSON object matching the required structured schema.",
+    "Use exact property names and enum values. Prefer short wording over exhaustive explanation.",
+    "TCC owns report id, generatedAt, inputFingerprint, isMock, and schemaVersion; return periodStart and periodEnd but do not add those application-owned fields.",
+    AI_COACH_REPORT_CONTRACT
+  ].join(" ");
   return {
     feature: "ai-coach",
     promptId: AI_COACH_PROMPT_ID,

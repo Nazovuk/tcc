@@ -1,7 +1,7 @@
 import "server-only";
 
 import { GoogleGenAI } from "@google/genai";
-import { AI_COACH_GEMINI_ENVELOPE_SCHEMA, AI_COACH_REPORT_SCHEMA, measureGeminiSchemaComplexity } from "@/lib/ai-coach-provider";
+import { AI_COACH_GEMINI_REPORT_SCHEMA, AI_COACH_REPORT_SCHEMA, measureGeminiSchemaComplexity } from "@/lib/ai-coach-provider";
 import { providerErrorDiagnostic } from "@/lib/ai-provider";
 
 type GeminiSchema = Record<string, unknown>;
@@ -130,7 +130,7 @@ export function schemaForGeminiDiagnostic(testId: GeminiDiagnosticTestId): Gemin
   if (testId === "json-mime-only") return { responseMimeType: "application/json" };
   if (testId === "minimal-schema") return { responseMimeType: "application/json", responseJsonSchema: minimalSchema };
   if (testId === "minimal-schema-additional-properties") return { responseMimeType: "application/json", responseJsonSchema: { ...minimalSchema, additionalProperties: false } };
-  if (testId === "production-schema") return { responseMimeType: "application/json", responseJsonSchema: AI_COACH_GEMINI_ENVELOPE_SCHEMA };
+  if (testId === "production-schema") return { responseMimeType: "application/json", responseJsonSchema: AI_COACH_GEMINI_REPORT_SCHEMA };
   return { responseMimeType: "application/json", responseJsonSchema: schemaForIsolation(testId) };
 }
 

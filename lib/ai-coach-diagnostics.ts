@@ -7,8 +7,6 @@ export type AICoachDiagnosticStage =
   | "gemini-request"
   | "gemini-response"
   | "provider-response"
-  | "report-envelope"
-  | "report-json-parse"
   | "structured-parsing"
   | "schema-validation"
   | "reference-validation"
@@ -53,18 +51,7 @@ type AICoachDiagnosticInput = {
   totalTokenCount?: number;
   maxOutputTokens?: number;
   responseTextPresent?: boolean;
-  outerResponseType?: string;
-  outerResponseCharacterLength?: number;
-  outerParseSuccess?: boolean;
-  reportJsonPresent?: boolean;
-  reportJsonType?: string;
-  reportJsonCharacterLength?: number;
-  innerParseSuccess?: boolean;
-  jsonParseErrorPosition?: number;
-  firstNonWhitespaceCharacter?: string;
-  lastNonWhitespaceCharacter?: string;
-  markdownFenceDetected?: boolean;
-  doubleDecodeRequired?: boolean;
+  responseCharacterLength?: number;
   responseTruncated?: boolean;
   safetyBlocked?: boolean;
 };
@@ -103,10 +90,6 @@ function safeStructuralValue(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const candidate = value.trim();
   return /^[A-Za-z0-9._:-]{1,120}$/.test(candidate) ? candidate : "unclassified";
-}
-
-function safeBoundaryCharacter(value: string | undefined): string | undefined {
-  return value && /^[\[{\}\]"]$/.test(value) ? value : value ? "other" : undefined;
 }
 
 function safeProviderText(value: string | undefined): string | undefined {
@@ -200,18 +183,7 @@ export function createAICoachDiagnostics(input: {
       ...(typeof details.totalTokenCount === "number" ? { totalTokenCount: details.totalTokenCount } : {}),
       ...(typeof details.maxOutputTokens === "number" ? { maxOutputTokens: details.maxOutputTokens } : {}),
       ...(typeof details.responseTextPresent === "boolean" ? { responseTextPresent: details.responseTextPresent } : {}),
-      ...(safeStructuralValue(details.outerResponseType) ? { outerResponseType: safeStructuralValue(details.outerResponseType) } : {}),
-      ...(typeof details.outerResponseCharacterLength === "number" ? { outerResponseCharacterLength: details.outerResponseCharacterLength } : {}),
-      ...(typeof details.outerParseSuccess === "boolean" ? { outerParseSuccess: details.outerParseSuccess } : {}),
-      ...(typeof details.reportJsonPresent === "boolean" ? { reportJsonPresent: details.reportJsonPresent } : {}),
-      ...(safeStructuralValue(details.reportJsonType) ? { reportJsonType: safeStructuralValue(details.reportJsonType) } : {}),
-      ...(typeof details.reportJsonCharacterLength === "number" ? { reportJsonCharacterLength: details.reportJsonCharacterLength } : {}),
-      ...(typeof details.innerParseSuccess === "boolean" ? { innerParseSuccess: details.innerParseSuccess } : {}),
-      ...(typeof details.jsonParseErrorPosition === "number" ? { jsonParseErrorPosition: details.jsonParseErrorPosition } : {}),
-      ...(safeBoundaryCharacter(details.firstNonWhitespaceCharacter) ? { firstNonWhitespaceCharacter: safeBoundaryCharacter(details.firstNonWhitespaceCharacter) } : {}),
-      ...(safeBoundaryCharacter(details.lastNonWhitespaceCharacter) ? { lastNonWhitespaceCharacter: safeBoundaryCharacter(details.lastNonWhitespaceCharacter) } : {}),
-      ...(typeof details.markdownFenceDetected === "boolean" ? { markdownFenceDetected: details.markdownFenceDetected } : {}),
-      ...(typeof details.doubleDecodeRequired === "boolean" ? { doubleDecodeRequired: details.doubleDecodeRequired } : {}),
+      ...(typeof details.responseCharacterLength === "number" ? { responseCharacterLength: details.responseCharacterLength } : {}),
       ...(typeof details.responseTruncated === "boolean" ? { responseTruncated: details.responseTruncated } : {}),
       ...(typeof details.safetyBlocked === "boolean" ? { safetyBlocked: details.safetyBlocked } : {})
     });

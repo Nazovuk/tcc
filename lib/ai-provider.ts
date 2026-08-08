@@ -226,7 +226,7 @@ export async function generateStructuredJson(input: { resolution: AIProviderReso
         totalTokenCount: structuredResponse.totalTokenCount,
         maxOutputTokens: input.maxOutputTokens || 3000,
         responseTextPresent: typeof structuredResponse.responseText === "string",
-        outerResponseCharacterLength: structuredResponse.responseText?.length,
+        responseCharacterLength: structuredResponse.responseText?.length,
         safetyBlocked: structuredResponse.safetyBlocked
       });
       if (input.returnGeminiStructuredResponse) return structuredResponse;
