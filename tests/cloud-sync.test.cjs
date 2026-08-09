@@ -185,6 +185,7 @@ assert.deepEqual(createCloudStateBackfillIntent(fixture, explicitDeletionState),
 const controller = fs.readFileSync("components/cloud-sync-controller.tsx", "utf8");
 assert.match(controller, /createCloudStateBackfillIntent\(latestState\.current, snapshot\.state, pendingDomains\)/, "bootstrap detects missing established cloud domains before hydration hides the difference");
 assert.match(controller, /if \(backfillIntent\.domains\.length\)[\s\S]*enqueueCloudMutation\(id,[\s\S]*stateDomains: backfillIntent\.domains,[\s\S]*expectedRevisions: backfillIntent\.expectedRevisions/, "bootstrap delivers backfill through the existing revision-aware queue");
+assert.match(controller, /if \(!mutation\.entityType && !intent\.domains\.length\) return;/, "empty cloud intents cannot recreate an obsolete unscoped queue marker");
 const cloudSync = fs.readFileSync("lib/cloud-sync.ts", "utf8");
 const accountSettings = fs.readFileSync("components/account-settings.tsx", "utf8");
 assert.match(cloudSync, /select\("state_domain_revisions,migration_status"\)[\s\S]*if \(!intent && !fullCloudMigrationIsAllowed\(currentCloudState/, "the low-level full migration path rechecks server migration status before writing any domain");

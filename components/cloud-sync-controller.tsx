@@ -156,6 +156,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     const id = userId.current;
     if (!id || !ready.current) return;
     const intent = createCloudStateSyncIntent(cloudBaseline.current, latestState.current, revisions.current);
+    if (!mutation.entityType && !intent.domains.length) return;
     await enqueueCloudMutation(id, {
       ...(mutation.entityType ? mutation : { entityType: "cloud-state", entityId: "current", operation: "upsert" }),
       stateDomains: intent.domains,
