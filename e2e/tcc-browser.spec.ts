@@ -11,6 +11,24 @@ const viewports = [
 ];
 
 test.describe("TCC browser smoke and responsive quality", () => {
+  test("service worker permits configured cloud transport without broadening app-shell fallback", async ({ request }) => {
+    const response = await request.get("/sw.js");
+    expect(response.ok()).toBe(true);
+    const enforced = response.headers()["content-security-policy"] || "";
+    const reportOnly = response.headers()["content-security-policy-report-only"] || "";
+    const configuredCloudOrigins = reportOnly
+      .split(";")
+      .find((directive) => directive.trim().startsWith("connect-src"))
+      ?.trim()
+      .split(/\s+/)
+      .slice(2) || [];
+
+    expect(enforced).toContain("default-src 'self'");
+    expect(enforced).toContain("script-src 'self'");
+    expect(enforced).toContain("connect-src 'self'");
+    for (const origin of configuredCloudOrigins) expect(enforced).toContain(origin);
+  });
+
   for (const viewport of viewports) {
     test(`${viewport.name} keeps the shell and body navigation reachable`, async ({ page }) => {
       await page.setViewportSize(viewport);

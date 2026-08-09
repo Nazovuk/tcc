@@ -21,6 +21,12 @@ const controller = fs.readFileSync("components/cloud-sync-controller.tsx", "utf8
 assert.match(controller, /enqueueCloudMutation\(/, "durable local state changes enqueue cloud delivery");
 assert.match(controller, /important \? 150 : 1_500/, "completed sessions and body submissions flush promptly while ordinary edits are batched");
 assert.match(controller, /window\.addEventListener\("online"/, "connectivity restoration resumes processing");
+assert.match(controller, /const bootstrapping = useRef\(false\)/, "cloud bootstrap retries are protected against concurrent execution");
+assert.match(controller, /if \(bootstrapping\.current\) return/, "a retry cannot duplicate an active bootstrap");
+assert.match(controller, /if \(!ready\.current\) \{[\s\S]*bootstrap\.current\?\.\(\)/, "connectivity and manual recovery restart a failed bootstrap before queue processing");
+assert.match(controller, /const onOnline = \(\) => \{[\s\S]*resumeOrBootstrap\(\)/, "returning online retries bootstrap instead of silently stopping at the ready guard");
+assert.match(controller, /const onVisibility = \(\) => \{[\s\S]*if \(!resumeOrBootstrap\(\)\) return/, "foreground recovery retries a failed bootstrap");
+assert.match(controller, /const onCommand = \(event: Event\) => \{[\s\S]*if \(!resumeOrBootstrap\(\)\) return/, "the Settings retry command restarts a failed bootstrap");
 assert.match(controller, /document\.addEventListener\("visibilitychange"/, "foregrounding performs controlled freshness work");
 assert.match(controller, /REFRESH_INTERVAL_MS = 5 \* 60_000/, "background refresh has a bounded five-minute freshness interval rather than polling");
 assert.match(controller, /Sync pending changes before loading cloud data/, "manual load refuses to overwrite pending local changes");

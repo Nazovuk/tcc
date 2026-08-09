@@ -55,6 +55,9 @@ assert.match(accountPanel, /deleteConfirmation !== "DELETE"/, "account deletion 
 assert.equal((accountPanel.match(/Cloud synchronisation: Not enabled yet/g) || []).length, 1, "only the non-migrated branch renders the inactive cloud status");
 assert.match(accountPanel, /cloudReady\?\.serverReady/, "cloud status uses the typed capability result");
 assert.match(accountPanel, /Cloud Sync is temporarily unavailable/, "cloud failures use an accurate capability message rather than a false migration warning");
+assert.match(accountPanel, /status === "sync-error"[\s\S]*Cloud synchronisation: Connection problem[\s\S]*Retry cloud sync/, "transport failures have a truthful retryable state");
+assert.match(accountPanel, /status === "offline-cached"[\s\S]*Cloud synchronisation: Offline/, "offline state preserves the local-cache explanation");
+assert.match(accountPanel, /detail\.state === "error"\) setStatus\("sync-error"\)/, "controller telemetry updates the Settings transport state");
 
 const callback = fs.readFileSync("app/auth/callback/route.ts", "utf8");
 assert.match(callback, /exchangeCodeForSession/, "callback exchanges the OAuth code server-side");

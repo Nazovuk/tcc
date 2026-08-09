@@ -69,6 +69,8 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
   const revisions = useRef<CloudStateRevisions>({});
   const previousSummary = useRef(mutationSummary(state));
   const timer = useRef<number>();
+  const bootstrapping = useRef(false);
+  const bootstrap = useRef<() => void>();
 
   latestState.current = state;
 
@@ -164,7 +166,10 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     if (!browserClient) return;
     let active = true;
     async function start(client: NonNullable<ReturnType<typeof createSupabaseBrowserClient>>) {
+      if (bootstrapping.current) return;
+      bootstrapping.current = true;
       try {
+        ready.current = false;
         const { data, error } = await client.auth.getSession();
         if (!active || error || !data.session?.user) return;
         const id = data.session.user.id;
@@ -196,10 +201,14 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
         await telemetry(id, { state: "synced", lastCloudRefreshAt: refreshedAt });
         await flush();
       } catch (error) {
+        ready.current = false;
         if (active && userId.current) await telemetry(userId.current, { state: "error", lastError: error instanceof Error ? error.message.slice(0, 160) : "Cloud bootstrap failed." });
+      } finally {
+        bootstrapping.current = false;
       }
     }
-    void start(browserClient);
+    bootstrap.current = () => { void start(browserClient); };
+    bootstrap.current();
     const { data: subscription } = browserClient.auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
       if (event === "SIGNED_OUT") {
         ready.current = false;
@@ -208,7 +217,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       }
       if (session?.user && session.user.id !== userId.current) void start(browserClient);
     });
-    return () => { active = false; subscription.subscription.unsubscribe(); window.clearTimeout(timer.current); };
+    return () => { active = false; bootstrap.current = undefined; subscription.subscription.unsubscribe(); window.clearTimeout(timer.current); };
   }, [flush, hydrateWithoutQueue, onAccountIsolation, telemetry]);
 
   useEffect(() => {
@@ -228,14 +237,25 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
   }, [queueCurrentState, state]);
 
   useEffect(() => {
-    const onOnline = () => { void flush(); };
+    const resumeOrBootstrap = () => {
+      if (!ready.current) {
+        bootstrap.current?.();
+        return false;
+      }
+      return true;
+    };
+    const onOnline = () => {
+      if (resumeOrBootstrap()) void flush();
+    };
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
+      if (!resumeOrBootstrap()) return;
       const last = Date.parse(window.localStorage.getItem(FRESHNESS_KEY) || "");
       if (!Number.isFinite(last) || Date.now() - last > REFRESH_INTERVAL_MS) void refresh("background");
       void flush();
     };
     const onCommand = (event: Event) => {
+      if (!resumeOrBootstrap()) return;
       const command = (event as CustomEvent<CloudCommand>).detail;
       if (command === "load") void refresh("load");
       else if (command === "refresh") void refresh("background");

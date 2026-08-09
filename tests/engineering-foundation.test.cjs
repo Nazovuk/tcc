@@ -108,6 +108,10 @@ for (const header of ["Content-Security-Policy-Report-Only", "X-Content-Type-Opt
 }
 assert.match(nextConfig, /camera=\(self\)/);
 assert.match(nextConfig, /source: "\/sw\.js"/);
+assert.match(nextConfig, /const serviceWorkerContentSecurityPolicy = \[/, "the service worker has an explicit connection policy");
+assert.match(nextConfig, /`connect-src 'self'\$\{supabaseOrigin \? ` \$\{supabaseOrigin\} \$\{supabaseWebSocketOrigin\}` : ""\}`/, "the worker may connect only to self and the configured Supabase origins");
+assert.match(nextConfig, /Content-Security-Policy", value: serviceWorkerContentSecurityPolicy/, "the worker receives the connection-capable enforced policy");
+assert.doesNotMatch(nextConfig, /Content-Security-Policy", value: "default-src 'self'; script-src 'self'"/, "the worker no longer inherits a self-only connect policy");
 assert.doesNotMatch(layout, /maximumScale|userScalable/, "viewport leaves browser and pinch zoom enabled");
 assert.match(serviceWorker, /event\.request\.mode === "navigate"/, "service-worker app-shell fallback is limited to document navigation");
 assert.match(serviceWorker, /isDocumentNavigation \? fetch\(event\.request\)\.catch\(\(\) => caches\.match\("\/"\)\) : fetch\(event\.request\)/, "failed API and data requests preserve network failure semantics");

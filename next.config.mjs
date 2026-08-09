@@ -22,6 +22,12 @@ const contentSecurityPolicy = [
   "upgrade-insecure-requests"
 ].join("; ");
 
+const serviceWorkerContentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self'",
+  `connect-src 'self'${supabaseOrigin ? ` ${supabaseOrigin} ${supabaseWebSocketOrigin}` : ""}`
+].join("; ");
+
 const securityHeaders = [
   { key: "Content-Security-Policy-Report-Only", value: contentSecurityPolicy },
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -44,7 +50,7 @@ const nextConfig = {
           ...securityHeaders,
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },
           { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
-          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" }
+          { key: "Content-Security-Policy", value: serviceWorkerContentSecurityPolicy }
         ]
       }
     ];

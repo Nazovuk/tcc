@@ -281,7 +281,13 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
   }, [user.id]);
 
   useEffect(() => {
-    const receiveTelemetry = (event: Event) => setTelemetry((event as CustomEvent<CloudSyncTelemetry>).detail);
+    const receiveTelemetry = (event: Event) => {
+      const detail = (event as CustomEvent<CloudSyncTelemetry>).detail;
+      setTelemetry(detail);
+      if (detail.state === "error") setStatus("sync-error");
+      else if (detail.state === "offline") setStatus("offline-cached");
+      else if (detail.state === "synced") setStatus("synced");
+    };
     window.addEventListener(cloudSyncEvents.telemetry, receiveTelemetry);
     return () => window.removeEventListener(cloudSyncEvents.telemetry, receiveTelemetry);
   }, []);
@@ -335,6 +341,16 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
       <p className="font-semibold text-aqua">Cloud synchronisation: Active</p>
       <p className="text-white/65">Cloud data is available for this account. This device retains a local offline cache.</p>
       <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => command("load")} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><RefreshCcw size={15} /> Load cloud</button><button type="button" onClick={() => command("sync")} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><RefreshCcw size={15} /> Sync now</button></div>
+    </> : status === "sync-error" ? <>
+      <p className="font-semibold text-ember">Cloud synchronisation: Connection problem</p>
+      <p className="text-white/65">Cloud data could not be checked. Your current device data is unchanged.</p>
+      <button type="button" onClick={() => command("refresh")} disabled={working} className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><RefreshCcw size={15} /> Retry cloud sync</button>
+    </> : status === "offline-cached" ? <>
+      <p className="font-semibold text-white">Cloud synchronisation: Offline</p>
+      <p className="text-white/65">Cloud Sync is paused. Your current device data remains available and unchanged.</p>
+    </> : status === "migration-in-progress" ? <>
+      <p className="font-semibold text-aqua">Cloud synchronisation: Migrating</p>
+      <p className="text-white/65">Uploading the reviewed local data without clearing this device.</p>
     </> : <>
       <p className="rounded-md border border-aqua/20 bg-aqua/5 p-3 text-xs text-white/70"><strong className="text-aqua">Cloud synchronisation: Not enabled yet.</strong> Your TCC workout and body data are still stored only on this device.</p>
       <p className="font-semibold text-white">Cloud migration is not started</p>
