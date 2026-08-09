@@ -18,6 +18,8 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     colorScheme: "dark",
+    // Route fixtures must see private-image requests instead of a registered worker.
+    serviceWorkers: "block",
     contextOptions: { reducedMotion: "reduce" },
     trace: "retain-on-failure",
     video: "retain-on-failure",

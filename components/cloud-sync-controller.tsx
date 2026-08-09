@@ -5,13 +5,16 @@ import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   cloudQueueTelemetry,
+  cloudStateRevisions,
   cloudSchemaIsReady,
+  createCloudStateSyncIntent,
   decideCloudBootstrap,
   enqueueCloudMutation,
   fetchCloudState,
   hydrateCloudState,
   processCloudQueue,
   retryCloudMutations,
+  type CloudStateRevisions,
   type CloudSyncTelemetry
 } from "@/lib/cloud-sync";
 import type { AppState } from "@/lib/types";
@@ -62,6 +65,8 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
   const userId = useRef<string>();
   const ready = useRef(false);
   const initialFingerprint = useRef<string>();
+  const cloudBaseline = useRef<AppState>();
+  const revisions = useRef<CloudStateRevisions>({});
   const previousSummary = useRef(mutationSummary(state));
   const timer = useRef<number>();
 
@@ -80,6 +85,8 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
 
   const hydrateWithoutQueue = useCallback((snapshot: Awaited<ReturnType<typeof fetchCloudState>>) => {
     const hydrated = hydrateCloudState(latestState.current, snapshot);
+    cloudBaseline.current = hydrated;
+    revisions.current = cloudStateRevisions(snapshot.state);
     initialFingerprint.current = durableFingerprint(hydrated);
     previousSummary.current = mutationSummary(hydrated);
     latestState.current = hydrated;
@@ -122,8 +129,17 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       if (forceRetry) await retryCloudMutations(id);
       const result = await processCloudQueue(client, id, latestState.current);
       const syncedAt = result.report?.completedAt;
-      await telemetry(id, { state: result.telemetry.pendingCount ? "pending" : "synced", lastSuccessfulSyncAt: syncedAt });
       if (result.processed) await refresh("background");
+      const conflict = result.report?.conflicts[0];
+      await telemetry(id, {
+        state: conflict ? "attention" : result.telemetry.pendingCount ? "pending" : "synced",
+        lastSuccessfulSyncAt: syncedAt,
+        ...(conflict ? {
+          conflictCount: result.report?.conflicts.length,
+          lastConflictResolution: conflict.resolution,
+          lastError: "A newer change from another device was kept. This device refreshed from cloud."
+        } : {})
+      });
     } catch (error) {
       await telemetry(id, { state: "error", lastError: error instanceof Error ? error.message.slice(0, 160) : "Cloud sync failed." });
     }
@@ -132,7 +148,12 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
   const queueCurrentState = useCallback(async (important = false, mutation: { entityType?: "tombstone"; entityId?: string; operation?: "delete" } = {}) => {
     const id = userId.current;
     if (!id || !ready.current) return;
-    await enqueueCloudMutation(id, mutation.entityType ? mutation : { entityType: "cloud-state", entityId: "current", operation: "upsert" });
+    const intent = createCloudStateSyncIntent(cloudBaseline.current, latestState.current, revisions.current);
+    await enqueueCloudMutation(id, {
+      ...(mutation.entityType ? mutation : { entityType: "cloud-state", entityId: "current", operation: "upsert" }),
+      stateDomains: intent.domains,
+      expectedRevisions: intent.expectedRevisions
+    });
     await telemetry(id);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { void flush(); }, important ? 150 : 1_500);
@@ -162,6 +183,8 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
           hydrateWithoutQueue(snapshot);
           window.localStorage.setItem(OWNER_KEY, id);
         } else if (decision === "preserve-local") {
+          cloudBaseline.current = hydrateCloudState(latestState.current, snapshot);
+          revisions.current = cloudStateRevisions(snapshot.state);
           window.localStorage.setItem(OWNER_KEY, id);
         } else {
           onAccountIsolation();

@@ -62,16 +62,16 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     const chart = page.locator('svg[aria-label="Weight trend chart"]');
     const latestPoint = chart.locator('circle[role="button"]').last();
-    await expect(latestPoint).toHaveAttribute("aria-label", /Check-in/);
+    await expect(latestPoint).toHaveAttribute("aria-label", /Google Health/);
     await latestPoint.evaluate((element) => element.scrollIntoView({ block: "center" }));
     await latestPoint.hover();
-    await expect(chart.getByText("1 Aug 2026").first()).toBeVisible();
-    await expect(chart.getByText("87.8 kg")).toBeVisible();
+    await expect(chart.getByText("2 Aug 2026").first()).toBeVisible();
+    await expect(chart.getByText("87.6 kg")).toBeVisible();
     await expect(chart.getByText(/from previous/)).toBeVisible();
-    await expect(chart.getByText("Check-in")).toBeVisible();
+    await expect(chart.getByText("Google Health")).toBeVisible();
 
     await latestPoint.click();
-    await expect(chart.getByText("87.8 kg")).toBeVisible();
+    await expect(chart.getByText("87.6 kg")).toBeVisible();
     await chart.click({ position: { x: 2, y: 2 } });
     await expect(chart.getByText(/from previous/)).toHaveCount(0);
     await assertNoHorizontalOverflow(page);
@@ -223,6 +223,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.goto("/");
     await page.getByRole("button", { name: "Body", exact: true }).click();
     await page.getByRole("button", { name: "Add Check-in" }).click();
+    await page.getByRole("button", { name: "Enter manually" }).click();
     await page.getByRole("button", { name: /Front.*Add photo/ }).click();
     await expect(page.getByText("How would you like to take this photo?")).toBeVisible();
     await expect(page.getByRole("button", { name: "Use camera", exact: true })).toBeVisible();
@@ -322,8 +323,10 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.goto("/");
     await page.getByRole("button", { name: "Body", exact: true }).click();
     await page.getByRole("button", { name: "Add Check-in" }).click();
+    await page.getByRole("button", { name: "Enter manually" }).click();
     const checkInDialog = page.locator('[role="dialog"]').filter({ hasText: "Record measurements, notes and optional private progress photos together." });
     await checkInDialog.locator('input[type="date"]').fill("2026-08-03");
+    await page.getByRole("button", { name: "Enter manually" }).click();
     await page.getByLabel(/Body Weight/).fill("87.2");
     await page.getByLabel(/Waist Circumference/).fill("90");
     for (const view of ["front", "side", "back"]) await page.locator(`input[data-photo-view="${view}"]`).setInputFiles({ name: `${view}.png`, mimeType: "image/png", buffer: image });
@@ -353,6 +356,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.getByRole("button", { name: "Close Compare photos" }).click();
     await page.getByRole("button", { name: "Body", exact: true }).click();
     await page.getByRole("button", { name: "Edit Check-in", exact: true }).first().click();
+    await page.getByRole("button", { name: "Enter manually" }).click();
     await page.getByRole("button", { name: "Delete check-in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Delete check-in" })).toBeVisible();
     await expect(page.getByText(/all private progress photos from 3 August 2026/)).toBeVisible();

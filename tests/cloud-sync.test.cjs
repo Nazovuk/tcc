@@ -1,12 +1,11 @@
 require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
 const fs = require("node:fs");
 const { defaultAICoachState } = require("../lib/ai-coach.ts");
 const { initialProgressionState } = require("../lib/training.ts");
 const { defaultSettings, workoutTemplates } = require("../data/seed.ts");
-const { cloudCapabilityStatus, decideCloudBootstrap, hydrateCloudState, prepareCloudImport, stableCloudId, summarizeLocalData } = require("../lib/cloud-sync.ts");
+const { cloudCapabilityStatus, createCloudStatePatch, decideCloudBootstrap, hydrateCloudState, prepareCloudImport, stableCloudId, summarizeLocalData } = require("../lib/cloud-sync.ts");
 
 const exercises = workoutTemplates.flatMap((template) => template.exercises);
 const progression = Object.fromEntries(exercises.map((exercise) => [exercise.id, initialProgressionState(exercise)]));
@@ -66,7 +65,7 @@ const capabilityClient = { from(resource) { capabilityResources.push(resource); 
 void cloudCapabilityStatus(capabilityClient).then((capability) => {
   assert.equal(capability.state, "ready", "cloud capability is ready when repository-backed resources are readable");
   assert.equal(capability.serverReady, true, "server capability is independent from an empty IndexedDB queue");
-  assert.deepEqual(capabilityResources, ["cloud_user_state", "workout_sessions", "exercise_results", "body_measurements", "tcc_tombstones"], "capability checks only canonical server resources");
+  assert.deepEqual(capabilityResources, ["cloud_user_state", "workout_sessions", "exercise_results", "body_measurements", "tcc_tombstones", "cloud_user_state"], "capability checks include the domain-revision migration capability");
 }).catch((error) => {
   console.error(error);
   process.exitCode = 1;
@@ -75,8 +74,7 @@ delete global.indexedDB;
 
 const prepared = prepareCloudImport(fixture, "00000000-0000-4000-a000-000000000001", "Europe/London");
 const cloudPayloadFixture = JSON.stringify(prepared.cloudState.state_payload);
-assert.equal(cloudPayloadFixture.length, 40810, "the canonical cloud payload fixture includes the programme training mode");
-assert.equal(crypto.createHash("sha256").update(cloudPayloadFixture).digest("hex"), "222f90ee83203c3d458a7b5f74f166369e7421cae57bdcb862fa79fac242c39e", "persistence extraction does not change the serialized cloud payload");
+assert.equal(cloudPayloadFixture.includes("bodyMeasurements"), false, "new cloud state patches do not duplicate canonical body-check-in records");
 assert.equal(prepared.cloudState.state_payload.programmes[0].trainingMode, "progressive", "the canonical cloud payload preserves the default training mode");
 assert.equal(prepared.cloudState.state_payload.userProfile.avatarDataUrl, fixture.userProfile.avatarDataUrl, "avatar is included in the canonical cloud payload");
 assert.equal(prepared.results[0].exercise_id, "leg-press", "legacy exercise IDs are canonicalised before upload");
@@ -87,6 +85,8 @@ assert.equal(prepared.measurements[0].chest_cm, 101, "chest is a durable typed b
 assert.equal(prepared.measurements[0].thigh_cm, 58, "thigh is a durable typed body field");
 assert.equal(prepared.measurements[0].notes, "Zero is deliberate test data.", "notes are a durable typed body field");
 assert.equal(prepared.measurements[0].photo_metadata.front.viewType, "front", "photo metadata is durable while photo files stay local");
+assert.equal(prepared.measurements[0].measurement_payload.bodyWeightKg, 88, "the canonical row payload retains fields not represented by typed cloud columns");
+assert.equal(prepared.measurements[0].measurement_payload.photoFront, undefined, "device-local photo bytes never enter the cloud row payload");
 const sparseBody = prepareCloudImport({ ...fixture, metrics: [{ id: "metric-missing", date: "2026-07-22", weightKg: Number.NaN, waistCm: Number.NaN }] }, "00000000-0000-4000-a000-000000000001", "Europe/London");
 assert.equal(sparseBody.measurements.length, 0, "invalid required body values are excluded rather than converted to zero");
 
@@ -103,6 +103,7 @@ assert.equal(hydrateCloudState(hydrated, { state: prepared.cloudState, sessions:
 const staleLocal = { ...fixture, bodyMeasurements: [{ id: "local-only", date: "2026-08-01", bodyWeightKg: 70, waistCm: 80 }] };
 const cloudOnly = hydrateCloudState(staleLocal, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
 assert.equal(cloudOnly.bodyMeasurements.some((item) => item.id === "local-only"), false, "authoritative cloud bootstrap does not retain stale local-only check-ins");
+assert.deepEqual(Object.keys(createCloudStatePatch(fixture, { ...fixture, settings: { ...fixture.settings, bodyweightKg: 90 } })), ["settings:bodyweightKg"], "independent settings changes are emitted as a narrow cloud patch");
 
 const migration = fs.readFileSync("supabase/migrations/20260729210000_phase_b_cloud_sync.sql", "utf8");
 ["cloud_user_state", "workout_sessions", "exercise_results", "body_measurements", "tcc_tombstones"].forEach((table) => {
@@ -120,6 +121,16 @@ assert.match(migration, /grant select, insert, update, delete on table[\s\S]*to 
 assert.match(migration, /grant usage on schema public to authenticated/, "authenticated can access the exposed public schema");
 assert.match(migration, /No sequence grants are needed/, "UUID primary keys avoid unnecessary sequence grants");
 assert.doesNotMatch(migration, /Google Health|fitness\.activity|fitness\.body/i, "Phase B introduces no Google Health code");
+
+const conflictMigration = fs.readFileSync("supabase/migrations/20260809120000_cloud_state_domain_revisions.sql", "utf8");
+const enforcementMigration = fs.readFileSync("supabase/migrations/20260809123000_cloud_state_conflict_enforcement.sql", "utf8");
+assert.match(conflictMigration, /state_domain_revisions jsonb not null default '\{\}'::jsonb/, "mutable cloud state has server-owned domain revisions");
+assert.match(conflictMigration, /measurement_payload jsonb not null default '\{\}'::jsonb/, "body records retain their full canonical payload per stable ID");
+assert.match(conflictMigration, /create or replace function public\.apply_cloud_state_patch/, "the migration provides one authenticated compare-and-set mutation path");
+assert.match(conflictMigration, /grant execute on function public\.apply_cloud_state_patch[\s\S]*to authenticated/, "only authenticated clients may call the conflict resolver");
+assert.doesNotMatch(conflictMigration, /revoke insert, update, delete on table public\.(cloud_user_state|workout_sessions|exercise_results) from authenticated/, "the additive migration remains compatible with the previous deployed client");
+assert.match(enforcementMigration, /revoke insert, update, delete on table public\.cloud_user_state from authenticated/, "the post-deploy enforcement removes direct mutable-state writes");
+assert.match(enforcementMigration, /revoke insert, update, delete on table public\.workout_sessions, public\.exercise_results from authenticated/, "the post-deploy enforcement removes direct history writes");
 
 const types = fs.readFileSync("lib/types.ts", "utf8");
 assert.match(types, /bodyWeightKg: number;[\s\S]*waistCm: number;[\s\S]*neckCm\?: number;[\s\S]*chestCm\?: number;[\s\S]*hipCm\?: number;[\s\S]*bodyFatPct\?: number;[\s\S]*notes\?: string;[\s\S]*photoMetadata\?/, "all durable canonical check-in fields are represented");

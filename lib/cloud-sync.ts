@@ -7,9 +7,41 @@ import type { AppState, BodyMeasurement, ExerciseSessionResult, TccTombstone, Wo
 import { visualPhotoCount } from "@/lib/visual-progress";
 
 export type CloudDataStatus = "local-only" | "signed-in-unsynced" | "migration-in-progress" | "synced" | "offline-cached" | "sync-error" | "conflict";
-export const CLOUD_SCHEMA_VERSION = 1;
+export const CLOUD_SCHEMA_VERSION = 2;
 export const CLOUD_QUEUE_DATABASE = "tcc-cloud-sync-v1";
 const CLOUD_QUEUE_STORE = "mutations";
+
+/**
+ * `cloud_user_state` holds only mutable, non-history state. These narrow
+ * domains are the unit of optimistic concurrency; completed history and
+ * check-ins retain their own stable server identities.
+ */
+export type CloudStateDomain =
+  | "schema"
+  | "programme"
+  | "progression"
+  | "exercise-notes"
+  | "deload-dates"
+  | "body-goal"
+  | "user-profile"
+  | "visual-progress"
+  | "ai-coach-preferences"
+  | `settings:${string}`;
+export type CloudStateRevisions = Record<string, number>;
+export type CloudStatePatch = Record<string, unknown>;
+
+export type CloudConflict = {
+  category: "cloud-state" | "body-measurement" | "tombstone";
+  domain: string;
+  staleRevision?: number;
+  winningRevision?: number;
+  resolution: "server-wins" | "tombstone-wins";
+};
+
+export type CloudStateSyncIntent = {
+  domains: string[];
+  expectedRevisions: CloudStateRevisions;
+};
 
 export type CloudBootstrapDecision = "hydrate-cloud" | "preserve-local" | "isolate-account";
 export type CloudCapabilityState = "checking" | "ready" | "signed-out" | "server-schema-unavailable" | "permission-error" | "temporarily-unavailable" | "local-storage-unavailable";
@@ -29,7 +61,7 @@ export function indexedDbIsAvailable(): boolean {
 function capabilityErrorState(error: unknown): CloudCapabilityState {
   const value = error as { code?: unknown; status?: unknown };
   if (value?.code === "42501" || value?.status === 401 || value?.status === 403) return "permission-error";
-  if (value?.code === "42P01" || value?.code === "PGRST205") return "server-schema-unavailable";
+  if (value?.code === "42P01" || value?.code === "42703" || value?.code === "PGRST205") return "server-schema-unavailable";
   return "temporarily-unavailable";
 }
 
@@ -39,6 +71,8 @@ export async function cloudCapabilityStatus(client: SupabaseClient): Promise<Clo
     const { error } = await client.from(resource).select("user_id", { head: true, count: "exact" }).limit(0);
     if (error) return { state: capabilityErrorState(error), serverReady: false, indexedDbReady, failedResource: resource };
   }
+  const { error } = await client.from("cloud_user_state").select("user_id,state_domain_revisions", { head: true, count: "exact" }).limit(0);
+  if (error) return { state: capabilityErrorState(error), serverReady: false, indexedDbReady, failedResource: "cloud_state_domain_revisions" };
   return { state: indexedDbReady ? "ready" : "local-storage-unavailable", serverReady: true, indexedDbReady };
 }
 
@@ -65,6 +99,8 @@ export interface CloudImportReport extends CloudDataSummary {
   skippedDuplicates: number;
   warnings: string[];
   completedAt?: string;
+  conflicts: CloudConflict[];
+  stateRevisions?: CloudStateRevisions;
 }
 
 export interface CloudUserStateRow {
@@ -72,6 +108,7 @@ export interface CloudUserStateRow {
   migration_status: "not_started" | "complete";
   cloud_schema_version: number;
   state_payload: Record<string, unknown>;
+  state_domain_revisions?: CloudStateRevisions;
   last_successful_sync_at?: string | null;
   updated_at?: string;
 }
@@ -119,6 +156,7 @@ type CloudMetricRow = {
   notes?: string | null;
   photo_metadata: BodyMeasurement["photoMetadata"] | null;
   visual_photos: BodyMeasurement["visualPhotos"] | null;
+  measurement_payload?: Partial<BodyMeasurement> | null;
   updated_at?: string;
 };
 
@@ -148,6 +186,152 @@ export function stableCloudId(namespace: string, identity: string) {
 
 function validDate(value: unknown): value is string {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+function jsonValueEquals(left: unknown, right: unknown) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function revision(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+export function normaliseCloudStateRevisions(value: unknown): CloudStateRevisions {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => revision(item) > 0)
+      .map(([key, item]) => [key, revision(item)])
+  );
+}
+
+export function cloudStateRevisions(row: CloudUserStateRow | null | undefined): CloudStateRevisions {
+  return normaliseCloudStateRevisions(row?.state_domain_revisions);
+}
+
+function cloudStatePayload(state: AppState) {
+  const canonicalState = migratePackage2State(state) as AppState;
+  const templates = activeProgrammeTemplates(canonicalState);
+  const trainingMode = programmeTrainingMode(activeProgramme(canonicalState));
+  const canonicalSessions = canonicaliseSessions(canonicalState.sessions, templates);
+  return {
+    schemaVersion: canonicalState.schemaVersion,
+    programmes: canonicalState.programmes,
+    activeProgrammeId: canonicalState.activeProgrammeId || null,
+    settings: canonicalState.settings,
+    exerciseNotes: canonicalState.exerciseNotes,
+    deloadDates: canonicalState.deloadDates,
+    progression: reconcileProgressionFromHistory(canonicalState.progression, canonicalSessions, templates, trainingMode),
+    bodyGoal: canonicalState.bodyGoal || null,
+    userProfile: canonicalState.userProfile || null,
+    visualProgress: canonicalState.visualProgress || { baselineCheckInId: null },
+    aiCoachPreferences: canonicalState.aiCoach.preferences
+  };
+}
+
+/**
+ * Generates only semantically bounded patches. Programme configuration remains
+ * one domain because an active-programme reference cannot be merged separately
+ * from its programme set. Settings are intentionally field-scoped.
+ */
+export function createCloudStatePatch(previous: AppState | undefined, next: AppState): CloudStatePatch {
+  const before = previous ? cloudStatePayload(previous) : undefined;
+  const after = cloudStatePayload(next);
+  const patch: CloudStatePatch = {};
+  const assignWhenChanged = (domain: CloudStateDomain, beforeValue: unknown, afterValue: unknown) => {
+    if (!before || !jsonValueEquals(beforeValue, afterValue)) patch[domain] = cloneJson(afterValue);
+  };
+
+  assignWhenChanged("schema", before?.schemaVersion, after.schemaVersion);
+  assignWhenChanged("programme", before ? { programmes: before.programmes, activeProgrammeId: before.activeProgrammeId } : undefined, {
+    programmes: after.programmes,
+    activeProgrammeId: after.activeProgrammeId
+  });
+  assignWhenChanged("progression", before?.progression, after.progression);
+  assignWhenChanged("exercise-notes", before?.exerciseNotes, after.exerciseNotes);
+  assignWhenChanged("deload-dates", before?.deloadDates, after.deloadDates);
+  assignWhenChanged("body-goal", before?.bodyGoal, after.bodyGoal);
+  assignWhenChanged("user-profile", before?.userProfile, after.userProfile);
+  assignWhenChanged("visual-progress", before?.visualProgress, after.visualProgress);
+  assignWhenChanged("ai-coach-preferences", before?.aiCoachPreferences, after.aiCoachPreferences);
+
+  const settingKeys = new Set([
+    ...Object.keys(before?.settings || {}),
+    ...Object.keys(after.settings || {})
+  ]);
+  for (const key of Array.from(settingKeys)) {
+    const nextValue = (after.settings as unknown as Record<string, unknown>)[key];
+    if (typeof nextValue === "undefined") continue;
+    assignWhenChanged(`settings:${key}`, before ? (before.settings as unknown as Record<string, unknown>)[key] : undefined, nextValue);
+  }
+  return patch;
+}
+
+export function createCloudStateSyncIntent(previous: AppState | undefined, next: AppState, revisions: CloudStateRevisions): CloudStateSyncIntent {
+  const patch = createCloudStatePatch(previous, next);
+  const domains = Object.keys(patch);
+  return {
+    domains,
+    expectedRevisions: Object.fromEntries(domains.map((domain) => [domain, revisions[domain] || 0]))
+  };
+}
+
+function applyPatchDomain(payload: Record<string, unknown>, domain: string, value: unknown) {
+  const next = cloneJson(payload);
+  if (domain === "programme") {
+    const programme = value as { programmes?: unknown; activeProgrammeId?: unknown };
+    next.programmes = programme.programmes || [];
+    next.activeProgrammeId = programme.activeProgrammeId || null;
+  } else if (domain.startsWith("settings:")) {
+    const key = domain.slice("settings:".length);
+    next.settings = { ...(next.settings as Record<string, unknown> || {}), [key]: cloneJson(value) };
+  } else if (domain === "schema") {
+    next.schemaVersion = value;
+  } else if (domain === "progression") {
+    next.progression = cloneJson(value);
+  } else if (domain === "exercise-notes") {
+    next.exerciseNotes = cloneJson(value);
+  } else if (domain === "deload-dates") {
+    next.deloadDates = cloneJson(value);
+  } else if (domain === "body-goal") {
+    next.bodyGoal = cloneJson(value);
+  } else if (domain === "user-profile") {
+    next.userProfile = cloneJson(value);
+  } else if (domain === "visual-progress") {
+    next.visualProgress = cloneJson(value);
+  } else if (domain === "ai-coach-preferences") {
+    next.aiCoachPreferences = cloneJson(value);
+  }
+  return next;
+}
+
+/** Mirrors the server compare-and-set policy for deterministic two-client tests. */
+export function resolveCloudStatePatch(
+  currentPayload: Record<string, unknown>,
+  currentRevisions: CloudStateRevisions,
+  patch: CloudStatePatch,
+  expectedRevisions: CloudStateRevisions
+) {
+  let payload = cloneJson(currentPayload);
+  const revisions = { ...normaliseCloudStateRevisions(currentRevisions) };
+  const appliedDomains: string[] = [];
+  const conflicts: CloudConflict[] = [];
+  for (const [domain, value] of Object.entries(patch)) {
+    const currentRevision = revisions[domain] || 0;
+    const expectedRevision = expectedRevisions[domain] || 0;
+    if (currentRevision !== expectedRevision) {
+      conflicts.push({ category: "cloud-state", domain, staleRevision: expectedRevision, winningRevision: currentRevision, resolution: "server-wins" });
+      continue;
+    }
+    payload = applyPatchDomain(payload, domain, value);
+    revisions[domain] = currentRevision + 1;
+    appliedDomains.push(domain);
+  }
+  return { payload, revisions, appliedDomains, conflicts };
 }
 
 function metricPhotoCount(metric: BodyMeasurement) {
@@ -211,26 +395,17 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
     thigh_cm: Number.isFinite(metric.leftThighCm) ? metric.leftThighCm! : null,
     notes: metric.notes || null,
     photo_metadata: metric.photoMetadata || null,
-    visual_photos: metric.visualPhotos || null
+    visual_photos: metric.visualPhotos || null,
+    measurement_payload: (() => {
+      const { photoFront: _front, photoSide: _side, photoBack: _back, cloudUpdatedAt: _cloudUpdatedAt, ...payload } = metric;
+      return payload;
+    })()
   }));
   const cloudState: CloudUserStateRow = {
     user_id: userId,
     migration_status: "complete",
     cloud_schema_version: CLOUD_SCHEMA_VERSION,
-    state_payload: {
-      schemaVersion: canonicalState.schemaVersion,
-      programmes: canonicalState.programmes,
-      activeProgrammeId: canonicalState.activeProgrammeId,
-      settings: canonicalState.settings,
-      exerciseNotes: canonicalState.exerciseNotes,
-      deloadDates: canonicalState.deloadDates,
-      progression: reconcileProgressionFromHistory(canonicalState.progression, canonicalSessions, templates, trainingMode),
-      bodyGoal: canonicalState.bodyGoal || null,
-      userProfile: canonicalState.userProfile || null,
-      bodyMeasurements: checkIns.map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...checkIn }) => checkIn),
-      visualProgress: canonicalState.visualProgress || { baselineCheckInId: null },
-      aiCoachPreferences: canonicalState.aiCoach.preferences
-    }
+    state_payload: cloudStatePayload(canonicalState)
   };
   const tombstones: CloudTombstoneRow[] = (canonicalState.tombstones || []).map((tombstone) => ({
     id: stableCloudId("tombstone", `${tombstone.entityType}:${tombstone.clientEntityId}`),
@@ -239,7 +414,7 @@ export function prepareCloudImport(state: AppState, userId: string, timezone = I
     client_entity_id: tombstone.clientEntityId,
     deleted_at: tombstone.deletedAt
   }));
-  return { sessions, results, measurements, tombstones, cloudState, report: { ...summary, skippedDuplicates: 0, warnings: summary.progressPhotosKeptLocal ? ["Progress photo files remain on this device; only their metadata is synced."] : [] } };
+  return { sessions, results, measurements, tombstones, cloudState, report: { ...summary, skippedDuplicates: 0, warnings: summary.progressPhotosKeptLocal ? ["Progress photo files remain on this device; only their metadata is synced."] : [], conflicts: [] } };
 }
 
 function chunks<T>(values: T[], size = 100) {
@@ -248,16 +423,64 @@ function chunks<T>(values: T[], size = 100) {
   return output;
 }
 
-async function upsertBatches(client: SupabaseClient, table: string, rows: object[], conflict: string) {
+async function upsertBatches(client: SupabaseClient, table: string, rows: object[], conflict: string, ignoreDuplicates = false) {
   for (const batch of chunks(rows)) {
     if (!batch.length) continue;
-    const { error } = await client.from(table).upsert(batch, { onConflict: conflict });
+    const { error } = await client.from(table).upsert(batch, { onConflict: conflict, ...(ignoreDuplicates ? { ignoreDuplicates: true } : {}) });
     if (error) throw error;
   }
 }
 
-export async function syncLocalState(client: SupabaseClient, userId: string, state: AppState): Promise<CloudImportReport> {
+type CloudStatePatchResponse = {
+  applied_domains?: string[];
+  conflict_domains?: string[];
+  state_domain_revisions?: CloudStateRevisions;
+};
+
+function cloudConflictDiagnostic(conflict: CloudConflict) {
+  if (typeof window === "undefined") return;
+  console.info("[TCC cloud conflict]", {
+    category: conflict.category,
+    conflictDetected: true,
+    staleRevision: conflict.staleRevision,
+    winningRevision: conflict.winningRevision,
+    resolution: conflict.resolution
+  });
+}
+
+export function bodyMeasurementSyncDecision({
+  tombstoned,
+  remoteUpdatedAt,
+  localCloudUpdatedAt
+}: {
+  tombstoned: boolean;
+  remoteUpdatedAt?: string;
+  localCloudUpdatedAt?: string;
+}): "upsert" | "server-wins" | "tombstone-wins" {
+  if (tombstoned) return "tombstone-wins";
+  if (!remoteUpdatedAt) return "upsert";
+  return localCloudUpdatedAt && localCloudUpdatedAt === remoteUpdatedAt ? "upsert" : "server-wins";
+}
+
+export async function syncLocalState(client: SupabaseClient, userId: string, state: AppState, intent?: CloudStateSyncIntent): Promise<CloudImportReport> {
   const prepared = prepareCloudImport(state, userId);
+  const { data: currentCloudState, error: cloudStateReadError } = await client
+    .from("cloud_user_state")
+    .select("state_domain_revisions")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (cloudStateReadError) throw cloudStateReadError;
+
+  const fullPatch = createCloudStatePatch(undefined, state);
+  const stateIntent = intent || {
+    domains: Object.keys(fullPatch),
+    expectedRevisions: cloudStateRevisions(currentCloudState as CloudUserStateRow | null)
+  };
+  const statePatch = Object.fromEntries(
+    stateIntent.domains.filter((domain) => Object.hasOwn(fullPatch, domain)).map((domain) => [domain, fullPatch[domain]])
+  );
+  const conflicts: CloudConflict[] = [];
+
   await upsertBatches(client, "tcc_tombstones", prepared.tombstones, "user_id,entity_type,client_entity_id");
   const [{ data: tombstones, error: tombstoneError }, { data: cloudMeasurements, error: measurementError }] = await Promise.all([
     client.from("tcc_tombstones").select("client_entity_id,deleted_at").eq("user_id", userId).eq("entity_type", "body_measurement"),
@@ -267,17 +490,50 @@ export async function syncLocalState(client: SupabaseClient, userId: string, sta
   const deletedIds = new Set((tombstones || []).map((row) => row.client_entity_id));
   const cloudUpdatedAt = new Map((cloudMeasurements || []).map((row) => [row.client_id, row.updated_at]));
   const freshMeasurements = prepared.measurements.filter((metric) => {
-    if (deletedIds.has(metric.client_id)) return false;
     const cloudRevisionAtEditStart = bodyCheckIns(state).find((item) => item.id === metric.client_id)?.cloudUpdatedAt;
-    const remoteUpdatedAt = cloudUpdatedAt.get(metric.client_id);
-    return !remoteUpdatedAt || !cloudRevisionAtEditStart || remoteUpdatedAt === cloudRevisionAtEditStart;
+    const decision = bodyMeasurementSyncDecision({
+      tombstoned: deletedIds.has(metric.client_id),
+      remoteUpdatedAt: cloudUpdatedAt.get(metric.client_id),
+      localCloudUpdatedAt: cloudRevisionAtEditStart
+    });
+    if (decision === "tombstone-wins") {
+      conflicts.push({ category: "tombstone", domain: "body-measurement", resolution: "tombstone-wins" });
+      return false;
+    }
+    if (decision === "upsert") return true;
+    conflicts.push({ category: "body-measurement", domain: "body-measurement", resolution: "server-wins" });
+    return false;
   });
-  await upsertBatches(client, "workout_sessions", prepared.sessions, "user_id,client_id");
-  await upsertBatches(client, "exercise_results", prepared.results, "user_id,client_result_id");
+  // Completed workout history is append-only: stale clients may add records but never rewrite one.
+  const { error: historyError } = await client.rpc("append_cloud_workout_history", {
+    p_sessions: prepared.sessions,
+    p_results: prepared.results
+  });
+  if (historyError) throw historyError;
   await upsertBatches(client, "body_measurements", freshMeasurements, "user_id,client_id");
-  const { error } = await client.from("cloud_user_state").upsert({ ...prepared.cloudState, last_successful_sync_at: new Date().toISOString() }, { onConflict: "user_id" });
-  if (error) throw error;
-  return { ...prepared.report, completedAt: new Date().toISOString() };
+  let stateRevisions = cloudStateRevisions(currentCloudState as CloudUserStateRow | null);
+  if (Object.keys(statePatch).length) {
+    const { data, error } = await client.rpc("apply_cloud_state_patch", {
+      p_patch: statePatch,
+      p_expected_revisions: stateIntent.expectedRevisions,
+      p_last_successful_sync_at: new Date().toISOString()
+    });
+    if (error) throw error;
+    const outcome = (Array.isArray(data) ? data[0] : data) as CloudStatePatchResponse | null;
+    if (!outcome) throw new Error("Cloud state patch did not return a revision outcome.");
+    stateRevisions = normaliseCloudStateRevisions(outcome.state_domain_revisions);
+    for (const domain of outcome.conflict_domains || []) {
+      conflicts.push({
+        category: "cloud-state",
+        domain,
+        staleRevision: stateIntent.expectedRevisions[domain] || 0,
+        winningRevision: stateRevisions[domain] || 0,
+        resolution: "server-wins"
+      });
+    }
+  }
+  conflicts.forEach(cloudConflictDiagnostic);
+  return { ...prepared.report, conflicts, stateRevisions, completedAt: new Date().toISOString() };
 }
 
 export async function cloudSchemaIsReady(client: SupabaseClient) {
@@ -318,24 +574,32 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
   }));
   const cloudTombstones = snapshot.tombstones || [];
   const deletedIds = new Set(cloudTombstones.map((tombstone) => tombstone.client_entity_id));
-  const cloudCheckIns: BodyMeasurement[] = snapshot.measurements.filter((row) => !deletedIds.has(row.client_id)).map((row) => ({
-    id: row.client_id,
-    date: row.local_date,
-    updatedAt: row.updated_at,
-    cloudUpdatedAt: row.updated_at,
-    bodyWeightKg: row.weight_kg ?? Number.NaN,
-    waistCm: row.waist_cm ?? Number.NaN,
-    neckCm: row.neck_cm ?? undefined,
-    chestCm: row.chest_cm ?? undefined,
-    leftThighCm: row.thigh_cm ?? undefined,
-    createdAt: row.updated_at || `${row.local_date}T12:00:00.000Z`,
-    notes: row.notes || undefined,
-    photoMetadata: row.photo_metadata || undefined,
-    visualPhotos: row.visual_photos || undefined
-  }));
   const payloadCheckIns = normalizeBodyCheckIns(payload.bodyMeasurements, rawPayload.metrics);
+  const payloadCheckInsById = new Map(payloadCheckIns.map((checkIn) => [checkIn.id, checkIn]));
+  const cloudCheckInIds = new Set(snapshot.measurements.map((row) => row.client_id));
+  const cloudCheckIns: BodyMeasurement[] = snapshot.measurements.filter((row) => !deletedIds.has(row.client_id)).map((row) => {
+    const legacyPayload = payloadCheckInsById.get(row.client_id);
+    const rowPayload: Partial<BodyMeasurement> = row.measurement_payload && typeof row.measurement_payload === "object" ? row.measurement_payload : {};
+    return {
+      ...legacyPayload,
+      ...rowPayload,
+      id: row.client_id,
+      date: row.local_date,
+      updatedAt: row.updated_at,
+      cloudUpdatedAt: row.updated_at,
+      bodyWeightKg: row.weight_kg ?? Number.NaN,
+      waistCm: row.waist_cm ?? Number.NaN,
+      neckCm: row.neck_cm ?? rowPayload.neckCm ?? legacyPayload?.neckCm,
+      chestCm: row.chest_cm ?? rowPayload.chestCm ?? legacyPayload?.chestCm,
+      leftThighCm: row.thigh_cm ?? rowPayload.leftThighCm ?? legacyPayload?.leftThighCm,
+      createdAt: rowPayload.createdAt || legacyPayload?.createdAt || row.updated_at || `${row.local_date}T12:00:00.000Z`,
+      notes: row.notes ?? rowPayload.notes ?? legacyPayload?.notes,
+      photoMetadata: row.photo_metadata ?? rowPayload.photoMetadata ?? legacyPayload?.photoMetadata,
+      visualPhotos: row.visual_photos ?? rowPayload.visualPhotos ?? legacyPayload?.visualPhotos
+    };
+  });
   const bodyMeasurements = normalizeBodyCheckIns(
-    [...payloadCheckIns, ...cloudCheckIns].filter((checkIn) => !deletedIds.has(checkIn.id)),
+    [...payloadCheckIns.filter((checkIn) => !cloudCheckInIds.has(checkIn.id)), ...cloudCheckIns].filter((checkIn) => !deletedIds.has(checkIn.id)),
     []
   );
   const hasProgrammePayload = Array.isArray(rawPayload.programmes) || Array.isArray(rawPayload.templates);
@@ -376,6 +640,9 @@ export interface QueuedCloudMutation {
   retryCount: number;
   nextRetryAt: string;
   schemaVersion: number;
+  /** First observed server revisions for the mutable domains in this local batch. */
+  stateDomains?: string[];
+  expectedRevisions?: CloudStateRevisions;
   lastError?: string;
 }
 
@@ -387,6 +654,8 @@ export interface CloudSyncTelemetry {
   lastCloudRefreshAt?: string;
   lastError?: string;
   retryAt?: string;
+  conflictCount?: number;
+  lastConflictResolution?: "server-wins" | "tombstone-wins";
 }
 
 const queueLocks = new Set<string>();
@@ -408,14 +677,14 @@ function retryDelayMs(retryCount: number) {
   return base + Math.round(base * (0.1 + Math.random() * 0.2));
 }
 
-function isRetryable(error: unknown) {
+export function isRetryableCloudSyncError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  return !/violates|invalid|foreign key|permission|rls/i.test(message);
+  return !/violates|invalid|foreign key|permission|rls|legacy cloud changes need/i.test(message);
 }
 
 function openQueue() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(CLOUD_QUEUE_DATABASE, 2);
+    const request = indexedDB.open(CLOUD_QUEUE_DATABASE, 3);
     request.onupgradeneeded = () => {
       const store = request.result.objectStoreNames.contains(CLOUD_QUEUE_STORE)
         ? request.transaction!.objectStore(CLOUD_QUEUE_STORE)
@@ -463,7 +732,7 @@ async function deleteQueueEntries(ids: string[]) {
 
 export async function enqueueCloudMutation(
   userId: string,
-  input: Partial<Pick<QueuedCloudMutation, "entityType" | "entityId" | "operation">> = {}
+  input: Partial<Pick<QueuedCloudMutation, "entityType" | "entityId" | "operation" | "stateDomains" | "expectedRevisions">> = {}
 ): Promise<QueuedCloudMutation> {
   const entityType = input.entityType || "cloud-state";
   const entityId = input.entityId || "current";
@@ -480,8 +749,20 @@ export async function enqueueCloudMutation(
     nextRetryAt: new Date().toISOString(),
     schemaVersion: CLOUD_SCHEMA_VERSION
   };
-  await putQueueEntry({ ...mutation, operation, lastError: undefined, nextRetryAt: new Date().toISOString() });
-  return mutation;
+  const stateDomains = Array.from(new Set([...(mutation.stateDomains || []), ...(input.stateDomains || [])]));
+  const expectedRevisions = { ...(mutation.expectedRevisions || {}) };
+  for (const domain of input.stateDomains || []) {
+    if (!Object.hasOwn(expectedRevisions, domain)) expectedRevisions[domain] = input.expectedRevisions?.[domain] || 0;
+  }
+  const nextMutation = {
+    ...mutation,
+    operation,
+    ...(stateDomains.length ? { stateDomains, expectedRevisions } : {}),
+    lastError: undefined,
+    nextRetryAt: new Date().toISOString()
+  };
+  await putQueueEntry(nextMutation);
+  return nextMutation;
 }
 
 export async function cloudQueueTelemetry(userId: string): Promise<Pick<CloudSyncTelemetry, "pendingCount" | "failedCount" | "retryAt">> {
@@ -506,12 +787,23 @@ export async function processCloudQueue(client: SupabaseClient, userId: string, 
     if (!due.length) return { processed: 0, telemetry: await cloudQueueTelemetry(userId) };
     try {
       due.forEach((entry) => syncDiagnostic("processing", entry));
-      const report = await syncLocalState(client, userId, state);
+      const stateMutations = due.filter((entry) => entry.entityType === "cloud-state");
+      if (stateMutations.some((entry) => !entry.stateDomains || !entry.expectedRevisions)) {
+        throw new Error("Legacy cloud changes need a backup and cloud refresh before they can be safely synchronised.");
+      }
+      const domains = Array.from(new Set(stateMutations.flatMap((entry) => entry.stateDomains || [])));
+      const expectedRevisions: CloudStateRevisions = {};
+      for (const entry of stateMutations) {
+        for (const domain of entry.stateDomains || []) {
+          if (!Object.hasOwn(expectedRevisions, domain)) expectedRevisions[domain] = entry.expectedRevisions?.[domain] || 0;
+        }
+      }
+      const report = await syncLocalState(client, userId, state, { domains, expectedRevisions });
       await deleteQueueEntries(due.map((entry) => entry.id));
       due.forEach((entry) => syncDiagnostic("acknowledged", entry));
       return { processed: due.length, report, telemetry: await cloudQueueTelemetry(userId) };
     } catch (error) {
-      const retryable = isRetryable(error);
+      const retryable = isRetryableCloudSyncError(error);
       const message = error instanceof Error ? error.message.slice(0, 160) : "Sync request failed.";
       await Promise.all(due.map((entry) => putQueueEntry({
         ...entry,

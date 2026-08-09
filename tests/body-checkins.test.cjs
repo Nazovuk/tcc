@@ -62,7 +62,8 @@ assert.match(page, /bodyMeasurements: \[[\s\S]*bodyWeightKg: metric\.weightKg/, 
 assert.match(page, /metrics: \[\],[\s\S]*bodyMeasurements:/, "advanced check-ins retire the legacy writable collection");
 
 const cloud = fs.readFileSync("lib/cloud-sync.ts", "utf8");
-assert.match(cloud, /bodyMeasurements: checkIns\.map/, "canonical check-ins are included in the cloud state payload");
+assert.match(cloud, /measurement_payload:/, "canonical check-ins retain their full non-image payload in stable cloud rows");
+assert.doesNotMatch(cloud, /bodyMeasurements: checkIns\.map/, "canonical check-ins are not duplicated inside coarse mutable cloud state");
 assert.match(cloud, /const bodyMeasurements = normalizeBodyCheckIns/, "cloud hydration reconstructs the canonical collection");
 
 console.log("body check-in tests passed");
