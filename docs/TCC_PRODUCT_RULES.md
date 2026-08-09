@@ -23,6 +23,15 @@ This document is the canonical source of truth for stable TCC product semantics.
 - Manual mode lets the user control target load. Automatic progression, regression and deload decisions are disabled.
 - Manual workout history still records actual performance. Manual target changes must not create fake workout or progression history.
 
+## Programme Lifecycle Integrity
+
+- `AppState.programmes[]` owns authored programme, workout-template and exercise configuration. Runtime progression belongs only to `AppState.progression` and must not rewrite authored target loads.
+- The active programme is selected explicitly by `activeProgrammeId` and must exist without being archived. Missing, unresolved or archived IDs do not silently activate another programme.
+- Programme, workout-template and exercise IDs are stable and globally unique within their respective identity classes. Existing IDs are never regenerated to resolve a collision.
+- Progression remains keyed by globally unique exercise ID and is preserved for every canonical programme, including inactive and archived programmes.
+- Archived programmes remain canonical for future restore and historical resolution, but cannot drive Today or Plan.
+- Switching programmes changes only the explicit active programme reference. It does not mutate authored programmes, progression, workout history or other canonical domains.
+
 ## Equipment and Load Display
 
 - Barbell: displayed load is total loaded barbell weight.

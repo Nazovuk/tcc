@@ -36,14 +36,14 @@
 Internal equipment load constraints and profile height use kilograms and centimetres. Future imported records retain source metadata and never silently overwrite manual records.
 
 ## 2. Programme Management and Programme Builder
-- Status: Not Started
-- Scope: Programme CRUD, exercise occurrences, training-context links and import/export.
+- Status: In Progress
+- Scope: Canonical multi-programme creation/editing, exercise occurrences, training-context links and lifecycle integrity.
 - Dependencies: Phase 1 equipment profiles and canonical exercise/context model.
 - Acceptance criteria: Build, duplicate, archive and safely assign equipment contexts without rewriting history.
-- Implemented files: None.
-- Tests: None.
-- Known limitations: Programme Hub is read-only.
-- Next action: Define programme and occurrence storage after Phase 1 validation.
+- Implemented files: `lib/types.ts`, `lib/programme.ts`, `lib/history-continuity.ts`, `lib/cloud-sync.ts`, `components/programme-library.tsx`, `components/programme-hub.tsx`, `app/page.tsx`.
+- Tests: Programme foundation, library, lifecycle integrity, history continuity, Cloud Sync and Progress experience coverage.
+- Known limitations: Switch/archive/restore UI, inactive-programme Strength history, inactive Volume Audit resolution and AI workout provenance remain deferred.
+- Next action: Validate the lifecycle integrity foundation before separately authorising low-noise Switch, Archive and Restore UI.
 
 ## 3. Google Health Connect integration and health-data reconciliation
 - Status: Not Started

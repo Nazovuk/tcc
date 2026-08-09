@@ -26,8 +26,7 @@ export function createDefaultProgramme(templates: WorkoutTemplate[] = workoutTem
 
 export function activeProgramme(state: ProgrammeState): Programme | undefined {
   const programmes = Array.isArray(state.programmes) ? state.programmes : [];
-  const selected = programmes.find((programme) => programme.id === state.activeProgrammeId);
-  return selected || programmes.find((programme) => !programme.archived) || programmes[0];
+  return programmes.find((programme) => programme.id === state.activeProgrammeId && !programme.archived);
 }
 
 export function programmeTrainingMode(programme?: Pick<Programme, "trainingMode">): TrainingMode {
@@ -35,7 +34,58 @@ export function programmeTrainingMode(programme?: Pick<Programme, "trainingMode"
 }
 
 export function activeProgrammeTemplates(state: ProgrammeState): WorkoutTemplate[] {
-  return activeProgramme(state)?.templates || (Array.isArray(state.templates) ? state.templates : []);
+  const programmes = Array.isArray(state.programmes) ? state.programmes : [];
+  return activeProgramme(state)?.templates || (!programmes.length && Array.isArray(state.templates) ? state.templates : []);
+}
+
+export function allProgrammeTemplates(programmes: Programme[] | undefined): WorkoutTemplate[] {
+  return (Array.isArray(programmes) ? programmes : []).flatMap((programme) => programme.templates);
+}
+
+export function programmeIdentityErrors(programmes: Programme[]): string[] {
+  const errors: string[] = [];
+  const duplicates = (values: string[]) => Array.from(new Set(values.filter((value, index) => values.indexOf(value) !== index)));
+  duplicates(programmes.map((programme) => programme.id)).forEach((id) => errors.push(`Duplicate programme ID: ${id}.`));
+  duplicates(programmes.flatMap((programme) => programme.templates.map((template) => template.id))).forEach((id) => errors.push(`Duplicate workout template ID: ${id}.`));
+  duplicates(programmes.flatMap((programme) => programme.templates.flatMap((template) => template.exercises.map((exercise) => exercise.id)))).forEach((id) => errors.push(`Duplicate exercise ID: ${id}.`));
+  return errors;
+}
+
+type ProgrammeEntityKind = "programme" | "template" | "exercise";
+
+export function createUniqueProgrammeEntityId(
+  programmes: Programme[],
+  kind: ProgrammeEntityKind,
+  draftDays: WorkoutDayDraft[] = [],
+  generate: () => string = () => crypto.randomUUID()
+): string {
+  const existing = new Set(kind === "programme"
+    ? programmes.map((programme) => programme.id)
+    : kind === "template"
+      ? [...programmes.flatMap((programme) => programme.templates.map((template) => template.id)), ...draftDays.map((day) => day.id)]
+      : [...programmes.flatMap((programme) => programme.templates.flatMap((template) => template.exercises.map((exercise) => exercise.id))), ...draftDays.flatMap((day) => day.exercises.map((exercise) => exercise.id))]);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const id = `${kind}-${generate()}`;
+    if (!existing.has(id)) return id;
+  }
+  throw new Error(`Could not generate a unique ${kind} ID.`);
+}
+
+export type ProgrammeSwitchBlockReason = "missing-programme" | "archived-programme" | "workout-in-progress";
+
+export function programmeSwitchBlockReason(state: AppState, programmeId: string, today: string): ProgrammeSwitchBlockReason | undefined {
+  const target = state.programmes.find((programme) => programme.id === programmeId);
+  if (!target) return "missing-programme";
+  if (target.archived) return "archived-programme";
+  const current = activeProgramme(state);
+  if (!current || current.id === target.id) return undefined;
+  const currentTemplateIds = new Set(current.templates.map((template) => template.id));
+  const inProgress = state.sessions.some((session) => session.date === today && currentTemplateIds.has(session.templateId) && session.results.length > 0 && !session.completed);
+  return inProgress ? "workout-in-progress" : undefined;
+}
+
+export function switchActiveProgramme(state: AppState, programmeId: string, today: string): AppState {
+  return programmeSwitchBlockReason(state, programmeId, today) ? state : state.activeProgrammeId === programmeId ? state : { ...state, activeProgrammeId: programmeId };
 }
 
 export function effectiveWorkoutDayEquipmentProfileId(
@@ -43,16 +93,6 @@ export function effectiveWorkoutDayEquipmentProfileId(
   programme?: Pick<Programme, "equipmentProfileId">
 ): string | undefined {
   return template.equipmentProfileId || programme?.equipmentProfileId;
-}
-
-export function withActiveProgrammeTemplates(state: ProgrammeState, templates: WorkoutTemplate[]): Pick<AppState, "programmes" | "activeProgrammeId"> {
-  const programme = activeProgramme(state);
-  const programmes = Array.isArray(state.programmes) ? state.programmes : [];
-  if (!programme) return { programmes, activeProgrammeId: state.activeProgrammeId };
-  return {
-    activeProgrammeId: programme.id,
-    programmes: programmes.map((item) => item.id === programme.id ? { ...item, templates } : item)
-  };
 }
 
 export type ProgrammeSummary = {
@@ -127,13 +167,18 @@ function savedProgrammeMetadata(draft: ProgrammeDraft) {
 
 export function createProgramme(state: AppState, draft: ProgrammeDraft, id: string, now: string, templates: WorkoutTemplate[] = []): AppState {
   const programme: Programme = { id, ...savedProgrammeMetadata(draft), createdAt: now, updatedAt: now, version: 1, archived: false, templates };
-  return { ...state, programmes: [...state.programmes, programme], activeProgrammeId: state.activeProgrammeId || programme.id };
+  if (programmeIdentityErrors([...state.programmes, programme]).length) return state;
+  return { ...state, programmes: [...state.programmes, programme], activeProgrammeId: state.programmes.length === 0 ? programme.id : state.activeProgrammeId };
 }
 
 export function updateProgramme(state: AppState, programmeId: string, draft: ProgrammeDraft, now: string, templates?: WorkoutTemplate[]): AppState {
+  const existing = state.programmes.find((programme) => programme.id === programmeId);
+  if (!existing || programmeIdentityErrors(state.programmes).length) return state;
+  const candidate = { ...existing, ...savedProgrammeMetadata(draft), ...(templates ? { templates } : {}), updatedAt: now };
+  if (programmeIdentityErrors([...state.programmes.filter((programme) => programme.id !== programmeId), candidate]).length) return state;
   return {
     ...state,
-    programmes: state.programmes.map((programme) => programme.id === programmeId ? { ...programme, ...savedProgrammeMetadata(draft), ...(templates ? { templates } : {}), updatedAt: now } : programme)
+    programmes: state.programmes.map((programme) => programme.id === programmeId ? candidate : programme)
   };
 }
 
@@ -315,9 +360,10 @@ export type WizardValidation = { errors: string[]; warnings: string[] };
 export function programmeWizardHasChanges(initial: { draft: ProgrammeDraft; days: WorkoutDayDraft[]; makeActive: boolean }, current: { draft: ProgrammeDraft; days: WorkoutDayDraft[]; makeActive: boolean }): boolean {
   return JSON.stringify(initial) !== JSON.stringify(current);
 }
-export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], programme?: Programme): WizardValidation {
+export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], programme?: Programme, candidateProgrammeId = programme?.id): WizardValidation {
   const errors: string[] = [];
   const warnings: string[] = [];
+  programmeIdentityErrors(state.programmes).forEach((error) => errors.push(`Programme identity: ${error}`));
   const details = validateProgrammeDraft(draft, state.programmes, state.equipmentProfiles || [], programme?.id);
   Object.values(details).forEach((error) => { if (error) errors.push(`Programme: ${error}`); });
   const dayValidation = validateWorkoutDayDrafts(days);
@@ -334,6 +380,19 @@ export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, 
     Object.values(validation).forEach((error) => { if (error) errors.push(`Exercise ${exercise.name}: ${error}`); });
     legacyExerciseValidationWarnings(exerciseForm).forEach((warning) => warnings.push(`Exercise ${exercise.name}: ${warning}`));
   }));
+  if (candidateProgrammeId) {
+    const timestamp = programme?.updatedAt || "validation";
+    const candidate: Programme = {
+      id: candidateProgrammeId,
+      ...savedProgrammeMetadata(draft),
+      createdAt: programme?.createdAt || timestamp,
+      updatedAt: timestamp,
+      archived: programme?.archived || false,
+      version: programme?.version || 1,
+      templates: days.map(({ isExisting: _isExisting, exercises, ...template }) => ({ ...template, exercises: exercises.map(({ source: _source, ...exercise }) => exercise) }))
+    };
+    programmeIdentityErrors([...state.programmes.filter((item) => item.id !== programme?.id), candidate]).forEach((error) => errors.push(`Programme identity: ${error}`));
+  }
   if (programme) {
     programme.templates.forEach((template) => {
       if (days.some((day) => day.id === template.id)) return;
@@ -351,6 +410,7 @@ export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, 
 }
 
 export function saveProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], mode: "create" | "edit", programme: Programme | undefined, makeActive: boolean, programmeId: string, now: string): AppState {
+  if (validateProgrammeWizard(state, draft, days, programme, programmeId).errors.length) return state;
   const templates = orderedWorkoutDays(days).map(({ isExisting: _isExisting, exercises, ...template }) => ({ ...template, exercises: exercises.map(({ source: _source, ...exercise }) => exercise) }));
   const saved = mode === "create" ? createProgramme(state, draft, programmeId, now, templates) : programme ? updateProgramme(state, programme.id, draft, now, templates) : state;
   const activeProgrammeId = mode === "edit" && state.activeProgrammeId === programme?.id ? programme?.id : makeActive ? (mode === "create" ? programmeId : programme?.id) : saved.activeProgrammeId;

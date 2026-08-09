@@ -56,8 +56,8 @@ import {
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
 import { canonicalBackupExport } from "@/lib/backup-restore";
-import { canonicalExerciseId, reconcileWorkoutHistory } from "@/lib/history-continuity";
-import { activeProgramme, activeProgrammeTemplates, programmeTrainingMode, withActiveProgrammeTemplates } from "@/lib/programme";
+import { canonicalExerciseId, reconcileAllProgrammeProgression } from "@/lib/history-continuity";
+import { activeProgramme, activeProgrammeTemplates, allProgrammeTemplates, programmeTrainingMode } from "@/lib/programme";
 import { migratePackage2State } from "@/lib/state-migration";
 import { getManualOverrideLoad } from "@/lib/equipment-intelligence";
 import { transformationSummary } from "@/lib/transformation-summary";
@@ -417,15 +417,8 @@ export default function Home() {
         };
       const results = [...session.results.filter((item) => item.exerciseId !== activeExercise.id), result];
       const completed = results.length >= viewedTemplate.exercises.length;
-      const nextTemplates = activeProgrammeTemplates(current).map((template) => ({
-        ...template,
-        exercises: template.exercises.map((exercise) =>
-          finalProgression[exercise.id] ? { ...exercise, targetWeightKg: finalProgression[exercise.id].currentTargetWeightKg } : exercise
-        )
-      }));
       return {
         ...current,
-        ...(trainingMode === "manual" ? {} : withActiveProgrammeTemplates(current, nextTemplates)),
         progression: finalProgression,
         doneSuccessCount: normalizedStatus === "done" ? (current.doneSuccessCount || 0) + 1 : current.doneSuccessCount,
         backup: recordMeaningfulChange(current.backup, new Date().toISOString()),
@@ -487,7 +480,6 @@ export default function Home() {
           };
       return {
         ...current,
-        ...withActiveProgrammeTemplates(current, syncTemplatesWithProgression(activeProgrammeTemplates(current), restoredMap)),
         progression: restoredMap,
         sessions: current.sessions.map((session) =>
           session.id === viewedSession.id
@@ -2213,15 +2205,13 @@ function formatShortDate(date: string): string {
 
 function normalizeState(state: Partial<AppState>): AppState {
   const migrated = migratePackage2State(state);
-  const templates = activeProgrammeTemplates(migrated);
-  const history = reconcileWorkoutHistory(migrated, templates, programmeTrainingMode(activeProgramme(migrated)));
+  const programmes = migrated.programmes || [];
+  const templates = allProgrammeTemplates(programmes);
+  const history = reconcileAllProgrammeProgression(migrated.progression, migrated.sessions || [], programmes);
   const progression = mergeProgression(history.progression, templates, migrated.deloadDates || []);
-  const syncedTemplates = programmeTrainingMode(activeProgramme(migrated)) === "manual"
-    ? templates
-    : syncTemplatesWithProgression(templates, progression);
   return {
     schemaVersion: 7,
-    programmes: withActiveProgrammeTemplates(migrated, syncedTemplates).programmes,
+    programmes,
     activeProgrammeId: migrated.activeProgrammeId,
     sessions: history.sessions,
     metrics: [],
@@ -2336,19 +2326,6 @@ function mergeProgression(
       })
     )
   );
-}
-
-function syncTemplatesWithProgression(
-  templates: WorkoutTemplate[],
-  progression: AppState["progression"]
-): WorkoutTemplate[] {
-  return templates.map((template) => ({
-    ...template,
-    exercises: template.exercises.map((exercise) => ({
-      ...exercise,
-      targetWeightKg: progression[exercise.id]?.currentTargetWeightKg ?? exercise.targetWeightKg
-    }))
-  }));
 }
 
 function applyProgramDeload(

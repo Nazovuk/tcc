@@ -21,8 +21,8 @@ export const dayKeys: DayKey[] = ["sunday", "monday", "tuesday", "wednesday", "t
 
 function programmeTemplates(state: { programmes?: { id: string; archived: boolean; templates: WorkoutTemplate[] }[]; activeProgrammeId?: string; templates?: WorkoutTemplate[] }): WorkoutTemplate[] {
   const programmes = state.programmes || [];
-  const active = programmes.find((programme) => programme.id === state.activeProgrammeId) || programmes.find((programme) => !programme.archived) || programmes[0];
-  return active?.templates || state.templates || [];
+  const active = programmes.find((programme) => programme.id === state.activeProgrammeId && !programme.archived);
+  return active?.templates || (!programmes.length ? state.templates || [] : []);
 }
 
 export function getDayKey(date = new Date()): DayKey {

@@ -6,10 +6,13 @@ import { normalizeBodyCheckIns } from "@/lib/body-checkins";
 
 export function migratePackage2State(state: Partial<AppState>): Partial<AppState> {
   const { templates: legacyTemplates, programmes: persistedProgrammes, activeProgrammeId: persistedActiveProgrammeId, ...rest } = state;
-  const programmes = validProgrammes(persistedProgrammes)
+  const hasCanonicalProgrammes = validProgrammes(persistedProgrammes);
+  const programmes = hasCanonicalProgrammes
     ? persistedProgrammes!
     : [createDefaultProgramme(Array.isArray(legacyTemplates) ? legacyTemplates : [])];
-  const activeProgrammeId = activeProgramme({ programmes, activeProgrammeId: persistedActiveProgrammeId })?.id;
+  const activeProgrammeId = hasCanonicalProgrammes
+    ? activeProgramme({ programmes, activeProgrammeId: persistedActiveProgrammeId })?.id
+    : programmes[0]?.id;
   return {
     ...rest,
     schemaVersion: Math.max(AI_COACH_SCHEMA_VERSION, 7),

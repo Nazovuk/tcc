@@ -1,5 +1,5 @@
 import { attemptedWorkingWeight, completedWorkingWeight, initialProgressionState, isWeightProgressionEligible, progressionThreshold, normalizeProgressionState } from "@/lib/training";
-import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, TrainingMode, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, Programme, TrainingMode, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 /** Explicit aliases retained from earlier programme naming conventions. */
 export const legacyExerciseIdAliases: Record<string, string> = {
@@ -132,6 +132,36 @@ export function reconcileProgressionFromHistory(
       lastAttemptDate: latest.completedAt
     }];
   }));
+}
+
+/**
+ * Reconciles every canonical programme while retaining unknown legacy keys.
+ * Exercise IDs that collide are left untouched until the authored identity
+ * conflict is resolved explicitly.
+ */
+export function reconcileAllProgrammeProgression(
+  saved: Record<string, ExerciseProgressionState> | undefined,
+  sessions: WorkoutSession[],
+  programmes: Programme[]
+): { sessions: WorkoutSession[]; progression: Record<string, ExerciseProgressionState> } {
+  const templates = programmes.flatMap((programme) => programme.templates);
+  const canonicalSessions = canonicaliseSessions(sessions, templates);
+  const counts = new Map<string, number>();
+  templates.forEach((template) => template.exercises.forEach((exercise) => counts.set(exercise.id, (counts.get(exercise.id) || 0) + 1)));
+  const progression = { ...(saved || {}) };
+
+  programmes.forEach((programme) => {
+    const uniqueTemplates = programme.templates.map((template) => ({
+      ...template,
+      exercises: template.exercises.filter((exercise) => counts.get(exercise.id) === 1)
+    }));
+    Object.assign(
+      progression,
+      reconcileProgressionFromHistory(saved, canonicalSessions, uniqueTemplates, programme.trainingMode === "manual" ? "manual" : "progressive")
+    );
+  });
+
+  return { sessions: canonicalSessions, progression };
 }
 
 export function reconcileWorkoutHistory(state: Partial<AppState>, templates: WorkoutTemplate[], trainingMode: TrainingMode = "progressive") {

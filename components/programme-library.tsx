@@ -3,7 +3,7 @@
 import { ArrowLeft, ChevronRight, Pencil, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
-import { activeProgramme, createWorkoutDayDraft, effectiveWorkoutDayEquipmentProfileId, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, formatProgrammeDate, orderedWeekdays, orderedWorkoutDays, presetWeekdays, programmeDraft, programmeSummary, programmeTrainingMode, programmeWizardHasChanges, saveProgrammeWizard, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason, type ExerciseDraft, type ProgrammeDraft, type WorkoutDayDraft } from "@/lib/programme";
+import { activeProgramme, createUniqueProgrammeEntityId, createWorkoutDayDraft, effectiveWorkoutDayEquipmentProfileId, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, formatProgrammeDate, orderedWeekdays, orderedWorkoutDays, presetWeekdays, programmeDraft, programmeSummary, programmeTrainingMode, programmeWizardHasChanges, saveProgrammeWizard, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason, type ExerciseDraft, type ProgrammeDraft, type WorkoutDayDraft } from "@/lib/programme";
 import type { AppState, DayKey, EquipmentProfile, Programme } from "@/lib/types";
 
 function Metadata({ label, value }: { label: string; value?: string | number }) {
@@ -63,6 +63,7 @@ function ProgrammeCard({ programme, equipmentProfileName, active, onEdit }: { pr
 
 export function ProgrammeSetupForm({ state, mode, programme, onBack, onSaved }: { state: AppState; mode: "create" | "edit"; programme?: Programme; onBack: () => void; onSaved: (nextState: AppState) => void }) {
   const isCreate = mode === "create";
+  const programmeId = useRef(programme?.id || createUniqueProgrammeEntityId(state.programmes, "programme"));
   const initialWizard = useRef({ draft: programmeDraft(programme), days: workoutDayDrafts(programme), makeActive: !state.activeProgrammeId || state.activeProgrammeId === programme?.id });
   const [draft, setDraft] = useState<ProgrammeDraft>(() => initialWizard.current.draft);
   const [days, setDays] = useState<WorkoutDayDraft[]>(() => initialWizard.current.days);
@@ -87,14 +88,14 @@ export function ProgrammeSetupForm({ state, mode, programme, onBack, onSaved }: 
   };
   const addDay = (day: DayKey) => {
     if (days.some((item) => item.day === day)) return;
-    const next = [...days, createWorkoutDayDraft(day, `template-${crypto.randomUUID()}`, draft.equipmentProfileId)];
+    const next = [...days, createWorkoutDayDraft(day, createUniqueProgrammeEntityId(state.programmes, "template", days), draft.equipmentProfileId)];
     setDays(orderedWorkoutDays(next));
     setEditingDayId(next.at(-1)?.id);
     setDaysError("");
   };
   const applyPreset = (count: 3 | 4 | 5 | 6) => {
     if (days.length) return;
-    const created = presetWeekdays(count).map((day) => createWorkoutDayDraft(day, `template-${crypto.randomUUID()}`, draft.equipmentProfileId));
+    const created = presetWeekdays(count).reduce<WorkoutDayDraft[]>((result, day) => [...result, createWorkoutDayDraft(day, createUniqueProgrammeEntityId(state.programmes, "template", result), draft.equipmentProfileId)], []);
     setDays(orderedWorkoutDays(created));
     setDaysError("");
   };
@@ -112,11 +113,11 @@ export function ProgrammeSetupForm({ state, mode, programme, onBack, onSaved }: 
   const isDirty = isCreate || programmeWizardHasChanges(initialWizard.current, { draft, days, makeActive });
   const finalSave = () => {
     if (saving) return;
-    const validation = validateProgrammeWizard(state, draft, days, programme);
+    const validation = validateProgrammeWizard(state, draft, days, programme, programmeId.current);
     if (validation.errors.length) return setErrors({ review: validation.errors.join("\n") });
     if (!isDirty) return;
     setSaving(true);
-    onSaved(saveProgrammeWizard(state, draft, days, mode, programme, makeActive, programme?.id || crypto.randomUUID(), new Date().toISOString()));
+    onSaved(saveProgrammeWizard(state, draft, days, mode, programme, makeActive, programmeId.current, new Date().toISOString()));
   };
   return (
     <section className="space-y-4 pt-4">
@@ -134,7 +135,7 @@ export function ProgrammeSetupForm({ state, mode, programme, onBack, onSaved }: 
           <label className="block text-sm font-bold">Default equipment environment<p className="mt-1 text-xs font-normal text-white/55">Used only as the starting environment for newly created workout days. Each day can be changed independently.</p><select value={draft.equipmentProfileId} onChange={(event) => updateDraft("equipmentProfileId", event.target.value)} className="mt-1 h-11 w-full rounded-md border border-white/10 bg-night px-3 font-normal" aria-invalid={Boolean(errors.equipmentProfileId)}><option value="">Not set</option>{(state.equipmentProfiles || []).map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select>{errors.equipmentProfileId && <span className="mt-1 block font-normal text-ember">{errors.equipmentProfileId}</span>}</label>
           <label className="block text-sm font-bold">Training mode<p className="mt-1 text-xs font-normal text-white/55">Progressive follows TCC load rules. Manual keeps targets under your control while history and analytics continue normally.</p><select value={draft.trainingMode || "progressive"} onChange={(event) => updateDraft("trainingMode", event.target.value as ProgrammeDraft["trainingMode"])} className="mt-1 h-11 w-full rounded-md border border-white/10 bg-night px-3 font-normal" aria-invalid={Boolean(errors.trainingMode)}><option value="progressive">Progressive</option><option value="manual">Manual</option></select>{errors.trainingMode && <span className="mt-1 block font-normal text-ember">{errors.trainingMode}</span>}</label>
         </div>}
-        {step === 1 ? <div className="mt-6 flex gap-2"><button type="button" onClick={continueToDays} className="h-11 rounded-md bg-aqua px-4 font-bold text-night">Continue</button><button type="button" onClick={cancel} className="h-11 rounded-md bg-white/[0.09] px-4 font-bold">Cancel</button></div> : step === 2 ? <WorkoutDaysStep days={days} profiles={state.equipmentProfiles || []} defaultEquipmentProfileId={draft.equipmentProfileId} dayErrors={dayErrors} daysError={daysError} editingDayId={editingDayId} onPreset={applyPreset} onAdd={addDay} onEdit={setEditingDayId} onUpdate={updateDay} onRemove={removeDay} onBack={() => setStep(1)} onSave={continueToExercises} /> : step === 3 ? <ExercisesStep days={days} state={state} programme={programme} defaultEquipmentProfileId={draft.equipmentProfileId} selectedDayId={selectedDayId} requestedExercise={reviewExerciseTarget} onRequestedExerciseHandled={() => setReviewExerciseTarget(undefined)} onSelectDay={setSelectedDayId} onChange={setDays} onBack={() => setStep(2)} onContinue={() => setStep(4)} /> : <ReviewStep draft={draft} days={days} programme={programme} profiles={state.equipmentProfiles || []} validation={validateProgrammeWizard(state, draft, days, programme)} makeActive={makeActive} onMakeActive={setMakeActive} onStep={setStep} onOpenExercise={(dayId, exerciseId) => { setSelectedDayId(dayId); setReviewExerciseTarget({ dayId, exerciseId }); setStep(3); }} onSave={finalSave} onCancel={cancel} saving={saving} isCreate={isCreate} isDirty={isDirty} />}
+        {step === 1 ? <div className="mt-6 flex gap-2"><button type="button" onClick={continueToDays} className="h-11 rounded-md bg-aqua px-4 font-bold text-night">Continue</button><button type="button" onClick={cancel} className="h-11 rounded-md bg-white/[0.09] px-4 font-bold">Cancel</button></div> : step === 2 ? <WorkoutDaysStep days={days} profiles={state.equipmentProfiles || []} defaultEquipmentProfileId={draft.equipmentProfileId} dayErrors={dayErrors} daysError={daysError} editingDayId={editingDayId} onPreset={applyPreset} onAdd={addDay} onEdit={setEditingDayId} onUpdate={updateDay} onRemove={removeDay} onBack={() => setStep(1)} onSave={continueToExercises} /> : step === 3 ? <ExercisesStep days={days} state={state} programme={programme} defaultEquipmentProfileId={draft.equipmentProfileId} selectedDayId={selectedDayId} requestedExercise={reviewExerciseTarget} onRequestedExerciseHandled={() => setReviewExerciseTarget(undefined)} onSelectDay={setSelectedDayId} onChange={setDays} onBack={() => setStep(2)} onContinue={() => setStep(4)} /> : <ReviewStep draft={draft} days={days} programme={programme} profiles={state.equipmentProfiles || []} validation={validateProgrammeWizard(state, draft, days, programme, programmeId.current)} makeActive={makeActive} onMakeActive={setMakeActive} onStep={setStep} onOpenExercise={(dayId, exerciseId) => { setSelectedDayId(dayId); setReviewExerciseTarget({ dayId, exerciseId }); setStep(3); }} onSave={finalSave} onCancel={cancel} saving={saving} isCreate={isCreate} isDirty={isDirty} />}
       </section>
     </section>
   );
@@ -185,7 +186,7 @@ function ExercisesStep({ days, state, programme, defaultEquipmentProfileId, sele
         <div className="space-y-3">{days.map((day) => <article key={day.id} className="rounded-lg border border-white/10 bg-night/35 p-4"><p className="font-bold capitalize">{day.day} · {day.title}</p><p className="mt-1 text-sm text-white/55">{day.focus || "No focus set"} · {day.exercises.length ? `${day.exercises.length} exercises` : "No exercises"}</p>{dayErrors[day.id] && <p role="alert" className="mt-2 text-sm text-ember">{dayErrors[day.id]}</p>}<button type="button" onClick={() => onSelectDay(day.id)} className="mt-3 h-10 rounded-md bg-white/[0.09] px-3 text-sm font-bold">Manage Exercises</button></article>)}</div>
       ) : (
         <>
-          <ExerciseManager day={selected} form={addForm} errors={errors} profiles={state.equipmentProfiles || []} onBack={() => { onSelectDay(undefined); setAddForm(undefined); setEditForm(undefined); }} onAdd={() => { setAddForm({ ...exerciseDraft(undefined), equipmentProfileId: selectedEnvironmentId || "" }); setErrors({}); }} onEdit={(exercise) => { setEditForm(exerciseDraft(exercise)); setErrors({}); }} onChange={setAddForm} onSave={() => addForm && saveExercise(addForm, () => setAddForm(undefined))} onRemove={removeExercise} onMove={move} />
+          <ExerciseManager day={selected} form={addForm} errors={errors} profiles={state.equipmentProfiles || []} onBack={() => { onSelectDay(undefined); setAddForm(undefined); setEditForm(undefined); }} onAdd={() => { setAddForm({ ...exerciseDraft(undefined, createUniqueProgrammeEntityId(state.programmes, "exercise", days)), equipmentProfileId: selectedEnvironmentId || "" }); setErrors({}); }} onEdit={(exercise) => { setEditForm(exerciseDraft(exercise)); setErrors({}); }} onChange={setAddForm} onSave={() => addForm && saveExercise(addForm, () => setAddForm(undefined))} onRemove={removeExercise} onMove={move} />
           {selectedEnvironment && selected.exercises.some((exercise) => exercise.equipmentProfileId && exercise.equipmentProfileId !== selectedEnvironment.id) ? <p role="status" className="rounded-md border border-amber-300/25 bg-amber-300/10 p-3 text-sm text-amber-100">Some exercises may not match the equipment available in {selectedEnvironment.name}. Review them before saving; nothing has been removed.</p> : null}
         </>
       )}
