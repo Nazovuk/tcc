@@ -197,6 +197,7 @@ assert.doesNotMatch(migration, /Google Health|fitness\.activity|fitness\.body/i,
 const conflictMigration = fs.readFileSync("supabase/migrations/20260809120000_cloud_state_domain_revisions.sql", "utf8");
 const enforcementMigration = fs.readFileSync("supabase/migrations/20260809123000_cloud_state_conflict_enforcement.sql", "utf8");
 const coverageMigration = fs.readFileSync("supabase/migrations/20260809130000_cloud_state_assessment_equipment_domains.sql", "utf8");
+const ambiguityFixMigration = fs.readFileSync("supabase/migrations/20260809133000_fix_cloud_state_patch_ambiguity.sql", "utf8");
 assert.match(conflictMigration, /state_domain_revisions jsonb not null default '\{\}'::jsonb/, "mutable cloud state has server-owned domain revisions");
 assert.match(conflictMigration, /measurement_payload jsonb not null default '\{\}'::jsonb/, "body records retain their full canonical payload per stable ID");
 assert.match(conflictMigration, /create or replace function public\.apply_cloud_state_patch/, "the migration provides one authenticated compare-and-set mutation path");
@@ -210,6 +211,15 @@ assert.match(coverageMigration, /jsonb_set\(v_payload, '\{equipmentProfiles\}'/,
 assert.match(coverageMigration, /security definer[\s\S]*set search_path = ''[\s\S]*auth\.uid\(\)/, "the extended RPC preserves server ownership and an empty search path");
 assert.match(coverageMigration, /revoke all on function public\.apply_cloud_state_patch[\s\S]*from public, anon[\s\S]*grant execute[\s\S]*to authenticated/, "the extended RPC retains authenticated-only execution");
 assert.doesNotMatch(coverageMigration, /grant (select|insert|update|delete).*cloud_user_state.*authenticated/is, "the domain extension does not reopen direct table writes");
+assert.match(ambiguityFixMigration, /select cus\.state_payload, cus\.state_domain_revisions[\s\S]*from public\.cloud_user_state as cus[\s\S]*where cus\.user_id = v_user_id/, "the corrective RPC qualifies existing-row reads against its table-return output names");
+assert.match(ambiguityFixMigration, /insert into public\.cloud_user_state as cus[\s\S]*returning cus\.state_payload, cus\.state_domain_revisions into v_payload, v_revisions/, "the corrective RPC qualifies new-row RETURNING values against its table-return output names");
+assert.match(ambiguityFixMigration, /update public\.cloud_user_state as cus[\s\S]*greatest\(cus\.cloud_schema_version, 2\)[\s\S]*where cus\.user_id = v_user_id/, "the corrective RPC qualifies table reads throughout the update path");
+assert.doesNotMatch(ambiguityFixMigration, /\bselect\s+state_payload\s*,\s*state_domain_revisions\b/i, "the production 42702 SELECT pattern cannot recur");
+assert.doesNotMatch(ambiguityFixMigration, /\breturning\s+state_payload\s*,\s*state_domain_revisions\b/i, "the new-row path cannot reintroduce the same output-column ambiguity");
+assert.match(ambiguityFixMigration, /'schema', 'programme', 'progression', 'exercise-notes', 'deload-dates',[\s\S]*'body-goal', 'user-profile', 'initial-assessment', 'equipment-profiles',[\s\S]*'visual-progress', 'ai-coach-preferences'/, "the corrective RPC preserves every canonical cloud domain");
+assert.match(ambiguityFixMigration, /security definer[\s\S]*set search_path = ''[\s\S]*auth\.uid\(\)/, "the corrective RPC preserves ownership enforcement and an empty search path");
+assert.match(ambiguityFixMigration, /revoke all on function public\.apply_cloud_state_patch[\s\S]*from public, anon[\s\S]*grant execute[\s\S]*to authenticated/, "the corrective RPC preserves authenticated-only execution");
+assert.doesNotMatch(ambiguityFixMigration, /grant (select|insert|update|delete).*cloud_user_state.*authenticated/is, "the corrective migration does not restore direct authenticated DML");
 
 const types = fs.readFileSync("lib/types.ts", "utf8");
 assert.match(types, /bodyWeightKg: number;[\s\S]*waistCm: number;[\s\S]*neckCm\?: number;[\s\S]*chestCm\?: number;[\s\S]*hipCm\?: number;[\s\S]*bodyFatPct\?: number;[\s\S]*notes\?: string;[\s\S]*photoMetadata\?/, "all durable canonical check-in fields are represented");
