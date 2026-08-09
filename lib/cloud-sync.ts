@@ -286,6 +286,38 @@ export function createCloudStateSyncIntent(previous: AppState | undefined, next:
   };
 }
 
+/**
+ * Older cloud rows can predate independently owned state domains. Preserve an
+ * explicit null/empty value, but deliver meaningful established local state
+ * once when the server key is genuinely absent.
+ */
+export function createCloudStateBackfillIntent(
+  localState: AppState,
+  cloudState: CloudUserStateRow | null | undefined,
+  pendingDomains: Iterable<string> = []
+): CloudStateSyncIntent {
+  if (!cloudState?.state_payload) return { domains: [], expectedRevisions: {} };
+  const payload = cloudState.state_payload;
+  const pending = new Set(pendingDomains);
+  const domains: CloudStateDomain[] = [];
+  const hasAssessment = Boolean(localState.initialAssessment)
+    && typeof localState.initialAssessment === "object"
+    && !Array.isArray(localState.initialAssessment);
+
+  if (!Object.hasOwn(payload, "initialAssessment") && hasAssessment && !pending.has("initial-assessment")) {
+    domains.push("initial-assessment");
+  }
+  if (!Object.hasOwn(payload, "equipmentProfiles") && Array.isArray(localState.equipmentProfiles) && localState.equipmentProfiles.length > 0 && !pending.has("equipment-profiles")) {
+    domains.push("equipment-profiles");
+  }
+
+  const revisions = cloudStateRevisions(cloudState);
+  return {
+    domains,
+    expectedRevisions: Object.fromEntries(domains.map((domain) => [domain, revisions[domain] || 0]))
+  };
+}
+
 function applyPatchDomain(payload: Record<string, unknown>, domain: string, value: unknown) {
   const next = cloneJson(payload);
   if (domain === "programme") {
@@ -720,6 +752,17 @@ async function queueEntries(userId: string): Promise<QueuedCloudMutation[]> {
     request.onerror = () => reject(request.error);
     request.onsuccess = () => resolve(request.result as QueuedCloudMutation[]);
   });
+}
+
+export async function cloudPendingStateDomains(userId: string): Promise<string[]> {
+  const entries = (await queueEntries(userId)).filter((entry) => entry.entityType === "cloud-state");
+  if (entries.some((entry) => !entry.stateDomains || !entry.expectedRevisions)) {
+    return ["initial-assessment", "equipment-profiles"];
+  }
+  return Array.from(new Set(
+    entries
+      .flatMap((entry) => entry.stateDomains || [])
+  ));
 }
 
 async function putQueueEntry(entry: QueuedCloudMutation) {

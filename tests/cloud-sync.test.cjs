@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const { defaultAICoachState } = require("../lib/ai-coach.ts");
 const { initialProgressionState } = require("../lib/training.ts");
 const { defaultSettings, workoutTemplates } = require("../data/seed.ts");
-const { cloudCapabilityStatus, createCloudStatePatch, createCloudStateSyncIntent, decideCloudBootstrap, hydrateCloudState, prepareCloudImport, stableCloudId, summarizeLocalData } = require("../lib/cloud-sync.ts");
+const { cloudCapabilityStatus, createCloudStateBackfillIntent, createCloudStatePatch, createCloudStateSyncIntent, decideCloudBootstrap, hydrateCloudState, prepareCloudImport, resolveCloudStatePatch, stableCloudId, summarizeLocalData } = require("../lib/cloud-sync.ts");
 
 const exercises = workoutTemplates.flatMap((template) => template.exercises);
 const progression = Object.fromEntries(exercises.map((exercise) => [exercise.id, initialProgressionState(exercise)]));
@@ -144,6 +144,38 @@ delete olderCloudState.state_payload.equipmentProfiles;
 const compatibleHydration = hydrateCloudState(fixture, { state: olderCloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
 assert.deepEqual(compatibleHydration.initialAssessment, fixture.initialAssessment, "older cloud rows without the new domain preserve compatible local assessment state");
 assert.deepEqual(compatibleHydration.equipmentProfiles, fixture.equipmentProfiles, "older cloud rows without the new domain preserve compatible local equipment state");
+olderCloudState.state_domain_revisions = { "initial-assessment": 4, "equipment-profiles": 2, programme: 7 };
+const backfillIntent = createCloudStateBackfillIntent(fixture, olderCloudState);
+assert.deepEqual(backfillIntent, {
+  domains: ["initial-assessment", "equipment-profiles"],
+  expectedRevisions: { "initial-assessment": 4, "equipment-profiles": 2 }
+}, "legacy cloud rows queue one normal revision-aware backfill intent for meaningful local domains");
+const backfillPatch = {
+  "initial-assessment": createCloudStatePatch(undefined, fixture, true)["initial-assessment"],
+  "equipment-profiles": createCloudStatePatch(undefined, fixture, true)["equipment-profiles"]
+};
+const backfilled = resolveCloudStatePatch(olderCloudState.state_payload, olderCloudState.state_domain_revisions, backfillPatch, backfillIntent.expectedRevisions);
+assert.deepEqual(backfilled.payload.initialAssessment, fixture.initialAssessment, "assessment backfill writes the established canonical value");
+assert.deepEqual(backfilled.payload.equipmentProfiles, fixture.equipmentProfiles, "equipment backfill writes the established canonical value");
+assert.deepEqual(backfilled.payload.programmes, olderCloudState.state_payload.programmes, "backfill does not touch programme state");
+assert.deepEqual(backfilled.payload.aiCoachPreferences, olderCloudState.state_payload.aiCoachPreferences, "backfill does not touch AI state");
+assert.deepEqual(createCloudStateBackfillIntent(fixture, { ...olderCloudState, state_payload: backfilled.payload, state_domain_revisions: backfilled.revisions }), { domains: [], expectedRevisions: {} }, "successful backfill is not queued again");
+assert.deepEqual(createCloudStateBackfillIntent(fixture, olderCloudState, ["initial-assessment"]), {
+  domains: ["equipment-profiles"],
+  expectedRevisions: { "equipment-profiles": 2 }
+}, "an existing pending domain mutation prevents only its duplicate backfill");
+assert.deepEqual(createCloudStateBackfillIntent(emptyLocal, olderCloudState), { domains: [], expectedRevisions: {} }, "a fresh client does not backfill absent or empty defaults");
+const explicitDeletionState = {
+  ...olderCloudState,
+  state_payload: { ...olderCloudState.state_payload, initialAssessment: null, equipmentProfiles: [] }
+};
+assert.deepEqual(createCloudStateBackfillIntent(fixture, explicitDeletionState), { domains: [], expectedRevisions: {} }, "explicit null and empty-array deletions are authoritative and distinct from missing keys");
+
+const controller = fs.readFileSync("components/cloud-sync-controller.tsx", "utf8");
+assert.match(controller, /createCloudStateBackfillIntent\(latestState\.current, snapshot\.state, pendingDomains\)/, "bootstrap detects missing established cloud domains before hydration hides the difference");
+assert.match(controller, /if \(backfillIntent\.domains\.length\)[\s\S]*enqueueCloudMutation\(id,[\s\S]*stateDomains: backfillIntent\.domains,[\s\S]*expectedRevisions: backfillIntent\.expectedRevisions/, "bootstrap delivers backfill through the existing revision-aware queue");
+const cloudSync = fs.readFileSync("lib/cloud-sync.ts", "utf8");
+assert.match(cloudSync, /entries\.some\(\(entry\) => !entry\.stateDomains \|\| !entry\.expectedRevisions\)[\s\S]*return \["initial-assessment", "equipment-profiles"\]/, "unknown legacy queue intent blocks backfill instead of being rewritten as a partial mutation");
 
 const migration = fs.readFileSync("supabase/migrations/20260729210000_phase_b_cloud_sync.sql", "utf8");
 ["cloud_user_state", "workout_sessions", "exercise_results", "body_measurements", "tcc_tombstones"].forEach((table) => {

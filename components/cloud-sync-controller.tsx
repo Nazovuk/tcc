@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef } from "react";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
+  cloudPendingStateDomains,
   cloudQueueTelemetry,
   cloudStateRevisions,
   cloudSchemaIsReady,
+  createCloudStateBackfillIntent,
   createCloudStateSyncIntent,
   decideCloudBootstrap,
   enqueueCloudMutation,
@@ -186,6 +188,13 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
         const owner = window.localStorage.getItem(OWNER_KEY);
         const queue = await cloudQueueTelemetry(id);
         const decision = decideCloudBootstrap(owner, id, queue.pendingCount);
+        if (decision === "isolate-account") {
+          onAccountIsolation();
+          await telemetry(id, { state: "attention", lastError: "This device cache belongs to another TCC account. Load cloud only after switching devices or clearing local device data." });
+          return;
+        }
+        const pendingDomains = await cloudPendingStateDomains(id);
+        const backfillIntent = createCloudStateBackfillIntent(latestState.current, snapshot.state, pendingDomains);
         if (decision === "hydrate-cloud") {
           hydrateWithoutQueue(snapshot);
           window.localStorage.setItem(OWNER_KEY, id);
@@ -193,10 +202,15 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
           cloudBaseline.current = hydrateCloudState(latestState.current, snapshot);
           revisions.current = cloudStateRevisions(snapshot.state);
           window.localStorage.setItem(OWNER_KEY, id);
-        } else {
-          onAccountIsolation();
-          await telemetry(id, { state: "attention", lastError: "This device cache belongs to another TCC account. Load cloud only after switching devices or clearing local device data." });
-          return;
+        }
+        if (backfillIntent.domains.length) {
+          await enqueueCloudMutation(id, {
+            entityType: "cloud-state",
+            entityId: "current",
+            operation: "upsert",
+            stateDomains: backfillIntent.domains,
+            expectedRevisions: backfillIntent.expectedRevisions
+          });
         }
         const refreshedAt = new Date().toISOString();
         window.localStorage.setItem(FRESHNESS_KEY, refreshedAt);
