@@ -215,6 +215,10 @@ export function cloudStateRevisions(row: CloudUserStateRow | null | undefined): 
   return normaliseCloudStateRevisions(row?.state_domain_revisions);
 }
 
+export function fullCloudMigrationIsAllowed(row: Pick<CloudUserStateRow, "migration_status"> | null | undefined) {
+  return row?.migration_status !== "complete";
+}
+
 function cloudStatePayload(state: AppState) {
   const canonicalState = migratePackage2State(state) as AppState;
   const templates = activeProgrammeTemplates(canonicalState);
@@ -508,10 +512,13 @@ export async function syncLocalState(client: SupabaseClient, userId: string, sta
   const prepared = prepareCloudImport(state, userId);
   const { data: currentCloudState, error: cloudStateReadError } = await client
     .from("cloud_user_state")
-    .select("state_domain_revisions")
+    .select("state_domain_revisions,migration_status")
     .eq("user_id", userId)
     .maybeSingle();
   if (cloudStateReadError) throw cloudStateReadError;
+  if (!intent && !fullCloudMigrationIsAllowed(currentCloudState as CloudUserStateRow | null)) {
+    throw new Error("Cloud state is already initialised; a full local migration was not applied.");
+  }
 
   const fullPatch = createCloudStatePatch(undefined, state, Boolean(intent));
   const stateIntent = intent || {
@@ -648,7 +655,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
   const hasInitialAssessmentPayload = Object.hasOwn(rawPayload, "initialAssessment");
   const hasEquipmentProfilesPayload = Object.hasOwn(rawPayload, "equipmentProfiles");
   const programmes = hasProgrammePayload ? payload.programmes || current.programmes : current.programmes;
-  const activeProgrammeId = hasProgrammePayload ? payload.activeProgrammeId || current.activeProgrammeId : current.activeProgrammeId;
+  const activeProgrammeId = hasProgrammePayload ? payload.activeProgrammeId : current.activeProgrammeId;
   const templates = activeProgrammeTemplates({ programmes, activeProgrammeId });
   const trainingMode = programmeTrainingMode(activeProgramme({ programmes, activeProgrammeId }));
   const canonicalSessions = canonicaliseSessions(sessions, templates);

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const { defaultAICoachState } = require("../lib/ai-coach.ts");
 const { initialProgressionState } = require("../lib/training.ts");
 const { defaultSettings, workoutTemplates } = require("../data/seed.ts");
-const { cloudCapabilityStatus, createCloudStateBackfillIntent, createCloudStatePatch, createCloudStateSyncIntent, decideCloudBootstrap, hydrateCloudState, prepareCloudImport, resolveCloudStatePatch, stableCloudId, summarizeLocalData } = require("../lib/cloud-sync.ts");
+const { cloudCapabilityStatus, createCloudStateBackfillIntent, createCloudStatePatch, createCloudStateSyncIntent, decideCloudBootstrap, fullCloudMigrationIsAllowed, hydrateCloudState, prepareCloudImport, resolveCloudStatePatch, stableCloudId, summarizeLocalData } = require("../lib/cloud-sync.ts");
 
 const exercises = workoutTemplates.flatMap((template) => template.exercises);
 const progression = Object.fromEntries(exercises.map((exercise) => [exercise.id, initialProgressionState(exercise)]));
@@ -75,6 +75,9 @@ assert.equal(decideCloudBootstrap(null, "user-1", 0), "hydrate-cloud", "a fresh 
 assert.equal(decideCloudBootstrap("user-1", "user-1", 0), "hydrate-cloud", "an existing session refreshes the same account from cloud instead of retaining stale local state");
 assert.equal(decideCloudBootstrap("user-1", "user-1", 1), "preserve-local", "pending local mutations are preserved until they are delivered");
 assert.equal(decideCloudBootstrap("user-1", "user-2", 0), "isolate-account", "a different account cannot inherit the prior account cache");
+assert.equal(fullCloudMigrationIsAllowed(null), true, "a user without cloud state may perform the initial full migration");
+assert.equal(fullCloudMigrationIsAllowed({ migration_status: "not_started" }), true, "an explicitly incomplete cloud migration may be completed");
+assert.equal(fullCloudMigrationIsAllowed({ migration_status: "complete" }), false, "a fresh or stale client cannot overwrite an established cloud snapshot through the migration path");
 assert.doesNotMatch(fs.readFileSync("lib/cloud-sync.ts", "utf8"), /cloud_sync_queue|cloud_sync_conflicts/, "canonical cloud sync has no PostgreSQL queue or conflict-table dependency");
 global.indexedDB = {};
 const capabilityResources = [];
@@ -126,6 +129,14 @@ assert.equal(hydrateCloudState(hydrated, { state: prepared.cloudState, sessions:
 const staleLocal = { ...fixture, bodyMeasurements: [{ id: "local-only", date: "2026-08-01", bodyWeightKg: 70, waistCm: 80 }] };
 const cloudOnly = hydrateCloudState(staleLocal, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
 assert.equal(cloudOnly.bodyMeasurements.some((item) => item.id === "local-only"), false, "authoritative cloud bootstrap does not retain stale local-only check-ins");
+const explicitEmptyProgrammeState = JSON.parse(JSON.stringify(prepared.cloudState));
+explicitEmptyProgrammeState.state_payload.programmes = [];
+explicitEmptyProgrammeState.state_payload.activeProgrammeId = null;
+explicitEmptyProgrammeState.state_domain_revisions = { programme: 1 };
+const explicitEmptyProgramme = hydrateCloudState(fixture, { state: explicitEmptyProgrammeState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
+assert.deepEqual(explicitEmptyProgramme.programmes, [], "an explicit canonical zero-programme state is not silently resurrected from an established local cache");
+assert.equal(explicitEmptyProgramme.activeProgrammeId, undefined, "an explicit null active programme does not retain an orphaned local active ID");
+assert.equal(explicitEmptyProgramme.sessions.length, fixture.sessions.length, "programme hydration does not discard independent workout history");
 assert.deepEqual(Object.keys(createCloudStatePatch(fixture, { ...fixture, settings: { ...fixture.settings, bodyweightKg: 90 } })), ["settings:bodyweightKg"], "independent settings changes are emitted as a narrow cloud patch");
 const assessmentEdit = { ...fixture.initialAssessment, waistCm: 94, updatedAt: "2026-08-09T10:00:00.000Z" };
 assert.deepEqual(Object.keys(createCloudStatePatch(fixture, { ...fixture, initialAssessment: assessmentEdit })), ["initial-assessment"], "initial assessment edits emit only their explicit domain");
@@ -175,6 +186,10 @@ const controller = fs.readFileSync("components/cloud-sync-controller.tsx", "utf8
 assert.match(controller, /createCloudStateBackfillIntent\(latestState\.current, snapshot\.state, pendingDomains\)/, "bootstrap detects missing established cloud domains before hydration hides the difference");
 assert.match(controller, /if \(backfillIntent\.domains\.length\)[\s\S]*enqueueCloudMutation\(id,[\s\S]*stateDomains: backfillIntent\.domains,[\s\S]*expectedRevisions: backfillIntent\.expectedRevisions/, "bootstrap delivers backfill through the existing revision-aware queue");
 const cloudSync = fs.readFileSync("lib/cloud-sync.ts", "utf8");
+const accountSettings = fs.readFileSync("components/account-settings.tsx", "utf8");
+assert.match(cloudSync, /select\("state_domain_revisions,migration_status"\)[\s\S]*if \(!intent && !fullCloudMigrationIsAllowed\(currentCloudState/, "the low-level full migration path rechecks server migration status before writing any domain");
+assert.match(accountSettings, /if \(!capabilityStatus\.serverReady\)[\s\S]*setReady\(capabilityStatus\)[\s\S]*finally \{[\s\S]*setReady\(capabilityStatus\)/, "migration controls stay hidden until the existing cloud row has been checked");
+assert.match(accountSettings, /const snapshot = await fetchCloudState\(client, user\.id\)[\s\S]*if \(!fullCloudMigrationIsAllowed\(snapshot\.state\)\)[\s\S]*No local data was uploaded/, "the confirmation handler refuses a second full migration without mutating cloud state");
 assert.match(cloudSync, /entries\.some\(\(entry\) => !entry\.stateDomains \|\| !entry\.expectedRevisions\)[\s\S]*return \["initial-assessment", "equipment-profiles"\]/, "unknown legacy queue intent blocks backfill instead of being rewritten as a partial mutation");
 
 const migration = fs.readFileSync("supabase/migrations/20260729210000_phase_b_cloud_sync.sql", "utf8");

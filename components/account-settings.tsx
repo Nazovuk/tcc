@@ -11,7 +11,7 @@ import { cloudSyncEvents } from "@/components/cloud-sync-controller";
 import { GoogleHealthSettingsPanel } from "@/components/google-health-settings";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import type { AuthViewState } from "@/lib/auth";
-import { clearCloudMutations, cloudCapabilityStatus, fetchCloudState, hydrateCloudState, indexedDbIsAvailable, summarizeLocalData, syncLocalState, type CloudCapability, type CloudDataStatus, type CloudImportReport, type CloudSyncTelemetry } from "@/lib/cloud-sync";
+import { clearCloudMutations, cloudCapabilityStatus, fetchCloudState, fullCloudMigrationIsAllowed, hydrateCloudState, indexedDbIsAvailable, summarizeLocalData, syncLocalState, type CloudCapability, type CloudDataStatus, type CloudImportReport, type CloudSyncTelemetry } from "@/lib/cloud-sync";
 import type { AppState } from "@/lib/types";
 
 function userLabel(user: User) {
@@ -267,14 +267,18 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
     let active = true;
     cloudCapabilityStatus(client).then(async (capabilityStatus) => {
       if (!active) return;
-      setReady(capabilityStatus);
-      if (!capabilityStatus.serverReady) return;
+      if (!capabilityStatus.serverReady) {
+        setReady(capabilityStatus);
+        return;
+      }
       try {
         const snapshot = await fetchCloudState(client, user.id);
         if (!active) return;
         setStatus(snapshot.state?.migration_status === "complete" ? "synced" : "signed-in-unsynced");
       } catch {
         if (active) setStatus("sync-error");
+      } finally {
+        if (active) setReady(capabilityStatus);
       }
     });
     return () => { active = false; };
@@ -303,6 +307,12 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
     setStatus("migration-in-progress");
     setMessage("");
     try {
+      const snapshot = await fetchCloudState(client, user.id);
+      if (!fullCloudMigrationIsAllowed(snapshot.state)) {
+        setStatus("synced");
+        setMessage("Cloud Sync is already active. No local data was uploaded.");
+        return;
+      }
       const nextReport = await syncLocalState(client, user.id, state);
       setReport(nextReport);
       setStatus("synced");
