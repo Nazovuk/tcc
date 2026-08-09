@@ -19,6 +19,7 @@ const secretCheck = fs.readFileSync("scripts/check-secret-safety.cjs", "utf8");
 const engineeringDoc = fs.readFileSync("docs/ENGINEERING_FOUNDATION.md", "utf8");
 const appPage = fs.readFileSync("app/page.tsx", "utf8");
 const serviceWorker = fs.readFileSync("public/sw.js", "utf8");
+assert.match(serviceWorker, /const CACHE_NAME = "tcc-v3";/, "the CSP release forces a new service worker installation");
 const e2eFixtures = fs.readFileSync("e2e/fixtures.ts", "utf8");
 const playwrightConfig = fs.readFileSync("playwright.config.ts", "utf8");
 const gitignore = fs.readFileSync(".gitignore", "utf8");
