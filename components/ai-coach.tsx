@@ -19,7 +19,9 @@ import {
   deleteAICoachHistory,
   fingerprintCoachInput,
   highestPriorityAICoachAction,
+  isPersistableAICoachReport,
   latestAICoachReport,
+  mergeCanonicalAICoachHistory,
   nextAICoachReviewDate,
   removePhotoAnalysisFromReport,
   saveAICoachReport
@@ -275,6 +277,7 @@ export function AICoachProgressPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           consent: true,
+          retainHistory: preferences.retainAnalysisHistory,
           fingerprint,
           provider: preferences.provider,
           providerMode: preferences.providerMode,
@@ -312,9 +315,16 @@ export function AICoachProgressPanel({
       }
       setTransientReport(result.report);
       setRegenerationError("");
+      if (!result.persisted) {
+        setNotice(result.persistenceFailed
+          ? "The report was generated but could not be saved to your account. Your previous saved report remains unchanged."
+          : "This report is available for this session and was not added to report history.");
+        setShowFullReport(true);
+        return;
+      }
       setState((current) => ({
         ...current,
-        aiCoach: saveAICoachReport(current.aiCoach, result.report)
+        aiCoach: saveAICoachReport(current.aiCoach, result.report, true)
       }));
       setNotice(
         result.report.isMock
@@ -333,12 +343,23 @@ export function AICoachProgressPanel({
     }
   }
 
-  function deleteReport(reportId: string) {
+  async function deleteReport(reportId: string) {
+    try {
+      const response = await fetch(`/api/ai-coach/reports?reportId=${encodeURIComponent(reportId)}`, { method: "DELETE" });
+      if (!response.ok) {
+        setError("The saved AI Coach report could not be deleted.");
+        return;
+      }
+    } catch {
+      setError("The saved AI Coach report could not be deleted.");
+      return;
+    }
     setState((current) => ({
       ...current,
       aiCoach: {
         ...current.aiCoach,
-        reports: current.aiCoach.reports.filter((report) => report.id !== reportId)
+        reports: current.aiCoach.reports.filter((report) => report.id !== reportId),
+        persistedReportIds: current.aiCoach.persistedReportIds.filter((id) => id !== reportId)
       }
     }));
     if (transientReport?.id === reportId) setTransientReport(undefined);
@@ -461,7 +482,7 @@ export function AICoachProgressPanel({
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteReport(report.id)}
+                    onClick={() => void deleteReport(report.id)}
                     aria-label={`Delete report from ${report.periodEnd}`}
                     className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/[0.07] text-white/65"
                   >
@@ -855,6 +876,9 @@ export function AICoachSettingsPanel({
   openProviderRequest?: number;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [historyMessage, setHistoryMessage] = useState("");
+  const [historyBackupSha, setHistoryBackupSha] = useState("");
+  const [historyBusy, setHistoryBusy] = useState(false);
   const [providerOpen, setProviderOpen] = useState(false);
   const [providerStatus, setProviderStatus] = useState<ProviderStatus | undefined>(providerStatusCache);
   const preferences = state.aiCoach.preferences;
@@ -887,6 +911,80 @@ export function AICoachSettingsPanel({
         }
       }
     }));
+  }
+
+  const persistedIds = new Set(state.aiCoach.persistedReportIds);
+  const localOnlyReports = state.aiCoach.reports.filter((report) => !persistedIds.has(report.id));
+
+  async function createHistoryBackup() {
+    setHistoryMessage("");
+    const json = JSON.stringify(state.aiCoach.reports, null, 2);
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json))))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `tcc-ai-coach-reports-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setHistoryBackupSha(hash);
+    setHistoryMessage(`Report-only backup created for ${state.aiCoach.reports.length} report${state.aiCoach.reports.length === 1 ? "" : "s"}.`);
+  }
+
+  async function importLocalHistory() {
+    if (!historyBackupSha || !localOnlyReports.length || !localOnlyReports.every(isPersistableAICoachReport)) {
+      setHistoryMessage("Create and verify a report-only backup before moving local history.");
+      return;
+    }
+    setHistoryBusy(true);
+    setHistoryMessage("");
+    try {
+      const response = await fetch("/api/ai-coach/reports", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reports: localOnlyReports })
+      });
+      const result: unknown = await response.json();
+      if (!response.ok || !result || typeof result !== "object" || !Array.isArray((result as { reports?: unknown }).reports)) {
+        setHistoryMessage("Local AI Coach history could not be moved. The local reports remain unchanged.");
+        return;
+      }
+      setState((current) => ({
+        ...current,
+        aiCoach: mergeCanonicalAICoachHistory(current.aiCoach, (result as { reports: unknown[] }).reports).state
+      }));
+      setHistoryMessage("Local AI Coach history is now saved to your account.");
+    } catch {
+      setHistoryMessage("Local AI Coach history could not be moved. The local reports remain unchanged.");
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
+
+  async function deleteAllHistory() {
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setHistoryBusy(true);
+    setHistoryMessage("");
+    try {
+      const response = await fetch("/api/ai-coach/reports", { method: "DELETE" });
+      if (!response.ok) {
+        setHistoryMessage("AI Coach history could not be deleted.");
+        return;
+      }
+      void fetch("/api/visual-progress/analyse", { method: "DELETE" }).catch(() => undefined);
+      setState((current) => ({ ...current, aiCoach: deleteAICoachHistory(current.aiCoach) }));
+      setConfirmDelete(false);
+      setHistoryBackupSha("");
+      setHistoryMessage("AI analysis history deleted.");
+    } catch {
+      setHistoryMessage("AI Coach history could not be deleted.");
+    } finally {
+      setHistoryBusy(false);
+    }
   }
 
   return (
@@ -945,6 +1043,17 @@ export function AICoachSettingsPanel({
           checked={preferences.retainAnalysisHistory}
           onChange={(value) => updatePreference("retainAnalysisHistory", value)}
         />
+        {localOnlyReports.length ? (
+          <div className="rounded-md border border-aqua/20 bg-night/55 p-3 text-sm text-white/65">
+            <p className="font-semibold text-white">Local report history</p>
+            <p className="mt-1">{localOnlyReports.length} report{localOnlyReports.length === 1 ? " is" : "s are"} stored only on this device.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => void createHistoryBackup()} className="tcc-focus min-h-11 rounded-md bg-white/[0.08] px-3 font-bold text-white">Create report backup</button>
+              {historyBackupSha ? <button type="button" onClick={() => void importLocalHistory()} disabled={historyBusy} className="tcc-focus min-h-11 rounded-md bg-aqua px-3 font-bold text-night disabled:opacity-45">Move reports to account</button> : null}
+            </div>
+            {historyBackupSha ? <p className="mt-2 break-all text-xs text-white/45">SHA-256 {historyBackupSha}</p> : null}
+          </div>
+        ) : null}
       </div>
       <p className="mt-4 px-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Provider</p>
       <div className="mt-2 rounded-md bg-night/60 p-3 text-xs text-white/55">
@@ -956,15 +1065,8 @@ export function AICoachSettingsPanel({
       {providerOpen ? <AIProviderDialog state={state} providerStatus={providerStatus} setState={setState} onClose={() => setProviderOpen(false)} /> : null}
       <button
         type="button"
-        onClick={() => {
-          if (!confirmDelete) {
-            setConfirmDelete(true);
-            return;
-          }
-          void fetch("/api/visual-progress/analyse", { method: "DELETE" }).catch(() => undefined);
-          setState((current) => ({ ...current, aiCoach: deleteAICoachHistory(current.aiCoach) }));
-          setConfirmDelete(false);
-        }}
+        onClick={() => void deleteAllHistory()}
+        disabled={historyBusy}
         className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-white/[0.08] text-sm font-bold text-white"
       >
         <Trash2 size={16} />
@@ -975,6 +1077,7 @@ export function AICoachSettingsPanel({
           Cancel
         </button>
       ) : null}
+      {historyMessage ? <p role="status" className="mt-2 rounded-md bg-night/55 p-3 text-sm text-white/65">{historyMessage}</p> : null}
     </div>
   );
 }

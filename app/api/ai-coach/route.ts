@@ -16,6 +16,7 @@ import { aiRateLimitResponse, consumeAuthenticatedAIRateLimit, recordAISecurityE
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { normalizeVisualPhotos } from "@/lib/visual-progress";
 import { createAICoachDiagnostics, type AICoachDiagnostics } from "@/lib/ai-coach-diagnostics";
+import { persistAICoachReport } from "@/lib/ai-coach-report-store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -24,7 +25,13 @@ const MAX_REQUEST_BYTES = 4_500_000;
 const MAX_SNAPSHOT_BYTES = 250_000;
 const MAX_PHOTO_BYTES = 700_000;
 const MAX_PHOTOS = 6;
-const inFlightReports = new Map<string, Promise<AICoachReport>>();
+type GeneratedReport = {
+  report: AICoachReport;
+  persisted: boolean;
+  persistenceFailed: boolean;
+};
+
+const inFlightReports = new Map<string, Promise<GeneratedReport>>();
 
 function errorResponse(code: AICoachApiError["code"], message: string, status: number): Response {
   return Response.json(
@@ -100,7 +107,7 @@ function validSnapshot(snapshot: unknown): boolean {
 function validRequest(value: unknown): value is AICoachRequestPayload {
   if (!value || typeof value !== "object") return false;
   const payload = value as AICoachRequestPayload;
-  if (payload.consent !== true || !/^tcc-[a-f0-9]{8}$/.test(payload.fingerprint)) return false;
+  if (payload.consent !== true || typeof payload.retainHistory !== "boolean" || !/^tcc-[a-f0-9]{8}$/.test(payload.fingerprint)) return false;
   if (payload.provider !== undefined && payload.provider !== "gemini" && payload.provider !== "openai") return false;
   if (payload.providerMode !== undefined && payload.providerMode !== "managed" && payload.providerMode !== "byok") return false;
   if (payload.model !== undefined && (typeof payload.model !== "string" || payload.model.length > 120)) return false;
@@ -126,7 +133,7 @@ async function generateReport(
   userId: string,
   configuration: ReturnType<typeof getAICoachProviderConfiguration>,
   diagnostics: AICoachDiagnostics
-): Promise<AICoachReport> {
+): Promise<GeneratedReport> {
   const startedAt = Date.now();
   const generatedAt = new Date().toISOString();
   const report = configuration.mockMode
@@ -148,23 +155,44 @@ async function generateReport(
     });
   }
   diagnostics.stageSuccess("schema-validation", { durationMs: Date.now() - startedAt });
-  diagnostics.stageStart("report-persistence");
   try {
     JSON.stringify(report);
   } catch {
-    diagnostics.stageFailed("report-persistence", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationCategory: "serialization-failed" });
+    diagnostics.stageFailed("schema-validation", { durationMs: Date.now() - startedAt, errorCategory: "schema", validationCategory: "serialization-failed" });
     throw new AICoachProviderError("INVALID_PROVIDER_RESPONSE", "The AI report was incomplete and could not be used.", {
       schemaCategory: "invalid-type"
     });
   }
-  diagnostics.stageSuccess("report-persistence", {
-    durationMs: Date.now() - startedAt,
-    findingCount: report.findings?.length || 0,
-    actionCount: report.priorityActions?.length || 0,
-    fallbackUsed: report.reportOrigin === "fallback",
-    persistenceSkipped: report.reportOrigin === "fallback"
-  });
-  return report;
+  diagnostics.stageStart("report-persistence");
+  const shouldPersist = payload.retainHistory && !report.isMock && report.reportOrigin === "provider";
+  if (!shouldPersist) {
+    diagnostics.stageSuccess("report-persistence", {
+      durationMs: Date.now() - startedAt,
+      findingCount: report.findings?.length || 0,
+      actionCount: report.priorityActions?.length || 0,
+      fallbackUsed: report.reportOrigin === "fallback",
+      persistenceSkipped: true
+    });
+    return { report, persisted: false, persistenceFailed: false };
+  }
+  try {
+    await persistAICoachReport(userId, report);
+    diagnostics.stageSuccess("report-persistence", {
+      durationMs: Date.now() - startedAt,
+      findingCount: report.findings?.length || 0,
+      actionCount: report.priorityActions?.length || 0,
+      fallbackUsed: false,
+      persistenceSkipped: false
+    });
+    return { report, persisted: true, persistenceFailed: false };
+  } catch {
+    diagnostics.stageFailed("report-persistence", {
+      durationMs: Date.now() - startedAt,
+      errorCategory: "unknown",
+      validationCategory: "canonical-write-failed"
+    });
+    return { report, persisted: false, persistenceFailed: true };
+  }
 }
 
 async function verifyOwnedCoachPhotos(userId: string, photos: AICoachRequestPayload["photos"]): Promise<Response | undefined> {
@@ -261,7 +289,7 @@ export async function POST(request: Request): Promise<Response> {
     recordAISecurityEvent("provider-started", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
     diagnostics.stageStart("evidence-snapshot");
     diagnostics.stageSuccess("evidence-snapshot", { durationMs: Date.now() - startedAt });
-    const inFlightKey = [authenticated.user.id, payload.fingerprint, payload.provider || "default", payload.model || "default"].join(":");
+    const inFlightKey = [authenticated.user.id, payload.fingerprint, payload.provider || "default", payload.model || "default", payload.retainHistory ? "retain" : "transient"].join(":");
     let pending = inFlightReports.get(inFlightKey);
     if (!pending) {
       pending = generateReport(payload, authenticated.user.id, configuration, diagnostics);
@@ -273,7 +301,7 @@ export async function POST(request: Request): Promise<Response> {
         () => inFlightReports.delete(inFlightKey)
       );
     }
-    const report = await pending;
+    const { report, persisted, persistenceFailed } = await pending;
 
     if (report.reportOrigin === "fallback") {
       recordAISecurityEvent("provider-output-rejected", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
@@ -282,7 +310,7 @@ export async function POST(request: Request): Promise<Response> {
       recordAISecurityEvent("provider-succeeded", { route: "/api/ai-coach", request, provider: payload.provider, scope: "ai-coach" });
     }
     diagnostics.stageStart("response-build");
-    const response = Response.json({ ok: true, report, cached: false });
+    const response = Response.json({ ok: true, report, cached: false, persisted, ...(persistenceFailed ? { persistenceFailed: true } : {}) });
     diagnostics.stageSuccess("response-build", {
       durationMs: Date.now() - startedAt,
       findingCount: report.findings?.length || 0,

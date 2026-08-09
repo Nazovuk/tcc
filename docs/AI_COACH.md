@@ -2,14 +2,17 @@
 
 ## Architecture
 
-TCC keeps workouts, progression, check-ins, photos and reports in the existing browser state under `tcc-state-v1`. The AI Coach adds one server-side Next.js route:
+TCC keeps workouts, progression and check-ins in the existing browser state under `tcc-state-v1`. AI Coach report history has a separate private canonical store, `public.ai_coach_reports`; browser state remains a bounded cache for fast and offline rendering:
 
 1. The browser builds a small, consent-filtered snapshot from selected TCC categories.
 2. The user reviews those categories and explicitly confirms the request.
 3. `POST /api/ai-coach` enforces request, snapshot, photo and response limits.
 4. `lib/ai-coach-provider.ts` calls the common Gemini/OpenAI adapter from the server.
-5. The route validates the structured report before returning it.
-6. The browser stores the valid report only when report-history retention is enabled.
+5. The route completes schema, grounding, safety and recommendation validation.
+6. When report-history retention is enabled, the authenticated server route persists only the final valid provider-origin report before reporting persisted success.
+7. `GET /api/ai-coach/reports` hydrates the authenticated account's canonical history and merges it with local cache by stable report ID.
+
+Fallback, rejected, mock and partially validated output never enters canonical report history. If persistence fails after a valid generation, the report remains transient for that session and the previous persisted report remains unchanged. A local-only report is never silently relabelled as persisted.
 
 The browser never receives the API key. The key is not written to local storage, JSON backups, exported summaries or provider payloads.
 
@@ -127,7 +130,7 @@ Schema v4 is the V1 executive briefing. It deliberately replaces the previous la
 - At most six prepared photos
 - Provider response capped at 100 KB
 - One provider attempt with a 25-second timeout
-- At most 26 retained weekly reports
+- At most 26 reports in the browser cache and fresh-client hydration window; canonical server rows are not automatically deleted
 
 A report is marked stale when the selected TCC input no longer matches its stored fingerprint.
 
@@ -135,7 +138,7 @@ A report is marked stale when the selected TCC input no longer matches its store
 
 The server logs only operational metadata: provider label, mock flag, duration, photo count and selected-category booleans. It does not log prompts, photos, measurements, check-in notes or complete reports.
 
-Reports and original photos remain local to the current browser unless the user exports a backup. Browser local storage is not encrypted cloud storage and remains subject to browser quota and device access.
+Canonical AI Coach reports are private account data stored separately from `cloud_user_state`. Browser roles have no direct table privileges; authenticated server routes verify the user and use the server-only service role. Local cache remains subject to browser quota and device access. Report contents are never written to operational logs.
 
 ## Photo Processing Flow
 
@@ -225,12 +228,14 @@ For cost-free UI testing, set `AI_COACH_MOCK_MODE=true` in local development and
 
 Add `AI_PROVIDER`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL` and `AI_PROVIDER_ENCRYPTION_KEY` to the existing Vercel project's server-side environment settings as needed, then redeploy through the normal Git integration. Do not prefix these variables with `NEXT_PUBLIC_`. Apply the AI credentials migration before enabling BYOK or account deletion against the new table.
 
+Apply `supabase/migrations/20260809174553_ai_coach_reports.sql` before deploying application code that depends on canonical report history. After the compatible deployment is ready, an established browser can explicitly create a report-only backup and move structurally valid local provider reports to the account. The import is never automatic and same-ID/different-payload conflicts are rejected.
+
 No deployment is performed as part of Package 2.
 
 ## Known Limitations
 
-- TCC has no account system or cross-device report sync.
-- Reports and consent preferences live in browser local storage.
+- AI Coach report history requires an authenticated TCC account and the canonical report migration; signed-out use remains local-only.
+- Consent preferences remain in normal TCC state, while full reports use their dedicated private server store plus local cache.
 - The provider sees selected personal fitness data during a requested analysis.
 - AI output can be incomplete or wrong despite schema validation.
 - Recovery interpretation is limited because objective recovery integrations do not exist.

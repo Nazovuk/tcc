@@ -454,7 +454,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
         body: JSON.stringify(
           providerRequests === 1
             ? { ok: false, code: "INVALID_PROVIDER_RESPONSE", message: "The AI report made a claim about unavailable recovery data." }
-            : { ok: true, report: regeneratedReport }
+            : { ok: true, report: regeneratedReport, persisted: true }
         )
       });
     });
@@ -480,6 +480,34 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByText(regeneratedReport.executiveSummary).first()).toBeVisible();
     await expect(regenerationAlert).toHaveCount(0);
     expect(providerRequests).toBe(2);
+  });
+
+  test("fresh authenticated client hydrates canonical AI Coach history without duplicates", async ({ page }) => {
+    const persistedState = establishedStateWithCoachReport();
+    const report = persistedState.aiCoach.reports[0];
+    const freshState = structuredClone(establishedStateWithCoachReport());
+    freshState.aiCoach.reports = [];
+    freshState.aiCoach.persistedReportIds = [];
+
+    await installBrowserFixture(page, freshState, { preserveStateOnReload: true });
+    await page.route("**/api/ai-coach/reports", (route) => route.fulfill({
+      contentType: "application/json",
+      headers: { "cache-control": "private, no-store" },
+      body: JSON.stringify({ ok: true, reports: [report] })
+    }));
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await expect(page.getByText(report.executiveSummary)).toBeVisible();
+    let cached = await page.evaluate((storageKey) => JSON.parse(window.localStorage.getItem(storageKey) || "{}").aiCoach, appStateStorageKey);
+    expect(cached.reports.map((item: { id: string }) => item.id)).toEqual([report.id]);
+    expect(cached.persistedReportIds).toEqual([report.id]);
+
+    await page.reload();
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await expect(page.getByText(report.executiveSummary)).toBeVisible();
+    cached = await page.evaluate((storageKey) => JSON.parse(window.localStorage.getItem(storageKey) || "{}").aiCoach, appStateStorageKey);
+    expect(cached.reports.map((item: { id: string }) => item.id)).toEqual([report.id]);
   });
 
   test("Settings dialogs trap focus, return focus, and dismiss by Escape and backdrop", async ({ page }) => {

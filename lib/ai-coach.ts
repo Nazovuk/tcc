@@ -46,7 +46,8 @@ export const defaultAICoachState: AICoachState = {
     providerLabel: "Not checked",
     mockMode: false
   },
-  reports: []
+  reports: [],
+  persistedReportIds: []
 };
 
 export interface CoachPeriodSummary {
@@ -167,6 +168,7 @@ export interface AICoachSnapshot {
 
 export interface AICoachRequestPayload {
   consent: true;
+  retainHistory: boolean;
   fingerprint: string;
   provider?: "gemini" | "openai";
   providerMode?: "managed" | "byok";
@@ -186,6 +188,8 @@ export interface AICoachApiSuccess {
   ok: true;
   report: AICoachReport;
   cached: boolean;
+  persisted: boolean;
+  persistenceFailed?: boolean;
 }
 
 export interface AICoachApiError {
@@ -642,6 +646,10 @@ export function normalizeAICoachState(value?: Partial<AICoachState>): AICoachSta
     ...defaultAICoachState.preferences,
     ...(value?.preferences || {})
   };
+  const reports = Array.isArray(value?.reports)
+    ? value.reports.filter((report) => isAICoachReport(report) && report.reportOrigin !== "fallback").slice(-AI_COACH_MAX_REPORT_HISTORY)
+    : [];
+  const reportIds = new Set(reports.map((report) => report.id));
   return {
     preferences: {
       ...preferences,
@@ -659,14 +667,79 @@ export function normalizeAICoachState(value?: Partial<AICoachState>): AICoachSta
       configured: false,
       lastCheckedAt: undefined
     },
-    reports: Array.isArray(value?.reports)
-      ? value.reports.filter((report) => isAICoachReport(report) && report.reportOrigin !== "fallback").slice(-AI_COACH_MAX_REPORT_HISTORY)
+    reports,
+    persistedReportIds: Array.isArray(value?.persistedReportIds)
+      ? Array.from(new Set(value.persistedReportIds.filter((id): id is string => typeof id === "string" && reportIds.has(id))))
       : []
   };
 }
 
 export function latestAICoachReport(state: AICoachState): AICoachReport | undefined {
   return [...state.reports].sort((a, b) => b.generatedAt.localeCompare(a.generatedAt)).at(0);
+}
+
+export function latestPersistedAICoachReport(state: AICoachState): AICoachReport | undefined {
+  const persistedIds = new Set(state.persistedReportIds);
+  return [...state.reports]
+    .filter((report) => persistedIds.has(report.id))
+    .sort((a, b) => b.generatedAt.localeCompare(a.generatedAt))
+    .at(0);
+}
+
+export function isPersistableAICoachReport(report: unknown): report is AICoachReport {
+  if (!isAICoachReport(report)) return false;
+  return report.reportOrigin === "provider" &&
+    report.isMock === false &&
+    (report.provider === "gemini" || report.provider === "openai") &&
+    typeof report.model === "string" && report.model.trim().length > 0 &&
+    typeof report.promptId === "string" && report.promptId.trim().length > 0 &&
+    Number.isInteger(report.promptVersion) && Number.isInteger(report.schemaVersion) &&
+    typeof report.inputFingerprint === "string" && report.inputFingerprint.trim().length > 0;
+}
+
+export type AICoachHistoryMergeResult = {
+  state: AICoachState;
+  conflictingReportIds: string[];
+};
+
+/**
+ * Server history is canonical only when an identity agrees byte-for-byte with
+ * a local cache entry. Identity collisions are retained locally and excluded
+ * from persisted provenance until explicitly investigated.
+ */
+export function mergeCanonicalAICoachHistory(
+  state: AICoachState,
+  serverReports: unknown[]
+): AICoachHistoryMergeResult {
+  const localById = new Map(state.reports.map((report) => [report.id, report]));
+  // A successful server response is authoritative for persistence provenance.
+  // Local reports absent from it remain available offline but lose server-backed status.
+  const persisted = new Set<string>();
+  const conflicts: string[] = [];
+
+  serverReports.filter(isPersistableAICoachReport).forEach((serverReport) => {
+    const local = localById.get(serverReport.id);
+    if (local && stableStringify(local) !== stableStringify(serverReport)) {
+      conflicts.push(serverReport.id);
+      persisted.delete(serverReport.id);
+      return;
+    }
+    localById.set(serverReport.id, serverReport);
+    persisted.add(serverReport.id);
+  });
+
+  const reports = Array.from(localById.values())
+    .sort((a, b) => a.generatedAt.localeCompare(b.generatedAt))
+    .slice(-AI_COACH_MAX_REPORT_HISTORY);
+  const retainedIds = new Set(reports.map((report) => report.id));
+  return {
+    state: {
+      ...state,
+      reports,
+      persistedReportIds: Array.from(persisted).filter((id) => retainedIds.has(id))
+    },
+    conflictingReportIds: conflicts
+  };
 }
 
 export function reportForFingerprint(state: AICoachState, fingerprint: string): AICoachReport | undefined {
@@ -708,18 +781,21 @@ export function decideAICoachRun(
   return { kind: "consent-required" };
 }
 
-export function saveAICoachReport(state: AICoachState, report: AICoachReport): AICoachState {
+export function saveAICoachReport(state: AICoachState, report: AICoachReport, persisted = false): AICoachState {
   if (!state.preferences.retainAnalysisHistory || report.reportOrigin === "fallback") return state;
+  const persistedReportIds = new Set(state.persistedReportIds);
+  if (persisted) persistedReportIds.add(report.id);
   return {
     ...state,
     reports: [...state.reports.filter((item) => item.id !== report.id), report]
       .sort((a, b) => a.generatedAt.localeCompare(b.generatedAt))
-      .slice(-AI_COACH_MAX_REPORT_HISTORY)
+      .slice(-AI_COACH_MAX_REPORT_HISTORY),
+    persistedReportIds: Array.from(persistedReportIds)
   };
 }
 
 export function deleteAICoachHistory(state: AICoachState): AICoachState {
-  return { ...state, reports: [] };
+  return { ...state, reports: [], persistedReportIds: [] };
 }
 
 function referencesPhotos(value: string): boolean {

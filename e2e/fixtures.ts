@@ -70,7 +70,8 @@ export const establishedState = {
   aiCoach: {
     preferences: { enabled: true, provider: "gemini", providerMode: "byok", providerModel: "gemini-3.6-flash", visualProgressModel: "gemini-3.6-flash", aiCoachModel: "gemini-3.6-flash", visualProgressAIEnabled: true, includeBodyMeasurements: true, includeWorkoutHistory: true, includeWeeklyVolumeAudit: true, includeCheckInNotes: false, includeProgressPhotos: false, retainAnalysisHistory: true },
     provider: { configured: true, providerLabel: "Google Gemini", mockMode: false },
-    reports: []
+    reports: [],
+    persistedReportIds: []
   },
   // Keep unrelated recovery prompts out of deterministic navigation tests.
   backup: { reminderSnoozedUntil: "2099-01-01T00:00:00.000Z" },
@@ -88,7 +89,7 @@ const coachFixtureReport = {
   findings: [{ title: "Training is recorded", statement: "One completed workout is recorded in the current period.", evidenceIds: ["adherence:current-period"], signalIds: ["adherence:stable-or-improving"] }],
   priorityActions: [{ priority: "Medium", action: "Complete the next scheduled workout before changing programme variables.", reason: "The current evidence is limited to one completed workout.", evidenceIds: ["adherence:current-period"], signalIds: ["adherence:stable-or-improving"], programmeChangeApplied: false }],
   dataCoverage: ["programme", "adherence", "body", "checkInNotes excluded"],
-  limitations: ["recovery data missing"], inputFingerprint: "tcc-e2e0000", isMock: false, provider: "gemini", model: "gemini-3.6-flash", promptId: "ai-coach-weekly-report", promptVersion: 7, schemaVersion: 4
+  limitations: ["recovery data missing"], inputFingerprint: "tcc-e2e0000", isMock: false, provider: "gemini", model: "gemini-3.6-flash", promptId: "ai-coach-weekly-report", promptVersion: 7, schemaVersion: 4, reportOrigin: "provider"
 };
 
 export function establishedStateWithCoachReport() {
@@ -96,7 +97,8 @@ export function establishedStateWithCoachReport() {
     ...structuredClone(establishedState),
     aiCoach: {
       ...structuredClone(establishedState.aiCoach),
-      reports: [coachFixtureReport]
+      reports: [coachFixtureReport],
+      persistedReportIds: [coachFixtureReport.id]
     }
   };
 }

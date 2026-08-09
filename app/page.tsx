@@ -25,6 +25,7 @@ import {
 import dynamic from "next/dynamic";
 import { ChangeEvent, type FormEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AICoachTodayCard } from "@/components/ai-coach";
+import { AICoachReportHydrator } from "@/components/ai-coach-report-hydrator";
 import { TodayHealthSummary } from "@/components/today-health-summary";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
 import { useAppStatePersistence } from "@/components/app-state-persistence-controller";
@@ -36,7 +37,7 @@ import { effectiveUnitPreferences, writeUnitPreferences } from "@/lib/unit-prefe
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { clearCloudMutations } from "@/lib/cloud-sync";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
-import { buildAICoachSnapshot, defaultAICoachState, fingerprintCoachInput, latestAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
+import { buildAICoachSnapshot, defaultAICoachState, fingerprintCoachInput, latestPersistedAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
 import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION } from "@/lib/ai/prompts/ai-coach";
 import { providerReadinessLabel, resolveAIProviderReadiness, type ProviderStatus } from "@/lib/ai-provider-readiness";
 import { initialAssessmentNeedsDateConfirmation } from "@/lib/body-weight";
@@ -303,7 +304,7 @@ export default function Home() {
   const startMetric = [...displayMetrics].sort((a, b) => a.date.localeCompare(b.date))[0];
   const consistency = workoutConsistency(state, today);
   const plateau = plateauDetected(displayMetrics, consistency);
-  const latestCoachReport = latestAICoachReport(state.aiCoach);
+  const latestCoachReport = latestPersistedAICoachReport(state.aiCoach);
   const coachSnapshot = useMemo(() => buildAICoachSnapshot(state, state.aiCoach.preferences, today), [state, today]);
   const coachFingerprint = useMemo(() => fingerprintCoachInput(coachSnapshot, [{
     provider: state.aiCoach.preferences.provider || "gemini",
@@ -651,6 +652,7 @@ export default function Home() {
   return (
     <main className="app-shell w-full text-chalk">
       {hasHydratedLocalState ? <CloudSyncController state={state} onHydrate={hydratePersistedState} onAccountIsolation={isolateCloudAccount} /> : null}
+      {hasHydratedLocalState ? <AICoachReportHydrator setState={setState} /> : null}
       <GoogleHealthAutoSync selectedDate={viewedDateIso} />
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
         <div className="app-header-grid grid items-center gap-2">

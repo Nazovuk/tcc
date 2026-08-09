@@ -476,6 +476,8 @@ export interface AICoachState {
   preferences: AICoachPreferences;
   provider: AICoachProviderState;
   reports: AICoachReport[];
+  /** Local cache metadata proving which report identities exist in canonical server history. */
+  persistedReportIds: string[];
 }
 
 export interface WeeklyReport {
