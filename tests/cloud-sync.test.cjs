@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const { defaultAICoachState } = require("../lib/ai-coach.ts");
 const { initialProgressionState } = require("../lib/training.ts");
 const { defaultSettings, workoutTemplates } = require("../data/seed.ts");
-const { cloudCapabilityStatus, createCloudStatePatch, decideCloudBootstrap, hydrateCloudState, prepareCloudImport, stableCloudId, summarizeLocalData } = require("../lib/cloud-sync.ts");
+const { cloudCapabilityStatus, createCloudStatePatch, createCloudStateSyncIntent, decideCloudBootstrap, hydrateCloudState, prepareCloudImport, stableCloudId, summarizeLocalData } = require("../lib/cloud-sync.ts");
 
 const exercises = workoutTemplates.flatMap((template) => template.exercises);
 const progression = Object.fromEntries(exercises.map((exercise) => [exercise.id, initialProgressionState(exercise)]));
@@ -47,6 +47,23 @@ const fixture = {
     createdAt: "2026-07-01T00:00:00.000Z",
     updatedAt: "2026-07-31T00:00:00.000Z"
   },
+  initialAssessment: {
+    id: "assessment-1",
+    bodyWeightKg: 87,
+    waistCm: 96,
+    measurementDate: "2026-05-10",
+    createdAt: "2026-05-10T08:00:00.000Z",
+    updatedAt: "2026-05-10T08:00:00.000Z"
+  },
+  equipmentProfiles: [{
+    id: "equipment-home",
+    name: "Home",
+    active: true,
+    availableEquipment: ["dumbbells", "exercise-mat"],
+    constraints: { maxDumbbellWeightKg: 20, availableLoadsKg: [5, 10, 15, 20] },
+    createdAt: "2026-07-01T00:00:00.000Z",
+    updatedAt: "2026-07-31T00:00:00.000Z"
+  }],
   backup: {}
 };
 
@@ -77,6 +94,9 @@ const cloudPayloadFixture = JSON.stringify(prepared.cloudState.state_payload);
 assert.equal(cloudPayloadFixture.includes("bodyMeasurements"), false, "new cloud state patches do not duplicate canonical body-check-in records");
 assert.equal(prepared.cloudState.state_payload.programmes[0].trainingMode, "progressive", "the canonical cloud payload preserves the default training mode");
 assert.equal(prepared.cloudState.state_payload.userProfile.avatarDataUrl, fixture.userProfile.avatarDataUrl, "avatar is included in the canonical cloud payload");
+assert.equal(prepared.cloudState.state_payload.initialAssessment.id, fixture.initialAssessment.id, "initial assessment is an explicit canonical cloud field");
+assert.equal(prepared.cloudState.state_payload.equipmentProfiles[0].id, fixture.equipmentProfiles[0].id, "equipment profile stable IDs enter the canonical cloud payload unchanged");
+assert.doesNotMatch(JSON.stringify({ initialAssessment: prepared.cloudState.state_payload.initialAssessment, equipmentProfiles: prepared.cloudState.state_payload.equipmentProfiles }), /photo|blob|token|providerSecret/i, "new configuration domains contain no photos, blobs, tokens, or provider secrets");
 assert.equal(prepared.results[0].exercise_id, "leg-press", "legacy exercise IDs are canonicalised before upload");
 assert.equal(prepared.results[0].next_weight_kg, 300, "300 kg-class Leg Press next-weight evidence survives migration preparation");
 assert.equal(prepared.measurements[0].waist_cm, 0, "zero measurements remain zero rather than being treated as missing");
@@ -90,7 +110,8 @@ assert.equal(prepared.measurements[0].measurement_payload.photoFront, undefined,
 const sparseBody = prepareCloudImport({ ...fixture, metrics: [{ id: "metric-missing", date: "2026-07-22", weightKg: Number.NaN, waistCm: Number.NaN }] }, "00000000-0000-4000-a000-000000000001", "Europe/London");
 assert.equal(sparseBody.measurements.length, 0, "invalid required body values are excluded rather than converted to zero");
 
-const hydrated = hydrateCloudState(fixture, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
+const freshLocal = { ...fixture, initialAssessment: undefined, equipmentProfiles: [] };
+const hydrated = hydrateCloudState(freshLocal, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
 assert.equal(hydrated.sessions[0].results[0].exerciseId, "leg-press", "cloud hydration retains canonical exercise IDs");
 assert.equal(hydrated.progression["leg-press"].currentTargetWeightKg, 300, "completed cloud history wins over template default progression");
 assert.equal(hydrated.metrics.length, 0, "legacy metrics are no longer a writable cloud hydration target");
@@ -99,11 +120,30 @@ assert.equal(hydrated.bodyMeasurements[0].neckCm, 40, "cloud hydration preserves
 assert.equal(hydrated.bodyMeasurements[0].chestCm, 101, "cloud hydration preserves chest");
 assert.equal(hydrated.bodyMeasurements[0].leftThighCm, 58, "legacy thigh data remains available in the canonical shape");
 assert.equal(hydrated.userProfile.avatarDataUrl, fixture.userProfile.avatarDataUrl, "avatar survives cloud hydration");
+assert.deepEqual(hydrated.initialAssessment, fixture.initialAssessment, "fresh hydration restores the canonical initial assessment exactly");
+assert.deepEqual(hydrated.equipmentProfiles, fixture.equipmentProfiles, "fresh hydration restores equipment profiles and stable IDs exactly");
 assert.equal(hydrateCloudState(hydrated, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements }).sessions.length, 1, "repeat hydration does not duplicate sessions");
 const staleLocal = { ...fixture, bodyMeasurements: [{ id: "local-only", date: "2026-08-01", bodyWeightKg: 70, waistCm: 80 }] };
 const cloudOnly = hydrateCloudState(staleLocal, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
 assert.equal(cloudOnly.bodyMeasurements.some((item) => item.id === "local-only"), false, "authoritative cloud bootstrap does not retain stale local-only check-ins");
 assert.deepEqual(Object.keys(createCloudStatePatch(fixture, { ...fixture, settings: { ...fixture.settings, bodyweightKg: 90 } })), ["settings:bodyweightKg"], "independent settings changes are emitted as a narrow cloud patch");
+const assessmentEdit = { ...fixture.initialAssessment, waistCm: 94, updatedAt: "2026-08-09T10:00:00.000Z" };
+assert.deepEqual(Object.keys(createCloudStatePatch(fixture, { ...fixture, initialAssessment: assessmentEdit })), ["initial-assessment"], "initial assessment edits emit only their explicit domain");
+assert.deepEqual(createCloudStateSyncIntent(fixture, { ...fixture, initialAssessment: assessmentEdit }, { "initial-assessment": 4 }), { domains: ["initial-assessment"], expectedRevisions: { "initial-assessment": 4 } }, "pending assessment edits retain the server revision observed before the local change");
+const equipmentEdit = [{ ...fixture.equipmentProfiles[0], name: "Home Gym", updatedAt: "2026-08-09T10:00:00.000Z" }];
+assert.deepEqual(Object.keys(createCloudStatePatch(fixture, { ...fixture, equipmentProfiles: equipmentEdit })), ["equipment-profiles"], "equipment profile edits emit only their explicit domain");
+assert.deepEqual(createCloudStateSyncIntent(fixture, { ...fixture, equipmentProfiles: equipmentEdit }, { "equipment-profiles": 2 }), { domains: ["equipment-profiles"], expectedRevisions: { "equipment-profiles": 2 } }, "pending equipment edits retain the server revision observed before the local change");
+const emptyLocal = { ...fixture, initialAssessment: undefined, equipmentProfiles: [] };
+assert.equal(Object.hasOwn(createCloudStatePatch(undefined, emptyLocal), "initial-assessment"), false, "an absent assessment is not fabricated during first cloud migration");
+assert.equal(Object.hasOwn(createCloudStatePatch(undefined, emptyLocal), "equipment-profiles"), false, "an empty default equipment list is not fabricated during first cloud migration");
+assert.equal(createCloudStatePatch(undefined, emptyLocal, true)["initial-assessment"], null, "a queued assessment removal remains deliverable after reload");
+assert.deepEqual(createCloudStatePatch(undefined, emptyLocal, true)["equipment-profiles"], [], "a queued last-profile deletion remains deliverable after reload");
+const olderCloudState = JSON.parse(JSON.stringify(prepared.cloudState));
+delete olderCloudState.state_payload.initialAssessment;
+delete olderCloudState.state_payload.equipmentProfiles;
+const compatibleHydration = hydrateCloudState(fixture, { state: olderCloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
+assert.deepEqual(compatibleHydration.initialAssessment, fixture.initialAssessment, "older cloud rows without the new domain preserve compatible local assessment state");
+assert.deepEqual(compatibleHydration.equipmentProfiles, fixture.equipmentProfiles, "older cloud rows without the new domain preserve compatible local equipment state");
 
 const migration = fs.readFileSync("supabase/migrations/20260729210000_phase_b_cloud_sync.sql", "utf8");
 ["cloud_user_state", "workout_sessions", "exercise_results", "body_measurements", "tcc_tombstones"].forEach((table) => {
@@ -124,6 +164,7 @@ assert.doesNotMatch(migration, /Google Health|fitness\.activity|fitness\.body/i,
 
 const conflictMigration = fs.readFileSync("supabase/migrations/20260809120000_cloud_state_domain_revisions.sql", "utf8");
 const enforcementMigration = fs.readFileSync("supabase/migrations/20260809123000_cloud_state_conflict_enforcement.sql", "utf8");
+const coverageMigration = fs.readFileSync("supabase/migrations/20260809130000_cloud_state_assessment_equipment_domains.sql", "utf8");
 assert.match(conflictMigration, /state_domain_revisions jsonb not null default '\{\}'::jsonb/, "mutable cloud state has server-owned domain revisions");
 assert.match(conflictMigration, /measurement_payload jsonb not null default '\{\}'::jsonb/, "body records retain their full canonical payload per stable ID");
 assert.match(conflictMigration, /create or replace function public\.apply_cloud_state_patch/, "the migration provides one authenticated compare-and-set mutation path");
@@ -131,6 +172,12 @@ assert.match(conflictMigration, /grant execute on function public\.apply_cloud_s
 assert.doesNotMatch(conflictMigration, /revoke insert, update, delete on table public\.(cloud_user_state|workout_sessions|exercise_results) from authenticated/, "the additive migration remains compatible with the previous deployed client");
 assert.match(enforcementMigration, /revoke insert, update, delete on table public\.cloud_user_state from authenticated/, "the post-deploy enforcement removes direct mutable-state writes");
 assert.match(enforcementMigration, /revoke insert, update, delete on table public\.workout_sessions, public\.exercise_results from authenticated/, "the post-deploy enforcement removes direct history writes");
+assert.match(coverageMigration, /'initial-assessment', 'equipment-profiles'/, "the additive RPC allowlist contains both explicit canonical domains");
+assert.match(coverageMigration, /jsonb_set\(v_payload, '\{initialAssessment\}'/, "the assessment domain writes only its AppState path");
+assert.match(coverageMigration, /jsonb_set\(v_payload, '\{equipmentProfiles\}'/, "the equipment domain writes only its AppState path");
+assert.match(coverageMigration, /security definer[\s\S]*set search_path = ''[\s\S]*auth\.uid\(\)/, "the extended RPC preserves server ownership and an empty search path");
+assert.match(coverageMigration, /revoke all on function public\.apply_cloud_state_patch[\s\S]*from public, anon[\s\S]*grant execute[\s\S]*to authenticated/, "the extended RPC retains authenticated-only execution");
+assert.doesNotMatch(coverageMigration, /grant (select|insert|update|delete).*cloud_user_state.*authenticated/is, "the domain extension does not reopen direct table writes");
 
 const types = fs.readFileSync("lib/types.ts", "utf8");
 assert.match(types, /bodyWeightKg: number;[\s\S]*waistCm: number;[\s\S]*neckCm\?: number;[\s\S]*chestCm\?: number;[\s\S]*hipCm\?: number;[\s\S]*bodyFatPct\?: number;[\s\S]*notes\?: string;[\s\S]*photoMetadata\?/, "all durable canonical check-in fields are represented");

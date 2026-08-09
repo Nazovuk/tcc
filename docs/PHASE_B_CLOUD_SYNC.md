@@ -17,7 +17,8 @@ Current TCC body data has typed columns for weight, waist, neck, chest, thigh, n
 - Completed workout/results are append-oriented and deduplicated by durable client identity. A retry uses `ignoreDuplicates`, so stale clients cannot rewrite a completed historical row.
 - Measurements coexist by durable client identity; no same-date merge occurs. A hydrated row may be edited only when its server `updated_at` still matches; a body tombstone always wins over a stale edit.
 - Mutable `cloud_user_state` is written only through `apply_cloud_state_patch`. The database assigns a revision per bounded domain, not from a device clock.
-- Programme definitions and their active programme reference are one domain. Progression, profile, body goal, visual baseline, AI preferences, notes, deload dates, and each top-level setting are separate domains.
+- Programme definitions and their active programme reference are one domain. Progression, profile, initial assessment, equipment profiles, body goal, visual baseline, AI preferences, notes, deload dates, and each top-level setting are separate domains.
+- `initial-assessment` owns only `AppState.initialAssessment`; `equipment-profiles` owns only `AppState.equipmentProfiles`. Missing keys in older cloud rows preserve the current compatible local value until a legitimate domain write initializes its server revision.
 - A stale write to the same domain is rejected deterministically as `server-wins`; an independent stale-domain change may still apply. The client hydrates the server result after either outcome.
 - Progression is reconciled from canonical completed history after hydration; template defaults never override completed next-weight evidence.
 - Tombstones prevent an offline device from resurrecting an intentionally deleted Body check-in.

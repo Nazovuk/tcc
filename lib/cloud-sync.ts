@@ -24,6 +24,8 @@ export type CloudStateDomain =
   | "deload-dates"
   | "body-goal"
   | "user-profile"
+  | "initial-assessment"
+  | "equipment-profiles"
   | "visual-progress"
   | "ai-coach-preferences"
   | `settings:${string}`;
@@ -228,6 +230,8 @@ function cloudStatePayload(state: AppState) {
     progression: reconcileProgressionFromHistory(canonicalState.progression, canonicalSessions, templates, trainingMode),
     bodyGoal: canonicalState.bodyGoal || null,
     userProfile: canonicalState.userProfile || null,
+    initialAssessment: canonicalState.initialAssessment || null,
+    equipmentProfiles: canonicalState.equipmentProfiles || [],
     visualProgress: canonicalState.visualProgress || { baselineCheckInId: null },
     aiCoachPreferences: canonicalState.aiCoach.preferences
   };
@@ -238,7 +242,7 @@ function cloudStatePayload(state: AppState) {
  * one domain because an active-programme reference cannot be merged separately
  * from its programme set. Settings are intentionally field-scoped.
  */
-export function createCloudStatePatch(previous: AppState | undefined, next: AppState): CloudStatePatch {
+export function createCloudStatePatch(previous: AppState | undefined, next: AppState, includeEmptyDomains = false): CloudStatePatch {
   const before = previous ? cloudStatePayload(previous) : undefined;
   const after = cloudStatePayload(next);
   const patch: CloudStatePatch = {};
@@ -256,6 +260,8 @@ export function createCloudStatePatch(previous: AppState | undefined, next: AppS
   assignWhenChanged("deload-dates", before?.deloadDates, after.deloadDates);
   assignWhenChanged("body-goal", before?.bodyGoal, after.bodyGoal);
   assignWhenChanged("user-profile", before?.userProfile, after.userProfile);
+  if (before || after.initialAssessment || includeEmptyDomains) assignWhenChanged("initial-assessment", before?.initialAssessment, after.initialAssessment);
+  if (before || after.equipmentProfiles.length || includeEmptyDomains) assignWhenChanged("equipment-profiles", before?.equipmentProfiles, after.equipmentProfiles);
   assignWhenChanged("visual-progress", before?.visualProgress, after.visualProgress);
   assignWhenChanged("ai-coach-preferences", before?.aiCoachPreferences, after.aiCoachPreferences);
 
@@ -301,6 +307,10 @@ function applyPatchDomain(payload: Record<string, unknown>, domain: string, valu
     next.bodyGoal = cloneJson(value);
   } else if (domain === "user-profile") {
     next.userProfile = cloneJson(value);
+  } else if (domain === "initial-assessment") {
+    next.initialAssessment = cloneJson(value);
+  } else if (domain === "equipment-profiles") {
+    next.equipmentProfiles = cloneJson(value);
   } else if (domain === "visual-progress") {
     next.visualProgress = cloneJson(value);
   } else if (domain === "ai-coach-preferences") {
@@ -471,7 +481,7 @@ export async function syncLocalState(client: SupabaseClient, userId: string, sta
     .maybeSingle();
   if (cloudStateReadError) throw cloudStateReadError;
 
-  const fullPatch = createCloudStatePatch(undefined, state);
+  const fullPatch = createCloudStatePatch(undefined, state, Boolean(intent));
   const stateIntent = intent || {
     domains: Object.keys(fullPatch),
     expectedRevisions: cloudStateRevisions(currentCloudState as CloudUserStateRow | null)
@@ -603,6 +613,8 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     []
   );
   const hasProgrammePayload = Array.isArray(rawPayload.programmes) || Array.isArray(rawPayload.templates);
+  const hasInitialAssessmentPayload = Object.hasOwn(rawPayload, "initialAssessment");
+  const hasEquipmentProfilesPayload = Object.hasOwn(rawPayload, "equipmentProfiles");
   const programmes = hasProgrammePayload ? payload.programmes || current.programmes : current.programmes;
   const activeProgrammeId = hasProgrammePayload ? payload.activeProgrammeId || current.activeProgrammeId : current.activeProgrammeId;
   const templates = activeProgrammeTemplates({ programmes, activeProgrammeId });
@@ -621,6 +633,8 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     tombstones: cloudTombstones.map((tombstone): TccTombstone => ({ id: tombstone.id, entityType: tombstone.entity_type, clientEntityId: tombstone.client_entity_id, deletedAt: tombstone.deleted_at })),
     settings: payload.settings || current.settings,
     userProfile: payload.userProfile ?? current.userProfile,
+    initialAssessment: hasInitialAssessmentPayload ? payload.initialAssessment || undefined : current.initialAssessment,
+    equipmentProfiles: hasEquipmentProfilesPayload ? payload.equipmentProfiles || [] : current.equipmentProfiles,
     exerciseNotes: payload.exerciseNotes || {},
     deloadDates: payload.deloadDates || [],
     progression: reconcileProgressionFromHistory(payload.progression, canonicalSessions, templates, trainingMode),

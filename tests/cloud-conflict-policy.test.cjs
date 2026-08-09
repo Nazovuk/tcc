@@ -14,6 +14,8 @@ const basePayload = {
   deloadDates: [],
   bodyGoal: { targetWeightKg: null },
   userProfile: { id: "profile-a" },
+  initialAssessment: { id: "assessment-a", bodyWeightKg: 87, waistCm: 96 },
+  equipmentProfiles: [{ id: "equipment-a", name: "Home", availableEquipment: ["dumbbells"] }],
   visualProgress: { baselineCheckInId: null },
   aiCoachPreferences: { enabled: false }
 };
@@ -82,5 +84,27 @@ assert.match(cloud, /if \(!Object\.hasOwn\(expectedRevisions, domain\)\) expecte
 // 16. Stale legacy queue entries stop safely rather than retrying indefinitely.
 assert.match(cloud, /Legacy cloud changes need a backup and cloud refresh before they can be safely synchronised/, "unknown legacy queue state is retained for safe user recovery");
 assert.equal(isRetryableCloudSyncError(new Error("Legacy cloud changes need a backup and cloud refresh before they can be safely synchronised.")), false, "legacy queue entries stop instead of retrying indefinitely");
+
+// 17. Initial Assessment and Equipment Profiles are independent domains.
+const assessmentDomain = resolveCloudStatePatch(basePayload, {}, { "initial-assessment": { ...basePayload.initialAssessment, waistCm: 94 } }, { "initial-assessment": 0 });
+const equipmentDomain = resolveCloudStatePatch(assessmentDomain.payload, assessmentDomain.revisions, { "equipment-profiles": [{ ...basePayload.equipmentProfiles[0], name: "Home Gym" }] }, { "equipment-profiles": 0 });
+assert.equal(equipmentDomain.payload.initialAssessment.waistCm, 94, "equipment changes preserve the independent initial assessment domain");
+assert.equal(equipmentDomain.payload.equipmentProfiles[0].name, "Home Gym", "equipment configuration applies independently");
+assert.deepEqual(equipmentDomain.payload.programmes, basePayload.programmes, "new configuration domains never overwrite programme state");
+assert.deepEqual(equipmentDomain.payload.progression, basePayload.progression, "new configuration domains never overwrite progression state");
+
+// 18. Sequential same-domain edits use the hydrated server revision.
+const assessmentSequential = resolveCloudStatePatch(assessmentDomain.payload, assessmentDomain.revisions, { "initial-assessment": { ...basePayload.initialAssessment, waistCm: 93 } }, { "initial-assessment": assessmentDomain.revisions["initial-assessment"] });
+assert.equal(assessmentSequential.payload.initialAssessment.waistCm, 93, "a later hydrated assessment edit succeeds");
+assert.equal(assessmentSequential.conflicts.length, 0, "a current assessment revision does not conflict");
+
+// 19. Stale same-domain writes preserve the server winner for both new domains.
+const staleAssessment = resolveCloudStatePatch(assessmentDomain.payload, assessmentDomain.revisions, { "initial-assessment": { ...basePayload.initialAssessment, waistCm: 91 } }, { "initial-assessment": 0 });
+assert.equal(staleAssessment.payload.initialAssessment.waistCm, 94, "stale assessment edit cannot replace the server winner");
+assert.equal(staleAssessment.conflicts[0].domain, "initial-assessment", "assessment conflict remains observable by domain only");
+const equipmentFirst = resolveCloudStatePatch(basePayload, {}, { "equipment-profiles": [{ ...basePayload.equipmentProfiles[0], name: "Garage" }] }, { "equipment-profiles": 0 });
+const staleEquipment = resolveCloudStatePatch(equipmentFirst.payload, equipmentFirst.revisions, { "equipment-profiles": [] }, { "equipment-profiles": 0 });
+assert.equal(staleEquipment.payload.equipmentProfiles[0].name, "Garage", "stale equipment deletion cannot replace the server winner");
+assert.equal(staleEquipment.conflicts[0].domain, "equipment-profiles", "equipment conflict remains observable by domain only");
 
 console.log("cloud conflict policy tests passed");

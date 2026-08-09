@@ -44,6 +44,8 @@ function durableFingerprint(state: AppState) {
     deloadDates: state.deloadDates,
     progression: state.progression,
     userProfile: state.userProfile || null,
+    initialAssessment: state.initialAssessment || null,
+    equipmentProfiles: state.equipmentProfiles || [],
     aiCoachPreferences: state.aiCoach.preferences
   });
 }

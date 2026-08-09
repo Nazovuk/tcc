@@ -72,5 +72,6 @@ TCC does not currently provide a deterministic recovery/readiness score. Sleep a
 ## Cloud and Product Philosophy
 
 - The normal user experience should not require users to understand sync queues, databases or storage providers.
+- Initial Assessment and Equipment Profiles are independent canonical Cloud Sync domains. Neither may be hidden inside profile, programme, Body check-in or generic settings ownership.
 - AI remains BYOK where configured.
 - Prefer smart defaults, deterministic CORE algorithms, low configuration burden, data integrity, progressive disclosure, optional AI and minimum operating cost.
