@@ -21,6 +21,7 @@ import {
 } from "@/lib/cloud-sync";
 import type { AppState } from "@/lib/types";
 import { bodyCheckIns } from "@/lib/body-checkins";
+import { runLegacyCloudQueueMaintenanceFromUrl } from "@/lib/cloud-queue-maintenance";
 
 const TELEMETRY_EVENT = "tcc-cloud-telemetry";
 const COMMAND_EVENT = "tcc-cloud-command";
@@ -183,6 +184,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
         const snapshot = await fetchCloudState(client, id);
         if (!active || snapshot.state?.migration_status !== "complete") return;
         ready.current = true;
+        await runLegacyCloudQueueMaintenanceFromUrl(id);
         initialFingerprint.current = durableFingerprint(latestState.current);
         previousSummary.current = mutationSummary(latestState.current);
         const owner = window.localStorage.getItem(OWNER_KEY);

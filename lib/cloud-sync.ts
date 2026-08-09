@@ -699,6 +699,27 @@ export interface QueuedCloudMutation {
   lastError?: string;
 }
 
+export const LEGACY_UNSCOPED_QUEUE_ERROR = "Legacy cloud changes need a backup and cloud refresh before they can be safely synchronised.";
+
+export function isObsoleteLegacyCloudStateMutation(entry: QueuedCloudMutation) {
+  return entry.entityType === "cloud-state"
+    && entry.entityId === "current"
+    && entry.operation === "upsert"
+    && !Object.hasOwn(entry, "stateDomains")
+    && !Object.hasOwn(entry, "expectedRevisions")
+    && entry.retryCount === 2
+    && entry.lastError === LEGACY_UNSCOPED_QUEUE_ERROR
+    && new Date(entry.nextRetryAt).getUTCFullYear() === 9999;
+}
+
+export function obsoleteLegacyCloudStateMutations(entries: QueuedCloudMutation[]) {
+  return entries.filter(isObsoleteLegacyCloudStateMutation);
+}
+
+export function serializeLegacyCloudMutationBackup(entry: QueuedCloudMutation) {
+  return `${JSON.stringify(entry, null, 2)}\n`;
+}
+
 export interface CloudSyncTelemetry {
   state: "synced" | "syncing" | "pending" | "offline" | "error" | "attention";
   pendingCount: number;
@@ -794,6 +815,50 @@ async function deleteQueueEntries(ids: string[]) {
   });
 }
 
+export async function inspectObsoleteLegacyCloudStateMutation(userId: string) {
+  const entries = await queueEntries(userId);
+  const matches = obsoleteLegacyCloudStateMutations(entries);
+  return { entries, matches };
+}
+
+export async function retireObsoleteLegacyCloudStateMutationFromEntries(
+  entries: QueuedCloudMutation[],
+  markerId: string,
+  backup: (entry: QueuedCloudMutation) => Promise<void>,
+  remove: (id: string) => Promise<void>
+) {
+  const matches = obsoleteLegacyCloudStateMutations(entries);
+  if (matches.length !== 1) throw new Error(`Expected one obsolete legacy cloud marker; found ${matches.length}.`);
+  const marker = matches[0];
+  if (marker.id !== markerId) throw new Error("The obsolete legacy cloud marker identity changed.");
+  await backup(JSON.parse(JSON.stringify(marker)) as QueuedCloudMutation);
+  await remove(marker.id);
+  return marker;
+}
+
+export async function retireObsoleteLegacyCloudStateMutation(
+  userId: string,
+  markerId: string,
+  backup: (entry: QueuedCloudMutation) => Promise<void>
+) {
+  const before = await queueEntries(userId);
+  const marker = await retireObsoleteLegacyCloudStateMutationFromEntries(
+    before,
+    markerId,
+    backup,
+    async (id) => deleteQueueEntries([id])
+  );
+
+  const after = await queueEntries(userId);
+  if (after.some((entry) => entry.id === marker.id)) throw new Error("The obsolete legacy cloud marker was not removed.");
+  const expectedRemainingIds = before.filter((entry) => entry.id !== marker.id).map((entry) => entry.id).sort();
+  const remainingIds = after.map((entry) => entry.id).sort();
+  if (JSON.stringify(remainingIds) !== JSON.stringify(expectedRemainingIds)) {
+    throw new Error("Cloud queue contents changed outside the obsolete marker.");
+  }
+  return { marker, remainingCount: after.length };
+}
+
 export async function enqueueCloudMutation(
   userId: string,
   input: Partial<Pick<QueuedCloudMutation, "entityType" | "entityId" | "operation" | "stateDomains" | "expectedRevisions">> = {}
@@ -853,7 +918,7 @@ export async function processCloudQueue(client: SupabaseClient, userId: string, 
       due.forEach((entry) => syncDiagnostic("processing", entry));
       const stateMutations = due.filter((entry) => entry.entityType === "cloud-state");
       if (stateMutations.some((entry) => !entry.stateDomains || !entry.expectedRevisions)) {
-        throw new Error("Legacy cloud changes need a backup and cloud refresh before they can be safely synchronised.");
+        throw new Error(LEGACY_UNSCOPED_QUEUE_ERROR);
       }
       const domains = Array.from(new Set(stateMutations.flatMap((entry) => entry.stateDomains || [])));
       const expectedRevisions: CloudStateRevisions = {};
