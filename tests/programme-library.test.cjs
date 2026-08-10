@@ -30,18 +30,16 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   const draft = { name: "Reviewed Programme", description: "", startDate: "", durationWeeks: "", equipmentProfileId: "" };
   const blank = { programmes: [], activeProgrammeId: undefined, equipmentProfiles, sessions: [], metrics: [], settings: {}, exerciseNotes: {}, deloadDates: [], progression: {}, aiCoach: {} };
   assert.deepEqual(validateProgrammeWizard(blank, draft, days).errors, [], "final review reruns the complete wizard validation successfully");
-  const created = saveProgrammeWizard(blank, draft, days, "create", undefined, true, "programme-review", "2026-08-01T12:00:00.000Z");
+  const created = saveProgrammeWizard(blank, draft, days, "create", undefined, "programme-review", "2026-08-01T12:00:00.000Z");
   assert.equal(created.programmes.length, 1, "final confirmation creates exactly one programme");
   assert.equal(created.activeProgrammeId, "programme-review", "first programme activates when selected");
   assert.equal(created.programmes[0].templates[0].id, "template-review", "final confirmation preserves draft template IDs");
   assert.equal(created.programmes[0].templates[0].exercises[0].id, "exercise-review", "final confirmation preserves draft exercise IDs");
   const existing = { ...blank, programmes: [primary], activeProgrammeId: primary.id };
-  const second = saveProgrammeWizard(existing, draft, days, "create", undefined, false, "programme-second-review", "2026-08-01T12:00:00.000Z");
+  const second = saveProgrammeWizard(existing, draft, days, "create", undefined, "programme-second-review", "2026-08-01T12:00:00.000Z");
   assert.equal(second.activeProgrammeId, primary.id, "a new programme does not silently replace the active programme");
-  const activated = saveProgrammeWizard(existing, draft, days, "create", undefined, true, "programme-active-review", "2026-08-01T12:00:00.000Z");
-  assert.equal(activated.activeProgrammeId, "programme-active-review", "activation changes only the active programme reference");
-  assert.equal(activated.programmes[0], primary, "activation does not modify the previous programme");
-  const edited = saveProgrammeWizard(existing, { ...draft, name: "Edited active" }, workoutDayDrafts(primary), "edit", primary, false, primary.id, "2026-08-01T12:00:00.000Z");
+  assert.equal(second.programmes[0], primary, "creating an available programme does not modify the active programme");
+  const edited = saveProgrammeWizard(existing, { ...draft, name: "Edited active" }, workoutDayDrafts(primary), "edit", primary, primary.id, "2026-08-01T12:00:00.000Z");
   assert.equal(edited.activeProgrammeId, primary.id, "editing an active programme keeps it active");
   assert.equal(edited.programmes[0].createdAt, primary.createdAt, "final edit preserves createdAt");
 }
@@ -94,7 +92,7 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   const clearedEstablishedIncrement = { ...exerciseDraft(establishedExercise), loadIncrementKg: "" };
   assert.match(validateExerciseDraft(clearedEstablishedIncrement, []).loadIncrementKg, /positive load increment/, "clearing a valid existing increment is rejected");
   const beforeSave = JSON.stringify(state.programmes[0]);
-  const saved = saveProgrammeWizard(state, programmeDraft(legacyProgramme), legacyDays, "edit", legacyProgramme, true, legacyProgramme.id, "2026-08-01T12:00:00.000Z");
+  const saved = saveProgrammeWizard(state, programmeDraft(legacyProgramme), legacyDays, "edit", legacyProgramme, legacyProgramme.id, "2026-08-01T12:00:00.000Z");
   assert.equal(JSON.stringify(state.programmes[0]), beforeSave, "wizard validation and save preparation never mutate canonical programme records");
   const savedLegacyExercise = saved.programmes[0].templates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "db-rdl-pump");
   assert.equal(savedLegacyExercise.source, undefined, "temporary exercise source metadata is never persisted canonically");
@@ -196,9 +194,8 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
 }
 
 {
-  const initial = { draft: programmeDraft(primary), days: workoutDayDrafts(primary), makeActive: true };
+  const initial = { draft: programmeDraft(primary), days: workoutDayDrafts(primary) };
   assert.equal(programmeWizardHasChanges(initial, initial), false, "an untouched edit draft does not enable Save Changes");
-  assert.equal(programmeWizardHasChanges(initial, { ...initial, makeActive: false }), true, "activation-only changes enable Save Changes");
   const editedExerciseDays = workoutDayDrafts(primary).map((day, dayIndex) => ({ ...day, exercises: day.exercises.map((exercise, exerciseIndex) => dayIndex === 0 && exerciseIndex === 0 ? { ...exercise, name: "Edited exercise" } : exercise) }));
   assert.equal(programmeWizardHasChanges(initial, { ...initial, days: editedExerciseDays }), true, "exercise edits mark the wizard draft as changed");
   const reorderedDays = workoutDayDrafts(primary).reverse();
@@ -213,7 +210,17 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.match(component, /No programmes yet/, "library has a genuine empty state");
   assert.match(component, /Create Programme/, "empty state offers programme creation entry");
   assert.match(component, /Create New Programme/, "non-empty library offers a create entry");
-  assert.match(component, /Edit Programme/, "every programme card exposes the edit entry");
+  assert.match(component, /Active programme/, "library gives the active programme a dedicated section");
+  assert.match(component, /Available programmes/, "library separates programmes available for use");
+  assert.match(component, /Archived programmes/, "archived programmes use a dedicated disclosure");
+  assert.match(component, /Use programme/, "available programmes expose an explicit switch action");
+  assert.match(component, /Archive programme/, "available programmes expose a confirmed archive action");
+  assert.match(component, />Restore</, "archived programmes expose restore without implicit activation");
+  assert.match(component, /Finish or undo the current workout before switching programmes/, "in-progress workout switching is explained clearly");
+  assert.match(component, /Current-week consistency may recalculate/, "switch confirmation explains the derived consistency impact");
+  assert.doesNotMatch(component, /Make active programme/, "the setup wizard cannot silently activate a later programme");
+  assert.doesNotMatch(component, /Delete programme|Delete Programme/, "programme lifecycle UI does not expose hard deletion");
+  assert.match(component, /Edit Programme/, "active and available programme cards expose editing");
   assert.match(component, /Set the foundations for your new training programme/, "create form uses product wording");
   assert.match(component, /Update the programme details without changing its workout structure\./, "edit form explains metadata-only changes");
   assert.doesNotMatch(component, /available in the next sprint|implementation phases|development progress/i, "no development-process wording is visible");

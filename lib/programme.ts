@@ -88,6 +88,32 @@ export function switchActiveProgramme(state: AppState, programmeId: string, toda
   return programmeSwitchBlockReason(state, programmeId, today) ? state : state.activeProgrammeId === programmeId ? state : { ...state, activeProgrammeId: programmeId };
 }
 
+export type ProgrammeArchiveBlockReason = "missing-programme" | "active-programme" | "already-archived";
+
+export function programmeArchiveBlockReason(state: AppState, programmeId: string): ProgrammeArchiveBlockReason | undefined {
+  const programme = state.programmes.find((item) => item.id === programmeId);
+  if (!programme) return "missing-programme";
+  if (programme.id === state.activeProgrammeId) return "active-programme";
+  return programme.archived ? "already-archived" : undefined;
+}
+
+export function archiveProgramme(state: AppState, programmeId: string): AppState {
+  if (programmeArchiveBlockReason(state, programmeId)) return state;
+  return {
+    ...state,
+    programmes: state.programmes.map((programme) => programme.id === programmeId ? { ...programme, archived: true } : programme)
+  };
+}
+
+export function restoreProgramme(state: AppState, programmeId: string): AppState {
+  const programme = state.programmes.find((item) => item.id === programmeId);
+  if (!programme?.archived) return state;
+  return {
+    ...state,
+    programmes: state.programmes.map((item) => item.id === programmeId ? { ...item, archived: false } : item)
+  };
+}
+
 export function effectiveWorkoutDayEquipmentProfileId(
   template: Pick<WorkoutTemplate, "equipmentProfileId">,
   programme?: Pick<Programme, "equipmentProfileId">
@@ -357,7 +383,7 @@ export function validateProgrammeExercises(days: WorkoutDayDraft[]): Record<stri
 }
 
 export type WizardValidation = { errors: string[]; warnings: string[] };
-export function programmeWizardHasChanges(initial: { draft: ProgrammeDraft; days: WorkoutDayDraft[]; makeActive: boolean }, current: { draft: ProgrammeDraft; days: WorkoutDayDraft[]; makeActive: boolean }): boolean {
+export function programmeWizardHasChanges(initial: { draft: ProgrammeDraft; days: WorkoutDayDraft[] }, current: { draft: ProgrammeDraft; days: WorkoutDayDraft[] }): boolean {
   return JSON.stringify(initial) !== JSON.stringify(current);
 }
 export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], programme?: Programme, candidateProgrammeId = programme?.id): WizardValidation {
@@ -409,10 +435,9 @@ export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, 
   return { errors, warnings: Array.from(new Set(warnings)) };
 }
 
-export function saveProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], mode: "create" | "edit", programme: Programme | undefined, makeActive: boolean, programmeId: string, now: string): AppState {
+export function saveProgrammeWizard(state: AppState, draft: ProgrammeDraft, days: WorkoutDayDraft[], mode: "create" | "edit", programme: Programme | undefined, programmeId: string, now: string): AppState {
   if (validateProgrammeWizard(state, draft, days, programme, programmeId).errors.length) return state;
   const templates = orderedWorkoutDays(days).map(({ isExisting: _isExisting, exercises, ...template }) => ({ ...template, exercises: exercises.map(({ source: _source, ...exercise }) => exercise) }));
   const saved = mode === "create" ? createProgramme(state, draft, programmeId, now, templates) : programme ? updateProgramme(state, programme.id, draft, now, templates) : state;
-  const activeProgrammeId = mode === "edit" && state.activeProgrammeId === programme?.id ? programme?.id : makeActive ? (mode === "create" ? programmeId : programme?.id) : saved.activeProgrammeId;
-  return { ...saved, activeProgrammeId };
+  return saved;
 }

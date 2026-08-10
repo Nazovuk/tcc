@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowLeft, ChevronRight, Pencil, Plus } from "lucide-react";
+import { Archive as ArchiveIcon, ArrowLeft, ChevronDown, ChevronRight, MoreHorizontal, Pencil, Plus, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
-import { activeProgramme, createUniqueProgrammeEntityId, createWorkoutDayDraft, effectiveWorkoutDayEquipmentProfileId, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, formatProgrammeDate, orderedWeekdays, orderedWorkoutDays, presetWeekdays, programmeDraft, programmeSummary, programmeTrainingMode, programmeWizardHasChanges, saveProgrammeWizard, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason, type ExerciseDraft, type ProgrammeDraft, type WorkoutDayDraft } from "@/lib/programme";
+import { activeProgramme, archiveProgramme, createUniqueProgrammeEntityId, createWorkoutDayDraft, effectiveWorkoutDayEquipmentProfileId, exerciseDraft, exerciseFromDraft, exerciseRemovalReason, formatProgrammeDate, orderedWeekdays, orderedWorkoutDays, presetWeekdays, programmeDraft, programmeSummary, programmeSwitchBlockReason, programmeTrainingMode, programmeWizardHasChanges, restoreProgramme, saveProgrammeWizard, switchActiveProgramme, validateExerciseDraft, validateProgrammeDraft, validateProgrammeExercises, validateProgrammeWizard, validateWorkoutDayDrafts, workoutDayDrafts, workoutDayRemovalReason, type ExerciseDraft, type ProgrammeDraft, type WorkoutDayDraft } from "@/lib/programme";
 import type { AppState, DayKey, EquipmentProfile, Programme } from "@/lib/types";
 
 function Metadata({ label, value }: { label: string; value?: string | number }) {
@@ -11,9 +11,59 @@ function Metadata({ label, value }: { label: string; value?: string | number }) 
   return <div><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-white/45">{label}</dt><dd className="mt-0.5 text-sm font-semibold text-white/80">{value}</dd></div>;
 }
 
-export function ProgrammeLibrary({ state, onBack, onCreate, onEdit, notice }: { state: AppState; onBack: () => void; onCreate: () => void; onEdit: (programmeId: string) => void; notice?: string }) {
+type LifecycleFeedback = { tone: "success" | "error"; message: string };
+
+export function ProgrammeLibrary({ state, today, onBack, onCreate, onEdit, onStateChange, notice }: { state: AppState; today: string; onBack: () => void; onCreate: () => void; onEdit: (programmeId: string) => void; onStateChange: (nextState: AppState) => void; notice?: string }) {
   const active = activeProgramme(state);
   const programmes = Array.isArray(state.programmes) ? state.programmes : [];
+  const available = programmes.filter((programme) => !programme.archived && programme.id !== active?.id);
+  const archived = programmes.filter((programme) => programme.archived);
+  const [switchTarget, setSwitchTarget] = useState<Programme>();
+  const [archiveTarget, setArchiveTarget] = useState<Programme>();
+  const [feedback, setFeedback] = useState<LifecycleFeedback>();
+  const requestSwitch = (programme: Programme) => {
+    const reason = programmeSwitchBlockReason(state, programme.id, today);
+    if (reason === "workout-in-progress") {
+      setFeedback({ tone: "error", message: "Finish or undo the current workout before switching programmes." });
+      return;
+    }
+    if (reason) {
+      setFeedback({ tone: "error", message: reason === "archived-programme" ? "Restore this programme before using it." : "This programme is no longer available." });
+      return;
+    }
+    setFeedback(undefined);
+    setSwitchTarget(programme);
+  };
+  const confirmSwitch = () => {
+    if (!switchTarget) return;
+    const next = switchActiveProgramme(state, switchTarget.id, today);
+    if (next === state) {
+      setSwitchTarget(undefined);
+      setFeedback({ tone: "error", message: "The programme could not be activated. Review the current workout and try again." });
+      return;
+    }
+    onStateChange(next);
+    setSwitchTarget(undefined);
+    setFeedback({ tone: "success", message: `${switchTarget.name} is now active.` });
+  };
+  const confirmArchive = () => {
+    if (!archiveTarget) return;
+    const next = archiveProgramme(state, archiveTarget.id);
+    if (next === state) {
+      setArchiveTarget(undefined);
+      setFeedback({ tone: "error", message: archiveTarget.id === state.activeProgrammeId ? "Switch to another programme before archiving this one." : "The programme could not be archived." });
+      return;
+    }
+    onStateChange(next);
+    setArchiveTarget(undefined);
+    setFeedback({ tone: "success", message: `${archiveTarget.name} was archived.` });
+  };
+  const restore = (programme: Programme) => {
+    const next = restoreProgramme(state, programme.id);
+    if (next === state) return setFeedback({ tone: "error", message: "The programme could not be restored." });
+    onStateChange(next);
+    setFeedback({ tone: "success", message: `${programme.name} is available again.` });
+  };
   return (
     <section className="space-y-4 pt-4">
       <button type="button" onClick={onBack} className="inline-flex h-10 items-center gap-2 rounded-md px-2 text-sm font-bold text-white/75 hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua"><ArrowLeft size={17} />Back to Plan</button>
@@ -22,6 +72,7 @@ export function ProgrammeLibrary({ state, onBack, onCreate, onEdit, notice }: { 
         <p className="mt-1 text-sm text-white/60">Create, review and manage your training programmes.</p>
       </div>
       {notice && <p role="status" className="rounded-md border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">{notice}</p>}
+      {feedback && <p role={feedback.tone === "error" ? "alert" : "status"} className={`rounded-md border p-3 text-sm font-semibold ${feedback.tone === "error" ? "border-ember/30 bg-ember/10 text-ember" : "border-moss/30 bg-moss/10 text-moss"}`}>{feedback.message}</p>}
       {programmes.length === 0 ? (
         <section className="rounded-lg border border-white/10 bg-white/[0.06] p-5 text-center">
           <h3 className="font-bold">No programmes yet</h3>
@@ -30,21 +81,26 @@ export function ProgrammeLibrary({ state, onBack, onCreate, onEdit, notice }: { 
         </section>
       ) : (
         <>
-          <div className="space-y-3">{programmes.map((programme) => <ProgrammeCard key={programme.id} programme={programme} equipmentProfileName={state.equipmentProfiles?.find((profile) => profile.id === programme.equipmentProfileId)?.name} active={active?.id === programme.id} onEdit={() => onEdit(programme.id)} />)}</div>
+          {active ? <section aria-labelledby="active-programme-heading" className="space-y-2"><h3 id="active-programme-heading" className="text-sm font-bold uppercase tracking-[0.08em] text-white/55">Active programme</h3><ProgrammeCard programme={active} equipmentProfileName={state.equipmentProfiles?.find((profile) => profile.id === active.equipmentProfileId)?.name} status="active" onEdit={() => onEdit(active.id)} /></section> : available.length ? <p role="status" className="rounded-md border border-aqua/30 bg-aqua/[0.06] p-3 text-sm text-white/75">No active programme. Choose an available programme to power Today and Plan.</p> : null}
+          {available.length ? <section aria-labelledby="available-programmes-heading" className="space-y-2"><h3 id="available-programmes-heading" className="text-sm font-bold uppercase tracking-[0.08em] text-white/55">Available programmes</h3><div className="space-y-3">{available.map((programme) => <ProgrammeCard key={programme.id} programme={programme} equipmentProfileName={state.equipmentProfiles?.find((profile) => profile.id === programme.equipmentProfileId)?.name} status="available" onEdit={() => onEdit(programme.id)} onUse={() => requestSwitch(programme)} onArchive={() => setArchiveTarget(programme)} />)}</div></section> : null}
+          {archived.length ? <details className="group rounded-lg border border-white/10 bg-white/[0.04]"><summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-bold text-white/75 hover:bg-white/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua [&::-webkit-details-marker]:hidden"><span>Archived programmes <span className="ml-1 text-white/45">({archived.length})</span></span><ChevronDown size={17} className="shrink-0 transition-transform motion-reduce:transition-none group-open:rotate-180" /></summary><div className="space-y-3 border-t border-white/10 p-3">{archived.map((programme) => <ProgrammeCard key={programme.id} programme={programme} equipmentProfileName={state.equipmentProfiles?.find((profile) => profile.id === programme.equipmentProfileId)?.name} status="archived" onRestore={() => restore(programme)} />)}</div></details> : null}
           <button type="button" onClick={onCreate} className="flex h-11 w-full items-center justify-center gap-2 rounded-md border border-aqua/40 bg-aqua/10 font-bold text-aqua"><Plus size={17} />Create New Programme</button>
         </>
       )}
+      {switchTarget ? <ResponsiveDialog title={`Use ${switchTarget.name}?`} description="This programme will become active for future training." onClose={() => setSwitchTarget(undefined)} footer={<div className="grid grid-cols-2 gap-2"><button type="button" data-dialog-autofocus onClick={() => setSwitchTarget(undefined)} className="h-11 rounded-md bg-white/[0.09] font-bold">Cancel</button><button type="button" onClick={confirmSwitch} className="h-11 rounded-md bg-aqua font-bold text-night">Use programme</button></div>}><ul className="space-y-2 text-sm leading-6 text-white/70"><li>Today and Plan will use this programme for future scheduling.</li><li>Your previous programme, progression and workout history will be preserved.</li><li>Current-week consistency may recalculate for the newly active programme.</li></ul></ResponsiveDialog> : null}
+      {archiveTarget ? <ResponsiveDialog title={`Archive ${archiveTarget.name}?`} description="The programme will leave your available list until you restore it." onClose={() => setArchiveTarget(undefined)} footer={<div className="grid grid-cols-2 gap-2"><button type="button" data-dialog-autofocus onClick={() => setArchiveTarget(undefined)} className="h-11 rounded-md bg-white/[0.09] font-bold">Cancel</button><button type="button" onClick={confirmArchive} className="h-11 rounded-md border border-ember/40 bg-ember/10 font-bold text-ember">Archive programme</button></div>}><p className="text-sm leading-6 text-white/70">Its workout structure, progression and history will remain preserved. Restore it before using it again.</p></ResponsiveDialog> : null}
     </section>
   );
 }
 
-function ProgrammeCard({ programme, equipmentProfileName, active, onEdit }: { programme: Programme; equipmentProfileName?: string; active: boolean; onEdit: () => void }) {
+function ProgrammeCard({ programme, equipmentProfileName, status, onEdit, onUse, onArchive, onRestore }: { programme: Programme; equipmentProfileName?: string; status: "active" | "available" | "archived"; onEdit?: () => void; onUse?: () => void; onArchive?: () => void; onRestore?: () => void }) {
   const summary = programmeSummary(programme);
   return (
     <article className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0"><h3 className="truncate text-lg font-bold">{programme.name}</h3>{programme.description && <p className="mt-1 text-sm text-white/60">{programme.description}</p>}</div>
-        {active && <span className="shrink-0 rounded-full bg-moss/15 px-2 py-1 text-[11px] font-bold text-moss">Active</span>}
+        {status === "active" && <span className="shrink-0 rounded-full bg-moss/15 px-2 py-1 text-[11px] font-bold text-moss">Active</span>}
+        {status === "archived" && <span className="shrink-0 rounded-full border border-white/15 px-2 py-1 text-[11px] font-bold text-white/60">Archived</span>}
       </div>
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
         <Metadata label="Version" value={`v${programme.version}`} />
@@ -56,15 +112,18 @@ function ProgrammeCard({ programme, equipmentProfileName, active, onEdit }: { pr
         <Metadata label="Equipment" value={equipmentProfileName} />
         <Metadata label="Training mode" value={programmeTrainingMode(programme) === "manual" ? "Manual" : "Progressive"} />
       </dl>
-      <button type="button" onClick={onEdit} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-md bg-white/[0.09] text-sm font-bold hover:bg-white/[0.13]"><Pencil size={16} />Edit Programme<ChevronRight size={16} className="ml-auto text-white/55" /></button>
+      {status === "active" && onEdit ? <button type="button" onClick={onEdit} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-md bg-white/[0.09] text-sm font-bold hover:bg-white/[0.13]"><Pencil size={16} />Edit Programme<ChevronRight size={16} className="ml-auto text-white/55" /></button> : null}
+      {status === "available" ? <div className="mt-4 space-y-2"><button type="button" onClick={onUse} className="h-11 w-full rounded-md bg-aqua px-4 font-bold text-night">Use programme</button><div className="grid grid-cols-[1fr_auto] gap-2"><button type="button" onClick={onEdit} className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.09] px-4 text-sm font-bold"><Pencil size={16} />Edit</button><details className="group relative"><summary aria-label={`More actions for ${programme.name}`} className="flex h-11 min-w-11 cursor-pointer list-none items-center justify-center gap-2 rounded-md border border-white/10 px-3 text-sm font-bold text-white/70 hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua [&::-webkit-details-marker]:hidden"><MoreHorizontal size={18} /><span className="sr-only sm:not-sr-only">More</span></summary><div className="mt-2 rounded-md border border-white/10 bg-night p-1"><button type="button" onClick={onArchive} className="flex h-11 w-full items-center gap-2 rounded px-3 text-left text-sm font-bold text-ember hover:bg-ember/10"><ArchiveIcon size={16} />Archive</button></div></details></div></div> : null}
+      {status === "archived" ? <div className="mt-4"><p className="mb-3 text-sm text-white/55">Restore this programme before editing or using it.</p><button type="button" onClick={onRestore} className="flex h-11 w-full items-center justify-center gap-2 rounded-md border border-aqua/35 font-bold text-aqua"><RotateCcw size={16} />Restore</button></div> : null}
     </article>
   );
 }
 
 export function ProgrammeSetupForm({ state, mode, programme, onBack, onSaved }: { state: AppState; mode: "create" | "edit"; programme?: Programme; onBack: () => void; onSaved: (nextState: AppState) => void }) {
   const isCreate = mode === "create";
+  const isFirstProgramme = isCreate && state.programmes.length === 0;
   const programmeId = useRef(programme?.id || createUniqueProgrammeEntityId(state.programmes, "programme"));
-  const initialWizard = useRef({ draft: programmeDraft(programme), days: workoutDayDrafts(programme), makeActive: !state.activeProgrammeId || state.activeProgrammeId === programme?.id });
+  const initialWizard = useRef({ draft: programmeDraft(programme), days: workoutDayDrafts(programme) });
   const [draft, setDraft] = useState<ProgrammeDraft>(() => initialWizard.current.draft);
   const [days, setDays] = useState<WorkoutDayDraft[]>(() => initialWizard.current.days);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -74,7 +133,6 @@ export function ProgrammeSetupForm({ state, mode, programme, onBack, onSaved }: 
   const [editingDayId, setEditingDayId] = useState<string>();
   const [selectedDayId, setSelectedDayId] = useState<string>();
   const [reviewExerciseTarget, setReviewExerciseTarget] = useState<{ dayId: string; exerciseId: string }>();
-  const [makeActive, setMakeActive] = useState(() => initialWizard.current.makeActive);
   const [saving, setSaving] = useState(false);
   const continueToDays = () => {
     const nextErrors = validateProgrammeDraft(draft, state.programmes, state.equipmentProfiles || [], programme?.id);
@@ -110,14 +168,14 @@ export function ProgrammeSetupForm({ state, mode, programme, onBack, onSaved }: 
     setEditingDayId(undefined);
   };
   const cancel = () => { if (window.confirm("Discard unsaved programme changes?")) onBack(); };
-  const isDirty = isCreate || programmeWizardHasChanges(initialWizard.current, { draft, days, makeActive });
+  const isDirty = isCreate || programmeWizardHasChanges(initialWizard.current, { draft, days });
   const finalSave = () => {
     if (saving) return;
     const validation = validateProgrammeWizard(state, draft, days, programme, programmeId.current);
     if (validation.errors.length) return setErrors({ review: validation.errors.join("\n") });
     if (!isDirty) return;
     setSaving(true);
-    onSaved(saveProgrammeWizard(state, draft, days, mode, programme, makeActive, programmeId.current, new Date().toISOString()));
+    onSaved(saveProgrammeWizard(state, draft, days, mode, programme, programmeId.current, new Date().toISOString()));
   };
   return (
     <section className="space-y-4 pt-4">
@@ -135,7 +193,7 @@ export function ProgrammeSetupForm({ state, mode, programme, onBack, onSaved }: 
           <label className="block text-sm font-bold">Default equipment environment<p className="mt-1 text-xs font-normal text-white/55">Used only as the starting environment for newly created workout days. Each day can be changed independently.</p><select value={draft.equipmentProfileId} onChange={(event) => updateDraft("equipmentProfileId", event.target.value)} className="mt-1 h-11 w-full rounded-md border border-white/10 bg-night px-3 font-normal" aria-invalid={Boolean(errors.equipmentProfileId)}><option value="">Not set</option>{(state.equipmentProfiles || []).map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select>{errors.equipmentProfileId && <span className="mt-1 block font-normal text-ember">{errors.equipmentProfileId}</span>}</label>
           <label className="block text-sm font-bold">Training mode<p className="mt-1 text-xs font-normal text-white/55">Progressive follows TCC load rules. Manual keeps targets under your control while history and analytics continue normally.</p><select value={draft.trainingMode || "progressive"} onChange={(event) => updateDraft("trainingMode", event.target.value as ProgrammeDraft["trainingMode"])} className="mt-1 h-11 w-full rounded-md border border-white/10 bg-night px-3 font-normal" aria-invalid={Boolean(errors.trainingMode)}><option value="progressive">Progressive</option><option value="manual">Manual</option></select>{errors.trainingMode && <span className="mt-1 block font-normal text-ember">{errors.trainingMode}</span>}</label>
         </div>}
-        {step === 1 ? <div className="mt-6 flex gap-2"><button type="button" onClick={continueToDays} className="h-11 rounded-md bg-aqua px-4 font-bold text-night">Continue</button><button type="button" onClick={cancel} className="h-11 rounded-md bg-white/[0.09] px-4 font-bold">Cancel</button></div> : step === 2 ? <WorkoutDaysStep days={days} profiles={state.equipmentProfiles || []} defaultEquipmentProfileId={draft.equipmentProfileId} dayErrors={dayErrors} daysError={daysError} editingDayId={editingDayId} onPreset={applyPreset} onAdd={addDay} onEdit={setEditingDayId} onUpdate={updateDay} onRemove={removeDay} onBack={() => setStep(1)} onSave={continueToExercises} /> : step === 3 ? <ExercisesStep days={days} state={state} programme={programme} defaultEquipmentProfileId={draft.equipmentProfileId} selectedDayId={selectedDayId} requestedExercise={reviewExerciseTarget} onRequestedExerciseHandled={() => setReviewExerciseTarget(undefined)} onSelectDay={setSelectedDayId} onChange={setDays} onBack={() => setStep(2)} onContinue={() => setStep(4)} /> : <ReviewStep draft={draft} days={days} programme={programme} profiles={state.equipmentProfiles || []} validation={validateProgrammeWizard(state, draft, days, programme, programmeId.current)} makeActive={makeActive} onMakeActive={setMakeActive} onStep={setStep} onOpenExercise={(dayId, exerciseId) => { setSelectedDayId(dayId); setReviewExerciseTarget({ dayId, exerciseId }); setStep(3); }} onSave={finalSave} onCancel={cancel} saving={saving} isCreate={isCreate} isDirty={isDirty} />}
+        {step === 1 ? <div className="mt-6 flex gap-2"><button type="button" onClick={continueToDays} className="h-11 rounded-md bg-aqua px-4 font-bold text-night">Continue</button><button type="button" onClick={cancel} className="h-11 rounded-md bg-white/[0.09] px-4 font-bold">Cancel</button></div> : step === 2 ? <WorkoutDaysStep days={days} profiles={state.equipmentProfiles || []} defaultEquipmentProfileId={draft.equipmentProfileId} dayErrors={dayErrors} daysError={daysError} editingDayId={editingDayId} onPreset={applyPreset} onAdd={addDay} onEdit={setEditingDayId} onUpdate={updateDay} onRemove={removeDay} onBack={() => setStep(1)} onSave={continueToExercises} /> : step === 3 ? <ExercisesStep days={days} state={state} programme={programme} defaultEquipmentProfileId={draft.equipmentProfileId} selectedDayId={selectedDayId} requestedExercise={reviewExerciseTarget} onRequestedExerciseHandled={() => setReviewExerciseTarget(undefined)} onSelectDay={setSelectedDayId} onChange={setDays} onBack={() => setStep(2)} onContinue={() => setStep(4)} /> : <ReviewStep draft={draft} days={days} programme={programme} profiles={state.equipmentProfiles || []} validation={validateProgrammeWizard(state, draft, days, programme, programmeId.current)} isFirstProgramme={isFirstProgramme} onStep={setStep} onOpenExercise={(dayId, exerciseId) => { setSelectedDayId(dayId); setReviewExerciseTarget({ dayId, exerciseId }); setStep(3); }} onSave={finalSave} onCancel={cancel} saving={saving} isCreate={isCreate} isDirty={isDirty} />}
       </section>
     </section>
   );
@@ -234,7 +292,7 @@ function ExerciseForm({ draft, errors, profiles, onChange, onSave }: { draft: Ex
   );
 }
 
-function ReviewStep({ draft, days, programme, profiles, validation, makeActive, onMakeActive, onStep, onOpenExercise, onSave, onCancel, saving, isCreate, isDirty }: { draft: ProgrammeDraft; days: WorkoutDayDraft[]; programme?: Programme; profiles: NonNullable<AppState["equipmentProfiles"]>; validation: { errors: string[]; warnings: string[] }; makeActive: boolean; onMakeActive: (value: boolean) => void; onStep: (step: 1 | 2 | 3 | 4) => void; onOpenExercise: (dayId: string, exerciseId: string) => void; onSave: () => void; onCancel: () => void; saving: boolean; isCreate: boolean; isDirty: boolean }) {
+function ReviewStep({ draft, days, programme, profiles, validation, isFirstProgramme, onStep, onOpenExercise, onSave, onCancel, saving, isCreate, isDirty }: { draft: ProgrammeDraft; days: WorkoutDayDraft[]; programme?: Programme; profiles: NonNullable<AppState["equipmentProfiles"]>; validation: { errors: string[]; warnings: string[] }; isFirstProgramme: boolean; onStep: (step: 1 | 2 | 3 | 4) => void; onOpenExercise: (dayId: string, exerciseId: string) => void; onSave: () => void; onCancel: () => void; saving: boolean; isCreate: boolean; isDirty: boolean }) {
   const profileName = profiles.find((profile) => profile.id === draft.equipmentProfileId)?.name;
   const dayEnvironmentName = (day: WorkoutDayDraft) => profiles.find((profile) => profile.id === effectiveWorkoutDayEquipmentProfileId(day, { equipmentProfileId: draft.equipmentProfileId || undefined }))?.name || "Not set";
   const exerciseCount = days.reduce((total, day) => total + day.exercises.length, 0);
@@ -254,7 +312,7 @@ function ReviewStep({ draft, days, programme, profiles, validation, makeActive, 
     {validation.warnings.length > 0 && <section role="status" className="rounded-lg border border-aqua/25 bg-aqua/[0.06] p-4"><h4 className="font-bold text-aqua">Compatibility notes</h4><ul className="mt-2 space-y-1 text-sm text-white/75">{validation.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></section>}
     <section className="rounded-lg border border-white/10 bg-night/35 p-4"><div className="flex items-start justify-between gap-3"><div><h4 className="text-lg font-bold">{draft.name || "Untitled programme"}</h4>{draft.description && <p className="mt-1 text-sm text-white/60">{draft.description}</p>}</div><button type="button" onClick={() => onStep(1)} className="h-9 rounded-md bg-white/[0.09] px-3 text-sm font-bold">Edit</button></div><dl className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-white/55">Start</dt><dd className="font-bold">{formatProgrammeDate(draft.startDate) || "Not set"}</dd></div><div><dt className="text-white/55">Duration</dt><dd className="font-bold">{draft.durationWeeks ? `${draft.durationWeeks} weeks` : "Not set"}</dd></div><div><dt className="text-white/55">Equipment</dt><dd className="font-bold">{profileName || "Not set"}</dd></div>{programme && <><div><dt className="text-white/55">Version</dt><dd className="font-bold">v{programme.version}</dd></div><div><dt className="text-white/55">Status</dt><dd className="font-bold">{programme.archived ? "Archived" : "Current"}</dd></div></>}</dl></section>
     <section className="rounded-lg border border-white/10 bg-night/35 p-4"><div className="flex items-center justify-between"><h4 className="font-bold">Weekly structure</h4><button type="button" onClick={() => onStep(2)} className="h-9 rounded-md bg-white/[0.09] px-3 text-sm font-bold">Edit</button></div><p className="mt-1 text-sm text-white/55">{days.length} training days · {7 - days.length} rest days · {exerciseCount} exercises</p><div className="mt-3 space-y-2">{orderedWeekdays.map((weekday) => { const day = days.find((item) => item.day === weekday); return day ? <article key={day.id} className="rounded-md border border-aqua/20 bg-aqua/[0.04] p-3"><p className="font-bold capitalize">{weekday} · {day.title}{day.optional ? " · Optional" : ""}</p>{day.focus && <p className="mt-1 text-sm text-white/60">{day.focus}</p>}<p className="mt-1 text-sm text-white/55">Environment: {dayEnvironmentName(day)}{!day.equipmentProfileId && draft.equipmentProfileId ? " · programme default" : ""} · {day.exercises.length} exercises</p><ul className="mt-2 space-y-1 text-sm text-white/75">{day.exercises.map((exercise) => <li key={exercise.id}>{exercise.name} · {exercise.targetSets} × {exercise.targetReps}</li>)}</ul></article> : <div key={weekday} className="rounded-md border border-white/10 px-3 py-2 text-sm text-white/50"><span className="font-semibold capitalize">{weekday}</span> · Rest Day</div>; })}</div></section>
-    <section className="rounded-lg border border-moss/25 bg-moss/[0.06] p-4"><label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={makeActive} onChange={(event) => onMakeActive(event.target.checked)} className="mt-1" /><span><strong>Make active programme</strong><span className="mt-1 block text-white/60">The active programme powers Plan and Today. Your other programmes remain available.</span></span></label></section>
+    {isCreate ? <section className="rounded-lg border border-moss/25 bg-moss/[0.06] p-4 text-sm"><strong>{isFirstProgramme ? "Ready to use" : "Available after creation"}</strong><p className="mt-1 text-white/60">{isFirstProgramme ? "This is your first programme, so it will become active when created." : "Your current active programme will stay active. You can use this programme later from Programmes."}</p></section> : null}
     <div className="space-y-2"><div className="flex flex-wrap gap-2"><button type="button" onClick={() => onStep(3)} className="h-11 rounded-md bg-white/[0.09] px-4 font-bold">Back</button><button type="button" disabled={saveDisabled} onClick={onSave} className="h-11 rounded-md bg-aqua px-4 font-bold text-night disabled:opacity-45">{isCreate ? "Create Programme" : "Save Changes"}</button><button type="button" onClick={onCancel} className="h-11 rounded-md bg-white/[0.09] px-4 font-bold">Cancel</button></div>{invalid ? <p className="text-sm text-ember">Resolve the validation issues above before saving.</p> : !isDirty ? <p className="text-sm text-white/60">No changes to save.</p> : null}</div>
   </div>;
 }

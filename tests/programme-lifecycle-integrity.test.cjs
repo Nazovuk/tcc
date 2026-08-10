@@ -9,12 +9,15 @@ const { reconcileAllProgrammeProgression } = require("../lib/history-continuity.
 const {
   activeProgramme,
   activeProgrammeTemplates,
+  archiveProgramme,
   createDefaultProgramme,
   createProgramme,
   createUniqueProgrammeEntityId,
+  programmeArchiveBlockReason,
   programmeDraft,
   programmeIdentityErrors,
   programmeSwitchBlockReason,
+  restoreProgramme,
   switchActiveProgramme,
   validateProgrammeWizard,
   workoutDayDrafts
@@ -84,6 +87,8 @@ const state = {
   assert.equal(hydrated.progression["exercise-a"].currentTargetWeightKg, 47.5, "inactive A progression survives cloud hydration");
   assert.equal(hydrated.progression["exercise-b"].currentTargetWeightKg, 25, "active B progression survives cloud hydration");
   assert.equal(switchActiveProgramme(hydrated, programmeA.id, "2026-08-09").progression["exercise-a"].currentTargetWeightKg, 47.5, "switching back resumes A deterministically");
+  assert.equal(programmeSwitchBlockReason(state, "missing-programme", "2026-08-09"), "missing-programme", "a missing switch target is rejected explicitly");
+  assert.equal(switchActiveProgramme(state, "missing-programme", "2026-08-09"), state, "a missing switch target cannot mutate state");
 }
 
 {
@@ -95,6 +100,41 @@ const state = {
   assert.equal(switchActiveProgramme(state, archivedA.id, "2026-08-09"), state, "archived switch target is rejected without mutation");
   assert.equal(programmeSwitchBlockReason({ ...state, programmes: [archivedA, programmeB] }, archivedA.id, "2026-08-09"), "archived-programme");
   assert.equal(reconcileAllProgrammeProgression(state.progression, [], [archivedA, programmeB]).progression["exercise-a"].currentTargetWeightKg, 47.5, "archived programme progression remains canonical and preserved");
+}
+
+{
+  assert.equal(programmeArchiveBlockReason(state, programmeA.id), "active-programme", "the active programme cannot be archived");
+  assert.equal(archiveProgramme(state, programmeA.id), state, "a blocked active-programme archive is a no-op");
+  const archived = archiveProgramme(state, programmeB.id);
+  assert.equal(archived.programmes.find((programme) => programme.id === programmeB.id).archived, true, "an available programme can be archived");
+  assert.equal(archived.activeProgrammeId, programmeA.id, "archiving an available programme does not change activeProgrammeId");
+  assert.equal(archived.programmes.find((programme) => programme.id === programmeA.id), programmeA, "archiving preserves every unrelated programme by reference");
+  assert.equal(archived.progression, state.progression, "archiving preserves progression by reference");
+  assert.equal(archived.sessions, state.sessions, "archiving preserves workout history by reference");
+  assert.deepEqual(Object.keys(createCloudStatePatch(state, archived)), ["programme"], "archiving emits only the programme cloud domain");
+  assert.deepEqual(createCloudStatePatch(state, archived).programme.activeProgrammeId, state.activeProgrammeId, "archive preserves the cloud active-programme reference");
+
+  const restored = restoreProgramme(archived, programmeB.id);
+  assert.equal(restored.programmes.find((programme) => programme.id === programmeB.id).archived, false, "an archived programme can be restored");
+  assert.equal(restored.activeProgrammeId, programmeA.id, "restore never activates the restored programme");
+  assert.deepEqual(restored.progression, state.progression, "restore preserves all progression records");
+  assert.deepEqual(restored.sessions, state.sessions, "restore preserves all workout history");
+  assert.deepEqual(restored.programmes.find((programme) => programme.id === programmeB.id).templates, programmeB.templates, "restore preserves template and exercise identities");
+  assert.deepEqual(Object.keys(createCloudStatePatch(archived, restored)), ["programme"], "restore emits only the programme cloud domain");
+  assert.deepEqual(createCloudStatePatch(archived, restored).programme.activeProgrammeId, state.activeProgrammeId, "restore preserves the cloud active-programme reference");
+
+  const prepared = prepareCloudImport(archived, "00000000-0000-4000-a000-000000000001", "Europe/London");
+  const hydrated = hydrateCloudState(state, {
+    state: prepared.cloudState,
+    sessions: prepared.sessions,
+    results: prepared.results,
+    measurements: prepared.measurements,
+    tombstones: prepared.tombstones
+  });
+  assert.equal(hydrated.programmes.find((programme) => programme.id === programmeB.id).archived, true, "archived state survives cloud serialization and hydration");
+  assert.equal(hydrated.activeProgrammeId, programmeA.id, "cloud hydration preserves the separate active programme reference");
+  assert.deepEqual(hydrated.programmes.map((programme) => programme.id), state.programmes.map((programme) => programme.id), "cross-device lifecycle hydration preserves programme IDs");
+  assert.deepEqual(hydrated.programmes.flatMap((programme) => programme.templates.map((template) => template.id)), ["template-a", "template-b"], "cross-device lifecycle hydration preserves template IDs");
 }
 
 {
@@ -110,6 +150,10 @@ const state = {
   const blank = { ...state, programmes: [], activeProgrammeId: undefined, progression: {} };
   const created = createProgramme(blank, programmeDraft(programmeA), "first-programme", "2026-08-09T12:00:00.000Z", programmeA.templates);
   assert.equal(created.activeProgrammeId, "first-programme", "first-programme onboarding still activates explicitly");
+  const second = createProgramme(state, { ...programmeDraft(programmeB), name: "Programme C" }, "programme-c", "2026-08-09T12:00:00.000Z", []);
+  assert.equal(second.activeProgrammeId, programmeA.id, "a second programme remains available instead of replacing the active programme");
+  assert.equal(second.programmes.find((programme) => programme.id === "programme-c").archived, false, "a second programme enters the derived Available state");
+  assert.equal(second.progression, state.progression, "creating a second programme does not reset progression");
 }
 
 {

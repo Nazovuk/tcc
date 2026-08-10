@@ -135,7 +135,6 @@ const savedManual = saveProgrammeWizard(
   workoutDayDrafts(manualProgramme),
   "edit",
   manualProgramme,
-  true,
   manualProgramme.id,
   "2026-08-08T12:00:00.000Z"
 );

@@ -31,6 +31,10 @@ This document is the canonical source of truth for stable TCC product semantics.
 - Progression remains keyed by globally unique exercise ID and is preserved for every canonical programme, including inactive and archived programmes.
 - Archived programmes remain canonical for future restore and historical resolution, but cannot drive Today or Plan.
 - Switching programmes changes only the explicit active programme reference. It does not mutate authored programmes, progression, workout history or other canonical domains.
+- Programme lifecycle state is derived only as Active, Available or Archived. There is no separately persisted inactive state.
+- Switching to an available programme is explicit and is blocked while today's active-programme workout has recorded results but remains incomplete. The switch may recalculate current-week consistency, but it never rewrites completed sessions.
+- Only non-active programmes may be archived. Restore returns an archived programme to Available and never activates it automatically.
+- A first programme becomes active when created. Additional programmes remain Available until the user explicitly chooses to use one.
 
 ## Equipment and Load Display
 

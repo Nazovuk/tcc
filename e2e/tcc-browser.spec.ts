@@ -105,6 +105,54 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("programme lifecycle actions switch, archive, and restore explicitly across mobile and desktop", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.install({ time: new Date("2026-08-09T08:00:00.000Z") });
+    const lifecycleState = structuredClone(establishedState);
+    const active = { id: "e2e-programme-active", name: "Main Programme", createdAt: "2026-05-01T00:00:00.000Z", updatedAt: "2026-05-01T00:00:00.000Z", archived: false, version: 1, trainingMode: "progressive" as const, templates: lifecycleState.templates };
+    const available = { ...active, id: "e2e-programme-travel", name: "Travel Programme", templates: [] };
+    const archived = { ...active, id: "e2e-programme-archived", name: "Archived Programme", archived: true, templates: [] };
+    await installBrowserFixture(page, { ...lifecycleState, programmes: [active, available, archived], activeProgrammeId: active.id });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plan", exact: true }).click();
+    await page.getByRole("button", { name: "Manage programmes" }).click();
+
+    const mainCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Main Programme", exact: true }) });
+    const travelCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Travel Programme", exact: true }) });
+    await expect(mainCard.getByText("Active", { exact: true })).toBeVisible();
+    await expect(mainCard.getByRole("button", { name: "Use programme" })).toHaveCount(0);
+    await expect(mainCard.getByRole("button", { name: "Archive" })).toHaveCount(0);
+    await expect(travelCard.getByRole("button", { name: "Use programme" })).toBeVisible();
+
+    const archivedDisclosure = page.locator("summary").filter({ hasText: "Archived programmes" });
+    await expect(page.getByRole("button", { name: "Restore" })).not.toBeVisible();
+    await archivedDisclosure.click();
+    await expect(page.getByRole("button", { name: "Restore" })).toBeVisible();
+    await page.getByRole("button", { name: "Restore" }).click();
+    await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Archived Programme", exact: true }) }).getByRole("button", { name: "Use programme" })).toBeVisible();
+    await expect(mainCard.getByText("Active", { exact: true })).toBeVisible();
+
+    await travelCard.getByRole("button", { name: "Use programme" }).click();
+    await expect(page.getByRole("dialog", { name: "Use Travel Programme?" })).toBeVisible();
+    await expect(page.getByText("Current-week consistency may recalculate for the newly active programme.")).toBeVisible();
+    await page.getByRole("dialog", { name: "Use Travel Programme?" }).getByRole("button", { name: "Use programme" }).click();
+    await expect(travelCard.getByText("Active", { exact: true })).toBeVisible();
+
+    await mainCard.getByLabel("More actions for Main Programme").click();
+    await mainCard.getByRole("button", { name: "Archive", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Archive Main Programme?" })).toBeVisible();
+    await page.getByRole("dialog", { name: "Archive Main Programme?" }).getByRole("button", { name: "Archive programme" }).click();
+    await expect(travelCard.getByText("Active", { exact: true })).toBeVisible();
+    await expect(page.locator("summary").filter({ hasText: "Archived programmes" })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByRole("heading", { name: "Programmes", exact: true })).toBeVisible();
+    await expect(travelCard.getByText("Active", { exact: true })).toBeVisible();
+    await expect(page.locator("summary").filter({ hasText: "Archived programmes" })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("programme mode is editable and persists through the existing setup flow", async ({ page }) => {
     await installBrowserFixture(page);
     await page.goto("/");

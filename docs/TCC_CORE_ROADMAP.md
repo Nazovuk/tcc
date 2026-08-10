@@ -39,11 +39,11 @@ Internal equipment load constraints and profile height use kilograms and centime
 - Status: In Progress
 - Scope: Canonical multi-programme creation/editing, exercise occurrences, training-context links and lifecycle integrity.
 - Dependencies: Phase 1 equipment profiles and canonical exercise/context model.
-- Acceptance criteria: Build, duplicate, archive and safely assign equipment contexts without rewriting history.
+- Acceptance criteria: Build, switch, archive, restore and safely assign equipment contexts without rewriting history.
 - Implemented files: `lib/types.ts`, `lib/programme.ts`, `lib/history-continuity.ts`, `lib/cloud-sync.ts`, `components/programme-library.tsx`, `components/programme-hub.tsx`, `app/page.tsx`.
 - Tests: Programme foundation, library, lifecycle integrity, history continuity, Cloud Sync and Progress experience coverage.
-- Known limitations: Switch/archive/restore UI, inactive-programme Strength history, inactive Volume Audit resolution and AI workout provenance remain deferred.
-- Next action: Validate the lifecycle integrity foundation before separately authorising low-noise Switch, Archive and Restore UI.
+- Known limitations: Hard delete is intentionally deferred. Inactive-programme Strength history, inactive Volume Audit resolution, AI workout provenance and activation-history semantics remain deferred.
+- Next action: Validate multi-device switch/archive/restore convergence without expanding inactive historical analytics.
 
 ## 3. Google Health Connect integration and health-data reconciliation
 - Status: Not Started
