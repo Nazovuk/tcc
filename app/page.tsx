@@ -37,7 +37,7 @@ import { effectiveUnitPreferences, writeUnitPreferences } from "@/lib/unit-prefe
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { clearCloudMutations } from "@/lib/cloud-sync";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
-import { buildAICoachSnapshot, defaultAICoachState, fingerprintCoachInput, latestPersistedAICoachReport, normalizeAICoachState } from "@/lib/ai-coach";
+import { buildAICoachSnapshot, defaultAICoachState, fingerprintCoachInput, normalizeAICoachState, todayAICoachProjection } from "@/lib/ai-coach";
 import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION } from "@/lib/ai/prompts/ai-coach";
 import { providerReadinessLabel, resolveAIProviderReadiness, type ProviderStatus } from "@/lib/ai-provider-readiness";
 import { initialAssessmentNeedsDateConfirmation } from "@/lib/body-weight";
@@ -304,7 +304,6 @@ export default function Home() {
   const startMetric = [...displayMetrics].sort((a, b) => a.date.localeCompare(b.date))[0];
   const consistency = workoutConsistency(state, today);
   const plateau = plateauDetected(displayMetrics, consistency);
-  const latestCoachReport = latestPersistedAICoachReport(state.aiCoach);
   const coachSnapshot = useMemo(() => buildAICoachSnapshot(state, state.aiCoach.preferences, today), [state, today]);
   const coachFingerprint = useMemo(() => fingerprintCoachInput(coachSnapshot, [{
     provider: state.aiCoach.preferences.provider || "gemini",
@@ -313,7 +312,10 @@ export default function Home() {
     promptVersion: AI_COACH_PROMPT_VERSION,
     schemaVersion: 4
   }]), [coachSnapshot, state.aiCoach.preferences.aiCoachModel, state.aiCoach.preferences.provider, state.aiCoach.preferences.providerModel]);
-  const currentCoachReport = latestCoachReport && state.aiCoach.preferences.enabled && latestCoachReport.reportOrigin === "provider" && !latestCoachReport.isMock && latestCoachReport.inputFingerprint === coachFingerprint && isCurrentCoachReport(latestCoachReport.generatedAt) ? latestCoachReport : undefined;
+  const coachProjection = useMemo(
+    () => todayAICoachProjection(state.aiCoach, coachFingerprint),
+    [coachFingerprint, state.aiCoach]
+  );
 
   function updateSetting<K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) {
     setState((current) => ({
@@ -694,7 +696,11 @@ export default function Home() {
       {activeTab === "today" && (
         <section className="tcc-reading-width space-y-4 pt-4 pb-40">
           <TodayHealthSummary state={state} date={viewedDateIso} isFuture={viewedMode === "future"} />
-          <AICoachTodayCard report={currentCoachReport} onOpen={() => setActiveTab("dashboard")} />
+          <AICoachTodayCard
+            report={coachProjection.kind === "current" ? coachProjection.report : undefined}
+            showRefreshStatus={coachProjection.kind === "stale"}
+            onOpen={() => setActiveTab("dashboard")}
+          />
           {!viewedTemplate ? (
             <RestDayCard
               date={viewedDateIso}
@@ -2236,11 +2242,6 @@ function normalizeState(state: Partial<AppState>): AppState {
     doneHelpDismissed: migrated.doneHelpDismissed,
     doneSuccessCount: migrated.doneSuccessCount || 0
   };
-}
-
-function isCurrentCoachReport(generatedAt: string): boolean {
-  const generated = new Date(generatedAt).getTime();
-  return Number.isFinite(generated) && Date.now() - generated <= 8 * 24 * 60 * 60 * 1000;
 }
 
 function dedupeMetrics(metrics: BodyMetric[]): BodyMetric[] {

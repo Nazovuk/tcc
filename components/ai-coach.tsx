@@ -121,12 +121,34 @@ function reportActions(report: AICoachReport) {
 
 export function AICoachTodayCard({
   report,
+  showRefreshStatus = false,
   onOpen
 }: {
   report?: AICoachReport;
+  showRefreshStatus?: boolean;
   onOpen: () => void;
 }) {
-  if (!report) return null;
+  if (!report && !showRefreshStatus) return null;
+  if (!report) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label="Review AI Coach in Progress"
+        className="min-h-11 w-full rounded-lg border border-white/10 bg-white/[0.04] p-3 text-left transition-colors hover:bg-white/[0.07]"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-semibold text-white/80">
+            <BrainCircuit size={18} className="text-aqua" />
+            AI Coach analysis needs refreshing
+          </div>
+          <ChevronDown size={18} className="shrink-0 -rotate-90 text-aqua" />
+        </div>
+        <p className="mt-1 text-sm text-white/55">Your latest analysis is available in Progress, but no longer matches your current data.</p>
+        <span className="mt-2 inline-block text-sm font-bold text-aqua">Review AI Coach</span>
+      </button>
+    );
+  }
   const action = highestPriorityAICoachAction(reportActions(report))?.action || "Review the latest weekly report.";
   return (
     <button

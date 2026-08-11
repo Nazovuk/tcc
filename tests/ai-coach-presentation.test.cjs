@@ -31,8 +31,11 @@ assert.equal(isActionableAICoachAction("Monitor progress."), false);
 
 const page = fs.readFileSync("app/page.tsx", "utf8");
 const todayCard = fs.readFileSync("components/ai-coach.tsx", "utf8");
-assert.match(page, /latestCoachReport\.reportOrigin === "provider"/, "Today only projects provider-origin reports");
-assert.match(page, /latestCoachReport\.inputFingerprint === coachFingerprint/, "Today rejects reports whose selected evidence changed");
+assert.match(page, /todayAICoachProjection\(state\.aiCoach, coachFingerprint\)/, "Today derives its AI projection from canonical persisted provenance and the current fingerprint");
+assert.match(page, /showRefreshStatus=\{coachProjection\.kind === "stale"\}/, "Today passes only a narrow stale status, not a stale report");
+assert.match(todayCard, /if \(!report && !showRefreshStatus\) return null/, "Today remains empty when neither current nor canonical stale history exists");
+assert.match(todayCard, /AI Coach analysis needs refreshing/, "stale canonical history receives a neutral refresh status");
+assert.match(todayCard, /Review AI Coach/, "the neutral status has an accessible Progress review action");
 assert.match(todayCard, /highestPriorityAICoachAction\(reportActions\(report\)\)/, "Weekly Coach selects a deterministic highest-priority action");
 assert.match(todayCard, /nextAICoachReviewDate\(report\.periodEnd\)/, "Weekly Coach next review is derived from the report period end");
 

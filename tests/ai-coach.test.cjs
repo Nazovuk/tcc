@@ -20,7 +20,8 @@ const {
   reportForFingerprint,
   reportUsesOnlySnapshotEvidence,
   nextAICoachReviewDate,
-  saveAICoachReport
+  saveAICoachReport,
+  todayAICoachProjection
 } = require("../lib/ai-coach.ts");
 const { defaultMetrics, defaultSettings, workoutTemplates } = require("../data/seed.ts");
 const { buildInitialProgressionForTests } = (() => {
@@ -368,6 +369,75 @@ function programme(id, name, templates, archived = false) {
   }, "weight change uses the first valid unified observation and latest valid observation");
   assert.match(snapshot.evidenceCatalog.find((item) => item.id === "body:weight-start").label, /2026-05-01/);
   assert.match(snapshot.evidenceCatalog.find((item) => item.id === "body:weight-latest").label, /2026-07-29/);
+}
+
+{
+  const current = state();
+  const snapshot = buildAICoachSnapshot(current, current.aiCoach.preferences, new Date(2026, 6, 29));
+  const fingerprint = fingerprintCoachInput(snapshot);
+  const report = {
+    ...createMockAICoachReport(snapshot, fingerprint, "2026-07-29T12:00:00.000Z"),
+    id: "today-projection-provider-report",
+    isMock: false,
+    reportOrigin: "provider",
+    provider: "gemini",
+    model: "gemini-3.6-flash",
+    promptId: "ai-coach-weekly-report",
+    promptVersion: 9,
+    persistedAt: "2026-07-29T12:00:01.000Z"
+  };
+  const enabled = {
+    ...current.aiCoach,
+    preferences: { ...current.aiCoach.preferences, enabled: true }
+  };
+  const persisted = saveAICoachReport(enabled, report, true);
+  const now = Date.parse("2026-07-29T12:30:00.000Z");
+
+  assert.deepEqual(
+    todayAICoachProjection(persisted, fingerprint, now),
+    { kind: "current", report },
+    "a current persisted provider report remains the unchanged Weekly Coach projection"
+  );
+  assert.deepEqual(
+    todayAICoachProjection(persisted, "tcc-prompt-v9", now),
+    { kind: "stale" },
+    "a pre-v9 fingerprint mismatch becomes a neutral Today refresh state"
+  );
+  assert.deepEqual(
+    todayAICoachProjection(persisted, "tcc-evidence-or-provider-changed", now),
+    { kind: "stale" },
+    "an evidence or provider/model fingerprint mismatch becomes a neutral Today refresh state"
+  );
+  assert.deepEqual(
+    todayAICoachProjection(persisted, "tcc-date-rollover", now),
+    { kind: "stale" },
+    "calendar-date fingerprint rollover remains stale under the canonical rule"
+  );
+  assert.deepEqual(
+    todayAICoachProjection({ ...persisted, preferences: { ...persisted.preferences, enabled: false } }, fingerprint, now),
+    { kind: "none" },
+    "disabled AI does not render a Today surface"
+  );
+  assert.deepEqual(
+    todayAICoachProjection(enabled, fingerprint, now),
+    { kind: "none" },
+    "no persisted report history does not render a Today surface"
+  );
+  assert.deepEqual(
+    todayAICoachProjection(saveAICoachReport(enabled, report), fingerprint, now),
+    { kind: "none" },
+    "a local-only provider report cannot render a Today surface"
+  );
+  assert.deepEqual(
+    todayAICoachProjection({ ...enabled, reports: [{ ...report, isMock: true }], persistedReportIds: [report.id] }, fingerprint, now),
+    { kind: "none" },
+    "a mock report cannot imply canonical Today history"
+  );
+  assert.deepEqual(
+    todayAICoachProjection({ ...enabled, reports: [{ ...report, reportOrigin: "fallback" }], persistedReportIds: [report.id] }, fingerprint, now),
+    { kind: "none" },
+    "a fallback or rejected report cannot imply canonical Today history"
+  );
 }
 
 {

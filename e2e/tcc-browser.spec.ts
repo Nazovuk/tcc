@@ -55,6 +55,25 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByText("Data source")).toBeVisible();
   });
 
+  test("Today routes stale canonical AI Coach history to Progress without exposing stale advice", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installBrowserFixture(page, establishedStateWithCoachReport());
+    await page.goto("/");
+
+    const refresh = page.getByRole("button", { name: "Review AI Coach in Progress" });
+    await expect(refresh).toBeVisible();
+    await expect(page.getByText("AI Coach analysis needs refreshing")).toBeVisible();
+    await expect(page.getByText("Your latest analysis is available in Progress, but no longer matches your current data.")).toBeVisible();
+    await expect(page.getByText("Complete the next scheduled workout before changing programme variables.")).toHaveCount(0);
+
+    await refresh.click();
+    await expect(page.getByRole("heading", { name: "Progress", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "AI Coach", exact: true })).toBeVisible();
+    await expect(page.getByText("Based on older selected data.")).toBeVisible();
+    await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("Body and Progress retain primary metrics, chart interaction, and metric disclosure", async ({ page }) => {
     await installBrowserFixture(page);
     await page.goto("/");

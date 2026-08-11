@@ -722,6 +722,30 @@ export function latestPersistedAICoachReport(state: AICoachState): AICoachReport
     .at(0);
 }
 
+export type TodayAICoachProjection =
+  | { kind: "current"; report: AICoachReport }
+  | { kind: "stale" }
+  | { kind: "none" };
+
+/**
+ * Today only projects canonical advice. A persisted historical report can
+ * prompt a review, but its content must never be passed to the Today surface.
+ */
+export function todayAICoachProjection(
+  state: AICoachState,
+  fingerprint: string,
+  now = Date.now()
+): TodayAICoachProjection {
+  if (!state.preferences.enabled) return { kind: "none" };
+  const report = latestPersistedAICoachReport(state);
+  if (!report || !isPersistableAICoachReport(report)) return { kind: "none" };
+
+  const generatedAt = new Date(report.generatedAt).getTime();
+  const isFresh = Number.isFinite(generatedAt) && now - generatedAt <= 8 * 24 * 60 * 60 * 1000;
+  if (report.inputFingerprint === fingerprint && isFresh) return { kind: "current", report };
+  return { kind: "stale" };
+}
+
 export function isPersistableAICoachReport(report: unknown): report is AICoachReport {
   if (!isAICoachReport(report)) return false;
   return report.reportOrigin === "provider" &&

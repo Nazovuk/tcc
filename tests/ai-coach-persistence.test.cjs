@@ -101,7 +101,7 @@ assert.ok(route.indexOf("if \(!isAICoachReport\(report\)\)") < route.indexOf("aw
 assert.match(route, /report\.reportOrigin === "provider"/);
 assert.ok(component.indexOf("if (!result.persisted)") < component.indexOf("saveAICoachReport(current.aiCoach, result.report, true)"), "a valid but unsaved generation remains transient and cannot replace canonical history");
 assert.match(hydrator, /\.catch\(\(\) => \{[\s\S]*Local valid history remains available/, "failed hydration preserves local history");
-assert.match(page, /latestPersistedAICoachReport\(state\.aiCoach\)/, "Weekly Coach reads only server-proven report identities");
+assert.match(page, /todayAICoachProjection\(state\.aiCoach, coachFingerprint\)/, "Weekly Coach derives only from canonical persisted report identities");
 assert.doesNotMatch(cloud, /aiCoachReports|reports:\s*current\.aiCoach\.reports/, "full reports remain outside cloud_user_state");
 assert.match(accountDelete, /ai_coach_reports/, "account deletion removes canonical AI Coach history");
 
