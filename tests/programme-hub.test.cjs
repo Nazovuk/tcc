@@ -14,6 +14,14 @@ const state = {
   ]
 };
 
+function programmeState(programme, sessions = []) {
+  return { programmes: [programme], activeProgrammeId: programme.id, sessions, settings: defaultSettings };
+}
+
+function programme(id, startDate, templates = workoutTemplates) {
+  return { id, name: id, createdAt: "2026-08-01T00:00:00.000Z", updatedAt: "2026-08-01T00:00:00.000Z", startDate, version: 1, archived: false, templates };
+}
+
 {
   const programme = programmeHubData(state, "2026-08-05");
   assert.equal(programme.programmeName, "Transformation Command Center");
@@ -32,6 +40,26 @@ const state = {
 {
   const pendingToday = programmeHubData({ ...state, sessions: state.sessions.slice(1) }, "2026-08-03");
   assert.equal(pendingToday.next.date, "2026-08-03", "an incomplete scheduled today session is the next workout without exposing a launch action");
+}
+
+{
+  const started = programmeHubData(programmeState(programme("young", "2026-08-03")), "2026-08-10");
+  assert.equal(started.currentWeek, 2, "programme week one begins on the programme start date");
+  const future = programmeHubData(programmeState(programme("future", "2026-08-10")), "2026-08-05");
+  assert.equal(future.currentWeek, undefined, "a future programme has no fabricated current week");
+  assert.deepEqual(future.weeklyCompletion, { completed: 0, planned: 0 }, "a future programme has no pre-start Plan denominator");
+  assert.equal(future.week.every((day) => !day.template), true, "Plan does not render pre-start workouts");
+  assert.equal(future.next.date, "2026-08-10", "the next workout is constrained by the programme start date");
+}
+
+{
+  const templates = [...workoutTemplates.slice(0, 4), { ...workoutTemplates[4], optional: true }];
+  const sessions = [
+    ...templates.slice(0, 4).map((template, index) => ({ id: `required-${index}`, date: `2026-08-0${3 + index}`, templateId: template.id, completed: true, readiness: {}, results: [] })),
+    { id: "optional", date: "2026-08-08", templateId: templates[4].id, completed: true, readiness: {}, results: [] }
+  ];
+  const data = programmeHubData(programmeState(programme("optional-parity", "2026-08-03", templates), sessions), "2026-08-09");
+  assert.deepEqual(data.weeklyCompletion, { completed: 4, planned: 4 }, "Plan uses required workouts only even when an optional session is completed");
 }
 
 {

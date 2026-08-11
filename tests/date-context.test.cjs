@@ -4,9 +4,12 @@ require("./register-typescript.cjs");
 const {
   localDateKey,
   completedTemplateSessionCount,
+  isRequiredWorkout,
   nextProgrammedWorkout,
   parseLocalDate,
+  programmeWeekNumber,
   resultNeedsConfirmation,
+  resolvedProgrammeStartDate,
   shouldShowCheckInReminder,
   templateForDate,
   viewingDateMode,
@@ -59,6 +62,28 @@ function session(id, date, templateId, completed = true) {
     planned: 5
   });
   assert.equal(completedTemplateSessionCount(sessions, workoutTemplates, "2026-08-03", "2026-08-09"), 2, "weekly views share one distinct-session counter");
+}
+
+{
+  const requiredTemplates = workoutTemplates.slice(0, 4);
+  const optionalTemplate = { ...workoutTemplates[4], optional: true };
+  const sessions = [
+    ...requiredTemplates.map((template, index) => session(`required-${index}`, `2026-08-0${3 + index}`, template.id)),
+    session("optional", "2026-08-08", optionalTemplate.id)
+  ];
+  assert.equal(isRequiredWorkout(optionalTemplate), false, "optional templates have one shared required-workout predicate");
+  assert.deepEqual(weekSessionSummary([...requiredTemplates, optionalTemplate], sessions, "2026-08-09", "2026-08-03"), {
+    completed: 4,
+    planned: 4
+  }, "optional sessions never inflate the Plan completion denominator");
+}
+
+{
+  assert.equal(resolvedProgrammeStartDate(undefined), "2026-05-24", "legacy programmes retain the fixed compatibility boundary without mutation");
+  assert.equal(programmeWeekNumber("2026-08-03", "2026-08-03"), 1);
+  assert.equal(programmeWeekNumber("2026-08-03", "2026-08-10"), 2);
+  assert.equal(programmeWeekNumber("2026-03-23", "2026-03-30"), 2, "programme weeks use date-only arithmetic across the local daylight-saving boundary");
+  assert.equal(programmeWeekNumber("2026-08-03", "2026-08-02"), undefined, "future programmes never expose a fabricated positive week number");
 }
 
 {

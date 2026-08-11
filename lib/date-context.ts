@@ -1,9 +1,11 @@
-import { AppState, BodyMetric, WorkoutSession, WorkoutTemplate } from "@/lib/types";
-import { activeProgrammeTemplates } from "@/lib/programme";
+import { AppState, BodyMetric, Programme, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import { activeProgramme, activeProgrammeTemplates } from "@/lib/programme";
 
 export type ViewingDateMode = "today" | "past" | "future";
 
-export const programmeStartDate = "2026-05-24";
+/** Compatibility boundary for legacy programmes that predate Programme.startDate. */
+export const LEGACY_PROGRAMME_START_DATE = "2026-05-24";
+export const programmeStartDate = LEGACY_PROGRAMME_START_DATE;
 
 export function localDateKey(date = new Date()): string {
   return [
@@ -16,6 +18,24 @@ export function localDateKey(date = new Date()): string {
 export function parseLocalDate(value: string): Date {
   const [year, month, day] = value.split("-").map(Number);
   return new Date(year, month - 1, day, 12);
+}
+
+/** Programmes use local date-only boundaries; legacy programmes retain the original seed boundary. */
+export function resolvedProgrammeStartDate(programme?: Pick<Programme, "startDate">): string {
+  return programme?.startDate || LEGACY_PROGRAMME_START_DATE;
+}
+
+export function programmeWeekNumber(startDate: string, date: string): number | undefined {
+  const ordinal = (value: string) => {
+    const [year, month, day] = value.split("-").map(Number);
+    return Date.UTC(year, month - 1, day);
+  };
+  const days = Math.floor((ordinal(date) - ordinal(startDate)) / (24 * 60 * 60 * 1000));
+  return days < 0 ? undefined : Math.floor(days / 7) + 1;
+}
+
+export function isRequiredWorkout(template: WorkoutTemplate): boolean {
+  return !template.optional;
 }
 
 export function viewingDateMode(viewedDate: string, today = new Date()): ViewingDateMode {
@@ -79,28 +99,41 @@ export function completedTemplateSessionCount(
 export function weekSessionSummary(
   templates: WorkoutTemplate[],
   sessions: WorkoutSession[],
-  date: string
+  date: string,
+  programmeStart?: string
 ): { completed: number; planned: number } {
   const { start, end } = localWeekBounds(date);
-  const completed = completedTemplateSessionCount(sessions, templates, start, end);
-  return { completed, planned: templates.length };
+  const applicableStart = programmeStart && programmeStart > start ? programmeStart : start;
+  const required = templates.filter((template) => isRequiredWorkout(template) && scheduledDateForWeek(start, template) >= applicableStart);
+  const completed = applicableStart > end ? 0 : completedTemplateSessionCount(sessions, required, applicableStart, end);
+  return { completed, planned: required.length };
 }
 
 export function workoutConsistency(state: Pick<AppState, "programmes" | "activeProgrammeId" | "sessions" | "settings"> & { templates?: WorkoutTemplate[] }, today = new Date()): number {
+  const programme = activeProgramme(state);
   const templates = activeProgrammeTemplates(state);
   const current = localDateKey(today);
   const end = current < state.settings.targetDate ? current : state.settings.targetDate;
-  if (end < programmeStartDate) return 0;
+  const startDate = resolvedProgrammeStartDate(programme);
+  if (end < startDate) return 0;
   let planned = 0;
-  const cursor = parseLocalDate(programmeStartDate);
+  const cursor = parseLocalDate(startDate);
   const finalDate = parseLocalDate(end);
   while (cursor <= finalDate) {
-    if (templateForDate(templates, localDateKey(cursor))) planned += 1;
+    const template = templateForDate(templates, localDateKey(cursor));
+    if (template && isRequiredWorkout(template)) planned += 1;
     cursor.setDate(cursor.getDate() + 1);
   }
   if (!planned) return 0;
-  const completed = completedTemplateSessionCount(state.sessions, templates, programmeStartDate, end);
+  const completed = completedTemplateSessionCount(state.sessions, templates.filter(isRequiredWorkout), startDate, end);
   return Math.min(100, Math.round((completed / planned) * 100));
+}
+
+function scheduledDateForWeek(weekStart: string, template: WorkoutTemplate): string {
+  const offset = (["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const).indexOf(template.day);
+  const date = parseLocalDate(weekStart);
+  date.setDate(date.getDate() + offset);
+  return localDateKey(date);
 }
 
 export function shouldShowCheckInReminder(metrics: BodyMetric[], today = new Date()): boolean {

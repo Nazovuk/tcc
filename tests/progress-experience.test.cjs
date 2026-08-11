@@ -42,8 +42,55 @@ assert.equal(consistency.current.status, "In Progress", "future sessions are not
 assert.equal(consistency.weeks.length, 8, "consistency detail is bounded to eight weeks");
 assert.equal(consistency.hasActiveProgramme, true);
 assert.equal(programmeConsistencyOverview({ ...base, activeProgrammeId: undefined }, new Date(2026, 6, 30, 12)).hasActiveProgramme, false, "consistency requires an explicit active programme");
+assert.equal(programmeConsistencyOverview({ ...base, programmes: [{ ...base.programmes[0], archived: true }] }, new Date(2026, 6, 30, 12)).hasActiveProgramme, false, "archived programmes do not drive active consistency");
 const fourWeekSessions = ["2026-06-29", "2026-07-06", "2026-07-13", "2026-07-20"].map((date, index) => ({ id: `week-${index}`, templateId: "upper-strength", date, completed: true, readiness: {}, results: [] }));
 assert.equal(programmeConsistencyOverview({ ...base, sessions: fourWeekSessions }, new Date(2026, 6, 30, 12)).fourWeekPercentage, 20, "four completed weeks aggregate required-workout completion without counting optional sessions");
+
+{
+  const futureProgramme = { ...base.programmes[0], id: "future", startDate: "2026-08-10" };
+  const future = programmeConsistencyOverview({ ...base, programmes: [futureProgramme], activeProgrammeId: futureProgramme.id }, new Date(2026, 7, 5, 12));
+  assert.equal(future.hasStarted, false, "future programme consistency remains semantically unavailable");
+  assert.equal(future.current, undefined, "future programme does not create a current missed week");
+  assert.equal(future.weeks.length, 0, "future programme does not render pre-start history");
+}
+
+{
+  const youngProgramme = { ...base.programmes[0], id: "young", startDate: "2026-07-20" };
+  const young = programmeConsistencyOverview({ ...base, programmes: [youngProgramme], activeProgrammeId: youngProgramme.id }, new Date(2026, 7, 5, 12));
+  assert.equal(young.weeks.length, 3, "a young programme only lists applicable programme weeks");
+  assert.equal(young.weeks.at(-1).start, "2026-07-20", "the first partial programme week is retained without pre-start sessions");
+}
+
+{
+  const templates = [...workoutTemplates.slice(0, 4), { ...workoutTemplates[4], optional: true }];
+  const optionalProgramme = { ...base.programmes[0], id: "optional-programme", startDate: "2026-08-03", templates };
+  const optionalSessions = [
+    ...templates.slice(0, 4).map((template, index) => ({ id: `required-${index}`, templateId: template.id, date: `2026-08-0${3 + index}`, completed: true, readiness: {}, results: [] })),
+    { id: "optional", templateId: templates[4].id, date: "2026-08-08", completed: true, readiness: {}, results: [] }
+  ];
+  const overview = programmeConsistencyOverview({ ...base, programmes: [optionalProgramme], activeProgrammeId: optionalProgramme.id, sessions: optionalSessions }, new Date(2026, 7, 9, 12));
+  assert.equal(overview.current.completedRequired, 4);
+  assert.equal(overview.current.scheduledRequired, 4);
+  assert.equal(overview.current.optionalCompleted, 1, "optional work remains visible outside the required completion rate");
+}
+
+{
+  const programmeA = { ...base.programmes[0], id: "programme-a", startDate: "2026-05-24" };
+  const programmeB = { ...base.programmes[0], id: "programme-b", startDate: "2026-08-03", templates: workoutTemplates.map((template) => ({ ...template, id: `programme-b-${template.id}` })) };
+  const stateForSwitching = {
+    ...base,
+    programmes: [programmeA, programmeB],
+    activeProgrammeId: programmeA.id,
+    sessions: [{ id: "a-session", templateId: "upper-strength", date: "2026-08-03", completed: true, readiness: {}, results: [] }]
+  };
+  const before = JSON.stringify({ sessions: stateForSwitching.sessions, progression: stateForSwitching.progression });
+  const forA = programmeConsistencyOverview(stateForSwitching, new Date(2026, 7, 5, 12));
+  const forB = programmeConsistencyOverview({ ...stateForSwitching, activeProgrammeId: programmeB.id }, new Date(2026, 7, 5, 12));
+  assert.equal(forA.current.completedRequired, 1);
+  assert.equal(forB.current.completedRequired, 0, "switching programmes isolates required completion by programme template identity");
+  assert.equal(forB.weeks.at(-1).start, "2026-08-03", "programme B history never reaches before its own start date");
+  assert.equal(JSON.stringify({ sessions: stateForSwitching.sessions, progression: stateForSwitching.progression }), before, "programme switching calculations do not mutate history or progression");
+}
 
 const bench = workoutTemplates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "bench-press");
 const strength = strengthOverview({ ...base, sessions: [

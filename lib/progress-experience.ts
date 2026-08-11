@@ -1,5 +1,5 @@
 import { bodyMetricTimeline } from "@/lib/body-timeline";
-import { completedTemplateSessionCount, localDateKey, parseLocalDate, templateForDate } from "@/lib/date-context";
+import { completedTemplateSessionCount, isRequiredWorkout, localDateKey, parseLocalDate, resolvedProgrammeStartDate, templateForDate } from "@/lib/date-context";
 import { buildStrengthDashboardData, strengthAnalyticsExercises, strengthStatusForExercise } from "@/lib/strength-progress";
 import type { AppState, WorkoutTemplate } from "@/lib/types";
 
@@ -51,7 +51,7 @@ export function strengthOverview(state: AppState, templates: WorkoutTemplate[], 
 }
 
 export type ConsistencyWeek = { start: string; end: string; completedRequired: number; scheduledRequired: number; optionalCompleted: number; percentage?: number; status: "Complete" | "In Progress" | "Missed" };
-export type ConsistencyOverview = { current?: ConsistencyWeek; recentCompletedWeeks: ConsistencyWeek[]; fourWeekPercentage?: number; weeks: ConsistencyWeek[]; hasActiveProgramme: boolean };
+export type ConsistencyOverview = { current?: ConsistencyWeek; recentCompletedWeeks: ConsistencyWeek[]; fourWeekPercentage?: number; weeks: ConsistencyWeek[]; hasActiveProgramme: boolean; hasStarted: boolean; programmeStartDate?: string };
 
 function mondayFor(date: Date): Date {
   const result = new Date(date);
@@ -66,15 +66,16 @@ function addDays(date: Date, days: number): Date {
   return result;
 }
 
-function weekConsistency(templates: WorkoutTemplate[], state: AppState, start: string, today: string): ConsistencyWeek {
+function weekConsistency(templates: WorkoutTemplate[], state: AppState, start: string, today: string, programmeStartDate: string): ConsistencyWeek {
   const end = localDateKey(addDays(parseLocalDate(start), 6));
   const dueEnd = end > today ? today : end;
-  const required = templates.filter((template) => !template.optional);
-  const optional = templates.filter((template) => template.optional);
-  const completedFor = (list: WorkoutTemplate[]) => completedTemplateSessionCount(state.sessions, list, start, dueEnd);
+  const applicableStart = start < programmeStartDate ? programmeStartDate : start;
+  const required = templates.filter(isRequiredWorkout);
+  const optional = templates.filter((template) => !isRequiredWorkout(template));
+  const completedFor = (list: WorkoutTemplate[]) => applicableStart > dueEnd ? 0 : completedTemplateSessionCount(state.sessions, list, applicableStart, dueEnd);
   const scheduledRequired = required.filter((template) => {
     const date = localDateKey(addDays(parseLocalDate(start), (["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const).indexOf(template.day)));
-    return date <= dueEnd && templateForDate(required, date)?.id === template.id;
+    return date >= programmeStartDate && date <= dueEnd && templateForDate(required, date)?.id === template.id;
   }).length;
   const completedRequired = completedFor(required);
   const optionalCompleted = completedFor(optional);
@@ -85,13 +86,17 @@ function weekConsistency(templates: WorkoutTemplate[], state: AppState, start: s
 
 /** Consistency uses only an explicitly selected active programme; rest days never create scheduled work. */
 export function programmeConsistencyOverview(state: AppState, todayDate = new Date()): ConsistencyOverview {
-  const programme = state.programmes.find((item) => item.id === state.activeProgrammeId);
-  if (!programme) return { hasActiveProgramme: false, recentCompletedWeeks: [], weeks: [] };
+  const programme = state.programmes.find((item) => item.id === state.activeProgrammeId && !item.archived);
+  if (!programme) return { hasActiveProgramme: false, hasStarted: false, recentCompletedWeeks: [], weeks: [] };
   const today = localDateKey(todayDate);
+  const programmeStartDate = resolvedProgrammeStartDate(programme);
+  const hasStarted = today >= programmeStartDate;
   const currentMonday = mondayFor(todayDate);
-  const weeks = Array.from({ length: 8 }, (_, index) => localDateKey(addDays(currentMonday, -7 * index))).map((start) => weekConsistency(programme.templates, state, start, today));
+  const weeks = Array.from({ length: 8 }, (_, index) => localDateKey(addDays(currentMonday, -7 * index)))
+    .filter((start) => localDateKey(addDays(parseLocalDate(start), 6)) >= programmeStartDate)
+    .map((start) => weekConsistency(programme.templates, state, start, today, programmeStartDate));
   const completedWeeks = weeks.filter((week) => week.end < today && week.scheduledRequired > 0).slice(0, 4);
   const scheduled = completedWeeks.reduce((total, week) => total + week.scheduledRequired, 0);
   const completed = completedWeeks.reduce((total, week) => total + week.completedRequired, 0);
-  return { hasActiveProgramme: true, current: weeks[0], recentCompletedWeeks: completedWeeks, fourWeekPercentage: scheduled ? Math.round((completed / scheduled) * 100) : undefined, weeks };
+  return { hasActiveProgramme: true, hasStarted, programmeStartDate, current: hasStarted ? weeks[0] : undefined, recentCompletedWeeks: completedWeeks, fourWeekPercentage: scheduled ? Math.round((completed / scheduled) * 100) : undefined, weeks };
 }

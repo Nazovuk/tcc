@@ -35,6 +35,8 @@ This document is the canonical source of truth for stable TCC product semantics.
 - Switching to an available programme is explicit and is blocked while today's active-programme workout has recorded results but remains incomplete. The switch may recalculate current-week consistency, but it never rewrites completed sessions.
 - Only non-active programmes may be archived. Restore returns an archived programme to Available and never activates it automatically.
 - A first programme becomes active when created. Additional programmes remain Available until the user explicitly chooses to use one.
+- Plan and Consistency use the active programme's date-only `startDate` as their temporal boundary. Dates before that boundary never count as programme weeks, required-workout misses or adherence denominator. Legacy programmes without a start date retain the fixed legacy compatibility boundary without mutating canonical programme data.
+- Optional workouts are retained as history but excluded from required Plan completion and Consistency adherence.
 
 ## Equipment and Load Display
 
