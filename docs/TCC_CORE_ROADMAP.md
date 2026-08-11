@@ -1,76 +1,68 @@
 # TCC Core Roadmap
 
-## 1. User Profile, Equipment Profiles and Initial Assessment
-- Status: In Progress
-- Scope: Persistent profile, unit preferences, equipment environments, baseline body assessment, and programme-context links.
-- Dependencies: Existing `AppState`, `BodyMetric`, local persistence and cloud-state payload compatibility.
-- Acceptance criteria: Profile and baseline create canonical persisted data; Home and Gym profiles support user-specific constraints; legacy state remains intact.
-- Implemented files: `lib/types.ts`, `lib/state-migration.ts`, `app/page.tsx` (Phase 1A schema and migration).
-- Tests: Existing body lifecycle, state migration, progression and Strength selector tests; Phase 1-focused tests pending.
-- Known limitations: Phase 1B UI and baseline workflow are not implemented. Existing programme `maximumWeightKg` remains occurrence metadata.
-- Next action: Phase 1B Settings profile/equipment editors and idempotent initial BodyMetric assessment.
+This document describes the current TCC product foundation and the remaining
+deliberate follow-up work. Product semantics are defined by
+`docs/TCC_PRODUCT_RULES.md`; the historical system review remains in
+`docs/TCC_SYSTEM_AUDIT.md` and is not current product truth.
 
-### Sprint 2 - Profile Editor
-- Planning: Complete
-- Implementation: Complete
-- Validation: Complete
-- Release: Complete
-- Next sprint: Sprint 3 - Units Editor (Planning)
+## Current Product State
 
-## Source Of Truth
+| Area | Status | Current implementation | Release note |
+|---|---|---|---|
+| Profile | Done | Canonical user profile with responsive Settings editor and avatar support. | Owner production smoke remains part of release closure. |
+| Units | Done | Metric canonical storage with effective kg/lb and cm/in display preferences. | No separate unit system is introduced. |
+| Initial Assessment / baseline | Done | Canonical `AppState.initialAssessment`, separate from dated body check-ins and used as historical baseline. | Cloud coverage is an independent domain. |
+| Equipment environments | Done | Canonical reusable equipment profiles with Settings management and programme/template references. | Manufacturer-specific catalogues are deferred. |
+| Programme management | Done | Canonical multi-programme library, setup, exercise/day configuration, stable IDs and review/save flow. | Hard delete and activation history remain deferred. |
+| Programme lifecycle | Done | Explicit active programme, switch, archive and restore safeguards; inactive history remains resolvable. | Controlled two-device convergence still requires owner QA. |
+| Body and check-ins | Done | Baseline, dated check-ins, measurement history, private progress-photo metadata and Body management flows. | Physical camera/private-photo QA remains a release gate. |
+| Analytics | Done | Strength, Body, Volume and Consistency interpretation surfaces use canonical history and programme boundaries. | Standalone Volume surface is deferred. |
+| Cloud Sync | Done | Authenticated server-backed state, domain revisions, RPC mutation boundary, queue replay and tombstone protection. | Two-device scenarios need explicit owner verification. |
+| Google Health | Done | Web-first OAuth connection, encrypted server-side refresh token, authenticated v4 sync and stored normalized health snapshots. | Device and reconnect QA remains outstanding where not performed. |
+| AI Coach | Done | Consent-gated, provider-neutral, grounded V1 reports with private persistence, provenance, stale/current gating and cache behavior. | No background generation; owner should verify the existing production account without Analyse Again. |
+| Weekly Coach | Done | Today projection of only the latest valid, current, persisted, provider-origin report. | Stale reports remain history-visible but do not project advice. |
+| Cross-device persistence | Done | Cloud state and append-only records preserve domain ownership, stable IDs, history and conflict handling. | Controlled same-account two-device QA remains a closure activity. |
+
+## Canonical Ownership
+
 | Data | Canonical owner |
 |---|---|
-| User profile | TCC |
-| Equipment profiles | TCC |
-| Programme | TCC |
-| Workout logs | TCC |
-| Exercise history | TCC |
-| Progression state | TCC |
-| Body measurements | TCC |
-| Progress photos | TCC |
-| Steps | Health Connect in Phase 3 |
-| Sleep | Health Connect in Phase 3 |
-| Heart rate | Health Connect in Phase 3 |
-| Active and total calories | Reconciled health-data layer in Phases 3–4 |
+| User profile and units | TCC `AppState` / profile domain |
+| Equipment profiles | TCC `AppState.equipmentProfiles` / equipment domain |
+| Programmes and templates | TCC `AppState.programmes[]` and `activeProgrammeId` |
+| Workout logs and exercise results | Canonical sessions/results with stable client identities |
+| Progression | TCC `AppState.progression`, reconciled from completed history |
+| Initial Assessment | TCC `AppState.initialAssessment` |
+| Ongoing body check-ins | TCC `AppState.bodyMeasurements` and canonical body rows |
+| Progress photos | Body check-in photo metadata; private photo access is server-controlled where enabled |
+| Google Health observations | Server-managed Google Health tables; never silently overwrite TCC-owned measurements |
+| AI Coach reports | Private `public.ai_coach_reports` rows plus bounded browser cache |
 
-Internal equipment load constraints and profile height use kilograms and centimetres. Future imported records retain source metadata and never silently overwrite manual records.
+## Deferred / Future
 
-## 2. Programme Management and Programme Builder
-- Status: In Progress
-- Scope: Canonical multi-programme creation/editing, exercise occurrences, training-context links and lifecycle integrity.
-- Dependencies: Phase 1 equipment profiles and canonical exercise/context model.
-- Acceptance criteria: Build, switch, archive, restore and safely assign equipment contexts without rewriting history.
-- Implemented files: `lib/types.ts`, `lib/programme.ts`, `lib/history-continuity.ts`, `lib/cloud-sync.ts`, `components/programme-library.tsx`, `components/programme-hub.tsx`, `app/page.tsx`.
-- Tests: Programme foundation, library, lifecycle integrity, history continuity, Cloud Sync and Progress experience coverage.
-- Known limitations: Hard delete, AI workout provenance and activation-history semantics remain deferred. Historical-only Volume records without canonical muscle/set metadata remain conservatively unresolved rather than inferred.
-- Next action: Validate controlled multi-device switch/archive/restore convergence while preserving cross-programme historical analytics.
+These are intentional follow-ups, not missing foundations for the current V1.1
+scope:
 
-## 3. Google Health Connect integration and health-data reconciliation
-- Status: Not Started
-- Scope: Authenticated health ingestion, source precedence and reconciliation.
-- Dependencies: Phase 1 user profile, units and consent model.
-- Acceptance criteria: Health records reconcile without overwriting canonical training/body history.
-- Implemented files: None.
-- Tests: None.
-- Known limitations: No health data integration is active.
-- Next action: Establish data consent and reconciliation contract after Phase 2.
+- hard delete for programmes and other retained historical domains;
+- activation-history semantics and richer lifecycle history;
+- a standalone Volume analytics surface;
+- manufacturer-specific equipment libraries and exact catalogue metadata;
+- a broader readiness/recovery model and additional health interpretation;
+- broader AI Coach, Visual Progress and adaptive-programming expansion;
+- background health/AI generation and autonomous programme changes.
 
-## 4. Today 2.0 with unified real daily activity and training data
-- Status: Not Started
-- Scope: Daily training, activity and recovery summary.
-- Dependencies: Phase 3 reconciliation.
-- Acceptance criteria: Today shows real unified data while preserving workout execution.
-- Implemented files: None.
-- Tests: None.
-- Known limitations: Today is workout-led only.
-- Next action: Design after Phase 3 data is available.
+## Release Closure Work
 
-## 5. AI Coach using training, body, activity and recovery data
-- Status: Not Started
-- Scope: Contextual coaching insights and safety boundaries.
-- Dependencies: Phases 1-4.
-- Acceptance criteria: Insights use persisted, consented data with transparent provenance.
-- Implemented files: Existing AI Coach foundation only.
-- Tests: Existing AI Coach foundation tests only.
-- Known limitations: No unified context inputs.
-- Next action: Define insight contracts after real data foundations are validated.
+The remaining closure work is verification rather than new product behavior:
+
+- authenticated owner production smoke across Today, Plan, Progress, Body and Settings;
+- real iOS Safari/PWA and Android Chrome QA, including safe areas, camera input and session retention;
+- OAuth/session recovery checks without exposing credentials;
+- private-photo access/upload checks using disposable QA media;
+- bounded same-account two-device Cloud Sync scenarios, including stale-domain and tombstone cases;
+- safe backup/restore smoke in a disposable or recoverable environment;
+- final security/privacy confirmation for RLS, RPC grants, server-only credentials and private media.
+
+The automated Playwright suite is Chromium-based and cannot substitute for
+those physical-device and authenticated-account checks. No V1.2 feature work
+should begin as part of this closure activity.
