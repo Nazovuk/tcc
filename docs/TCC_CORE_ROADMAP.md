@@ -42,8 +42,8 @@ Internal equipment load constraints and profile height use kilograms and centime
 - Acceptance criteria: Build, switch, archive, restore and safely assign equipment contexts without rewriting history.
 - Implemented files: `lib/types.ts`, `lib/programme.ts`, `lib/history-continuity.ts`, `lib/cloud-sync.ts`, `components/programme-library.tsx`, `components/programme-hub.tsx`, `app/page.tsx`.
 - Tests: Programme foundation, library, lifecycle integrity, history continuity, Cloud Sync and Progress experience coverage.
-- Known limitations: Hard delete is intentionally deferred. Inactive-programme Strength history, inactive Volume Audit resolution, AI workout provenance and activation-history semantics remain deferred.
-- Next action: Validate multi-device switch/archive/restore convergence without expanding inactive historical analytics.
+- Known limitations: Hard delete, AI workout provenance and activation-history semantics remain deferred. Historical-only Volume records without canonical muscle/set metadata remain conservatively unresolved rather than inferred.
+- Next action: Validate controlled multi-device switch/archive/restore convergence while preserving cross-programme historical analytics.
 
 ## 3. Google Health Connect integration and health-data reconciliation
 - Status: Not Started

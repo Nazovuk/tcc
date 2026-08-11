@@ -25,6 +25,11 @@ function programmeTemplates(state: { programmes?: { id: string; archived: boolea
   return active?.templates || (!programmes.length ? state.templates || [] : []);
 }
 
+function allProgrammeTemplates(state: { programmes?: { templates: WorkoutTemplate[] }[]; templates?: WorkoutTemplate[] }): WorkoutTemplate[] {
+  const programmes = state.programmes || [];
+  return programmes.length ? programmes.flatMap((programme) => programme.templates) : state.templates || [];
+}
+
 export function getDayKey(date = new Date()): DayKey {
   return dayKeys[date.getDay()];
 }
@@ -730,7 +735,18 @@ export function exerciseContributions(exercise: Exercise): Partial<Record<Muscle
 }
 
 function exerciseIndex(templates: WorkoutTemplate[]): Map<string, Exercise> {
-  return new Map(templates.flatMap((template) => template.exercises.map((exercise) => [exercise.id, exercise])));
+  const candidates = new Map<string, Exercise>();
+  const ambiguous = new Set<string>();
+  templates.forEach((template) => template.exercises.forEach((exercise) => {
+    if (ambiguous.has(exercise.id)) return;
+    if (candidates.has(exercise.id)) {
+      candidates.delete(exercise.id);
+      ambiguous.add(exercise.id);
+      return;
+    }
+    candidates.set(exercise.id, exercise);
+  }));
+  return candidates;
 }
 
 function countableCompletedSets(exercise: Exercise, status: ExerciseSessionResult["status"]): number {
@@ -770,9 +786,10 @@ function remainingScheduledMuscles(state: Pick<AppState, "programmes" | "activeP
 
 export function volumeAudit(state: Pick<AppState, "programmes" | "activeProgrammeId" | "sessions">, today = new Date()): VolumeAuditItem[] {
   const templates = programmeTemplates(state);
+  const historicalTemplates = allProgrammeTemplates(state);
   const { start, end } = localWeekBounds(today);
   const todayKey = isoDate(today);
-  const exercises = exerciseIndex(templates);
+  const exercises = exerciseIndex(historicalTemplates);
   const plannedDirect = emptyVolumeMap();
   const completedDirect = emptyVolumeMap();
   const completedIndirect = emptyVolumeMap();

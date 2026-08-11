@@ -153,6 +153,43 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("inactive and archived programme Strength history remains selectable", async ({ page }) => {
+    const historicalState = structuredClone(establishedState);
+    const archivedExercise = { ...historicalState.templates[0].exercises[0], id: "e2e-archived-press", name: "Archived Press" };
+    const archivedProgramme = {
+      id: "e2e-programme-archived-history",
+      name: "Archived History Programme",
+      createdAt: "2026-05-01T00:00:00.000Z",
+      updatedAt: "2026-05-01T00:00:00.000Z",
+      archived: true,
+      version: 1,
+      templates: [{ ...historicalState.templates[0], id: "e2e-archived-template", title: "Archived Strength", exercises: [archivedExercise] }]
+    };
+    const activeProgramme = { ...archivedProgramme, id: "e2e-programme-active-empty", name: "Current Programme", archived: false, templates: [] };
+    const archivedResults = [
+      { id: "e2e-archived-session-one", date: "2026-07-01", load: 60 },
+      { id: "e2e-archived-session-two", date: "2026-07-08", load: 62.5 }
+    ].map(({ id, date, load }) => ({
+      id,
+      templateId: archivedProgramme.templates[0].id,
+      date,
+      readiness: { sleep: "good" as const, energy: "normal" as const, jointPain: false },
+      completed: true,
+      results: [{ exerciseId: archivedExercise.id, exerciseName: archivedExercise.name, status: "done" as const, completedAt: `${date}T08:00:00.000Z`, targetWeightKg: load, attemptedWeightKg: load, completedWeightKg: load, nextWeightKg: load, calories: 100 }]
+    }));
+    await installBrowserFixture(page, { ...historicalState, programmes: [archivedProgramme, activeProgramme], activeProgrammeId: activeProgramme.id, sessions: archivedResults });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("tab", { name: "Strength" }).click();
+
+    await expect(page.getByRole("button", { name: "Archived Press" })).toBeVisible();
+    await expect(page.getByText("62.5 kg", { exact: true }).first()).toBeVisible();
+    await page.getByRole("tab", { name: "History" }).click();
+    await expect(page.getByText("8 Jul 2026", { exact: true })).toBeVisible();
+    await expect(page.getByText("1 Jul 2026", { exact: true })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("programme mode is editable and persists through the existing setup flow", async ({ page }) => {
     await installBrowserFixture(page);
     await page.goto("/");

@@ -1,6 +1,6 @@
 import { canonicalExerciseId, canonicaliseSessions } from "@/lib/history-continuity";
 import { attemptedWorkingWeight, completedWorkingWeight, isAutomaticDeloadActive, isStrengthTrackable } from "@/lib/training";
-import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, WorkoutTemplate } from "@/lib/types";
+import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, Programme, WorkoutTemplate } from "@/lib/types";
 
 export type StrengthStatus = "Progressing" | "Holding" | "Recovery" | "Deload" | "Plateau Watch";
 
@@ -66,6 +66,80 @@ export function strengthSelectorExercises(templates: WorkoutTemplate[]): Strengt
   });
 }
 
+export type StrengthAnalyticsExercise = {
+  id: string;
+  name: string;
+  canonicalExercise?: Exercise;
+  contextLabels: string[];
+  historicalOnly: boolean;
+};
+
+/**
+ * Historical Strength uses every canonical programme, including archived ones,
+ * plus stable result identities that outlived their authored programme.
+ */
+export function strengthAnalyticsExercises(
+  programmes: Array<Pick<Programme, "id" | "name" | "templates">>,
+  sessions: AppState["sessions"],
+  fallbackTemplates: WorkoutTemplate[] = []
+): StrengthAnalyticsExercise[] {
+  const templates = programmes.length ? programmes.flatMap((programme) => programme.templates) : fallbackTemplates;
+  const authoredExercises = templates.flatMap((template) => template.exercises);
+  const catalogue = new Map<string, StrengthAnalyticsExercise>();
+  const ambiguousIds = new Set<string>();
+
+  if (programmes.length) {
+    programmes.forEach((programme) => programme.templates.forEach((template) => template.exercises.forEach((exercise) => {
+      if (!exercise.id?.trim() || !isStrengthTrackable(exercise)) return;
+      if (ambiguousIds.has(exercise.id)) return;
+      const existing = catalogue.get(exercise.id);
+      if (existing) {
+        catalogue.delete(exercise.id);
+        ambiguousIds.add(exercise.id);
+        return;
+      }
+      catalogue.set(exercise.id, { id: exercise.id, name: exercise.name, canonicalExercise: exercise, contextLabels: [`${programme.name} · ${template.title}`], historicalOnly: false });
+    })));
+  } else {
+    activeProgrammeExercises(templates).forEach((exercise) => {
+      catalogue.set(exercise.id, { id: exercise.id, name: exercise.name, canonicalExercise: exercise, contextLabels: [], historicalOnly: false });
+    });
+  }
+
+  canonicaliseSessions(sessions, templates).forEach((session) => session.results.forEach((result) => {
+    const canonicalId = canonicalExerciseId(result.exerciseId, result.exerciseName, authoredExercises);
+    const exerciseId = canonicalId || result.exerciseId?.trim();
+    const exerciseName = result.exerciseName?.trim();
+    if (!exerciseId || !exerciseName || ambiguousIds.has(exerciseId) || catalogue.has(exerciseId)) return;
+    if (attemptedWorkingWeight(result) <= 0 && completedWorkingWeight(result) <= 0) return;
+    catalogue.set(exerciseId, { id: exerciseId, name: exerciseName, contextLabels: [], historicalOnly: true });
+  }));
+
+  return Array.from(catalogue.values()).sort((a, b) => normalizedExerciseName(a.name).localeCompare(normalizedExerciseName(b.name)) || a.id.localeCompare(b.id));
+}
+
+export type StrengthAnalyticsSelectorExercise = { exercise: StrengthAnalyticsExercise; label: string; searchText: string };
+
+export function strengthAnalyticsSelectorExercises(exercises: StrengthAnalyticsExercise[]): StrengthAnalyticsSelectorExercise[] {
+  const nameCounts = new Map<string, number>();
+  exercises.forEach((exercise) => {
+    const key = normalizedExerciseName(exercise.name);
+    nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
+  });
+  const baseLabels = exercises.map((exercise) => {
+    const repeated = (nameCounts.get(normalizedExerciseName(exercise.name)) || 0) > 1;
+    const context = exercise.historicalOnly ? "Historical" : exercise.contextLabels.join(", ");
+    return repeated ? `${exercise.name} · ${context || exercise.id}` : exercise.name;
+  });
+  const labelCounts = new Map<string, number>();
+  baseLabels.forEach((label) => labelCounts.set(label, (labelCounts.get(label) || 0) + 1));
+  return exercises.map((exercise, index) => {
+    const baseLabel = baseLabels[index];
+    const label = (labelCounts.get(baseLabel) || 0) > 1 ? `${baseLabel} · ${exercise.id}` : baseLabel;
+    return { exercise, label, searchText: `${exercise.name} ${label}`.toLocaleLowerCase() };
+  });
+}
+
 function isSuccessfulResult(result: ExerciseSessionResult): boolean {
   return result.status === "done" || result.status === "tooEasy";
 }
@@ -89,7 +163,8 @@ export function strengthHistoryForExercise(
 
   for (const session of canonicaliseSessions(sessions, templates)) {
     for (const result of session.results) {
-      if (canonicalExerciseId(result.exerciseId, result.exerciseName, exercises) !== exerciseId) continue;
+      const resolvedId = canonicalExerciseId(result.exerciseId, result.exerciseName, exercises) || result.exerciseId?.trim();
+      if (resolvedId !== exerciseId) continue;
       const entry: StrengthHistoryEntry = {
         date: session.date,
         completedAt: result.completedAt || `${session.date}T12:00:00.000Z`,
@@ -153,7 +228,7 @@ export function buildStrengthDashboardData(
 
 /** Uses only persisted progression-engine state; no dashboard-specific statuses are invented. */
 export function strengthStatusForExercise(
-  exercise: Exercise,
+  _exercise: Exercise | undefined,
   progress: ExerciseProgressionState | undefined,
   today: string
 ): StrengthStatus {

@@ -3,7 +3,7 @@ require("./register-typescript.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { workoutTemplates } = require("../data/seed.ts");
-const { activeProgrammeExercises, buildStrengthDashboardData, strengthHistoryForExercise, strengthStatusForExercise } = require("../lib/strength-progress.ts");
+const { activeProgrammeExercises, buildStrengthDashboardData, strengthAnalyticsExercises, strengthAnalyticsSelectorExercises, strengthHistoryForExercise, strengthStatusForExercise } = require("../lib/strength-progress.ts");
 const { initialProgressionState } = require("../lib/training.ts");
 const { displayWeight, formatChartWeight, strengthChartDateLabelIndexes, strengthChartPlot, strengthChartScale, strengthTooltipPlacement } = require("../lib/strength-chart.ts");
 
@@ -117,6 +117,37 @@ const sessions = [
   const cardio = { ...bench, id: "walk", name: "Optional Light Walk", targetWeightKg: 0, type: "cardio", progressionRule: { incrementKg: 0 } };
   const eligible = activeProgrammeExercises([{ id: "one", day: "monday", title: "One", focus: "", exercises: [mobility, posture, cardio, loaded, manuallyHeld] }]);
   assert.deepEqual(eligible.map((exercise) => exercise.id), ["leg-press", "manual-bench"], "completed external loads remain visible in Strength even when their automatic progression is intentionally off");
+}
+
+{
+  const programmeAExercise = { ...bench, id: "programme-a-press", name: "Shared Press", targetWeightKg: 70 };
+  const programmeBExercise = { ...bench, id: "programme-b-press", name: "Shared Press", targetWeightKg: 40 };
+  const programmes = [
+    { id: "programme-a", name: "Programme A", archived: true, templates: [{ ...workoutTemplates[0], id: "template-a", exercises: [programmeAExercise] }] },
+    { id: "programme-b", name: "Programme B", archived: false, templates: [{ ...workoutTemplates[0], id: "template-b", exercises: [programmeBExercise] }] }
+  ];
+  const historicalOnlyResult = {
+    ...result({ date: "2026-07-08", status: "done", attempted: 32.5, completed: 32.5, next: 32.5 }),
+    exerciseId: "historical-only-press",
+    exerciseName: "Retired Press"
+  };
+  const historicalSessions = [
+    { id: "archived", templateId: "template-a", date: "2026-07-01", readiness: {}, completed: true, results: [{ ...result({ date: "2026-07-01", status: "done", attempted: 70, completed: 70, next: 72.5 }), exerciseId: programmeAExercise.id, exerciseName: programmeAExercise.name }] },
+    { id: "retired", templateId: "retired-template", date: "2026-07-08", readiness: {}, completed: true, results: [historicalOnlyResult] }
+  ];
+  const catalogue = strengthAnalyticsExercises(programmes, historicalSessions);
+  assert.deepEqual(catalogue.map((entry) => entry.id), ["historical-only-press", "programme-a-press", "programme-b-press"], "Strength combines every canonical programme with safe historical-only exercise identities");
+  assert.equal(catalogue.find((entry) => entry.id === programmeAExercise.id).historicalOnly, false, "archived programme exercises remain canonical analytics entries");
+  assert.equal(catalogue.find((entry) => entry.id === "historical-only-press").historicalOnly, true, "result-backed retired exercises remain historical-only");
+  const selector = strengthAnalyticsSelectorExercises(catalogue);
+  assert.equal(new Set(selector.filter((entry) => entry.exercise.name === "Shared Press").map((entry) => entry.label)).size, 2, "same-name exercises with distinct IDs receive distinct minimal labels");
+  assert.equal(buildStrengthDashboardData(historicalSessions, programmes.flatMap((programme) => programme.templates), programmeAExercise.id).history.length, 1, "archived programme history remains resolvable");
+  assert.equal(buildStrengthDashboardData(historicalSessions, programmes.flatMap((programme) => programme.templates), "historical-only-press").history.length, 1, "historical-only result metadata remains resolvable by stable ID");
+  const ambiguous = strengthAnalyticsExercises([
+    programmes[0],
+    { ...programmes[1], templates: [{ ...programmes[1].templates[0], exercises: [{ ...programmeBExercise, id: programmeAExercise.id }] }] }
+  ], historicalSessions);
+  assert.equal(ambiguous.some((entry) => entry.id === programmeAExercise.id), false, "ambiguous legacy ID collisions are not silently merged or assigned to the wrong authored exercise");
 }
 
 {

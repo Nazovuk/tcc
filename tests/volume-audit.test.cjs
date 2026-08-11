@@ -211,4 +211,23 @@ function scheduledSession(id, template, date, exercises = template.exercises) {
   assert.strictEqual(auditByGroup(changedProgrammeState, "chest").effectiveSets, 0);
 }
 
+{
+  const programmeA = { id: "programme-a", archived: true, templates: [{ ...monday, id: "programme-a-monday" }] };
+  const programmeB = { id: "programme-b", archived: false, templates: [{ ...thursday, id: "programme-b-thursday" }] };
+  const failedBench = result(monday.exercises[0], "failed");
+  failedBench.attemptedWeightKg = 72.5;
+  failedBench.completedWeightKg = 70;
+  const historicalSession = {
+    ...scheduledSession("programme-a-history", programmeA.templates[0], "2026-07-27", [monday.exercises[0]]),
+    results: [failedBench]
+  };
+  const base = { programmes: [programmeA, programmeB], sessions: [historicalSession] };
+  const activeA = auditByGroup({ ...base, activeProgrammeId: programmeA.id }, "chest");
+  const activeB = auditByGroup({ ...base, activeProgrammeId: programmeB.id }, "chest");
+  assert.strictEqual(activeB.completedDirectSets, monday.exercises[0].targetSets, "inactive/archived programme results resolve through all canonical programme templates");
+  assert.strictEqual(activeB.effectiveSets, activeA.effectiveSets, "completed historical volume is invariant when activeProgrammeId changes");
+  assert.strictEqual(activeB.weeklyFrequency, activeA.weeklyFrequency, "historical exposure remains invariant when activeProgrammeId changes");
+  assert.ok(activeB.contributingExercises.includes("Bench Press"), "failed prescribed targets retain their performed-work contributor identity after switching");
+}
+
 console.log("volume audit tests passed");

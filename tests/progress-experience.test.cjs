@@ -52,6 +52,21 @@ const strength = strengthOverview({ ...base, sessions: [
 ] }, workoutTemplates, "2026-07-30");
 assert.equal(strength.improving, 1, "strength summary uses successful completed loads only");
 assert.equal(strength.strongestImprovement.name, "Bench Press");
+const inactiveProgramme = { id: "inactive-programme", name: "Inactive Programme", createdAt: "2026-06-01T00:00:00.000Z", updatedAt: "2026-06-01T00:00:00.000Z", version: 1, archived: false, templates: [] };
+const crossProgrammeState = { ...base, programmes: [...base.programmes, inactiveProgramme], sessions: [
+  { id: "strength-one", templateId: "upper-strength", date: "2026-07-06", completed: true, readiness: {}, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-07-06T12:00:00.000Z", targetWeightKg: 70, completedWeightKg: 70, nextWeightKg: 70, calories: 1 }] },
+  { id: "strength-two", templateId: "upper-strength", date: "2026-07-13", completed: true, readiness: {}, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-07-13T12:00:00.000Z", targetWeightKg: 72.5, completedWeightKg: 72.5, nextWeightKg: 72.5, calories: 1 }] }
+] };
+assert.deepEqual(
+  strengthOverview({ ...crossProgrammeState, activeProgrammeId: "programme" }, workoutTemplates, "2026-07-30"),
+  strengthOverview({ ...crossProgrammeState, activeProgrammeId: inactiveProgramme.id }, workoutTemplates, "2026-07-30"),
+  "historical Strength summary is invariant when only activeProgrammeId changes"
+);
+assert.notEqual(
+  programmeConsistencyOverview({ ...crossProgrammeState, activeProgrammeId: "programme" }, new Date(2026, 6, 30, 12)).current.scheduledRequired,
+  programmeConsistencyOverview({ ...crossProgrammeState, activeProgrammeId: inactiveProgramme.id }, new Date(2026, 6, 30, 12)).current.scheduledRequired,
+  "Consistency remains deliberately scoped to the current active programme"
+);
 
 const dashboard = fs.readFileSync("components/strength-progress-dashboard.tsx", "utf8");
 assert.match(dashboard, /\["overview", "strength", "body", "consistency"\]/, "detail navigation includes the four Progress views");

@@ -1,6 +1,6 @@
 import { bodyMetricTimeline } from "@/lib/body-timeline";
 import { completedTemplateSessionCount, localDateKey, parseLocalDate, templateForDate } from "@/lib/date-context";
-import { activeProgrammeExercises, buildStrengthDashboardData, strengthStatusForExercise } from "@/lib/strength-progress";
+import { buildStrengthDashboardData, strengthAnalyticsExercises, strengthStatusForExercise } from "@/lib/strength-progress";
 import type { AppState, WorkoutTemplate } from "@/lib/types";
 
 export type BodyTrendMetric = "weight" | "waist" | "bodyFat";
@@ -30,14 +30,14 @@ export type StrengthOverview = {
 
 export function strengthOverview(state: AppState, templates: WorkoutTemplate[], today: string): StrengthOverview {
   const summary: StrengthOverview = { improving: 0, holding: 0, attention: 0, comparableExercises: 0 };
-  activeProgrammeExercises(templates).forEach((exercise) => {
+  strengthAnalyticsExercises(state.programmes, state.sessions, templates).forEach((exercise) => {
     const data = buildStrengthDashboardData(state.sessions, templates, exercise.id);
     const latest = data.successfulHistory.at(-1);
     const previous = data.successfulHistory.at(-2);
     if (!latest || !previous) return;
     summary.comparableExercises += 1;
     const changeKg = Number((latest.completedWeightKg - previous.completedWeightKg).toFixed(2));
-    const status = strengthStatusForExercise(exercise, state.progression[exercise.id], today);
+    const status = strengthStatusForExercise(exercise.canonicalExercise, state.progression[exercise.id], today);
     if (changeKg > 0) {
       summary.improving += 1;
       if (!summary.strongestImprovement || changeKg > summary.strongestImprovement.changeKg) summary.strongestImprovement = { name: exercise.name, changeKg };

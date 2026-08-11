@@ -56,6 +56,9 @@ Normal use must remain low-friction. Users must not be required to complete a co
 - `Body` is management and input. It owns baseline, targets, check-ins, measurement entry, edit/delete and progress-photo management.
 - `Progress -> Body` is analytics and interpretation. It owns trends, comparisons, recent check-in interpretation and Visual Progress comparison.
 - Progress must not duplicate Body management architecture.
+- Historical Strength and completed Volume analytics resolve across every canonical programme, including inactive and archived programmes. Switching, archiving or restoring a programme does not hide or rewrite completed workout meaning.
+- Strength history uses stable exercise IDs and may retain a result-backed historical-only exercise when its stored ID, name and load data are sufficient. Distinct IDs are never merged because their display names match.
+- Consistency remains a current-schedule metric scoped only to the explicitly active programme; it is not an all-programme historical aggregate.
 
 ## Visual Progress
 
