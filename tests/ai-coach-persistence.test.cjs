@@ -35,7 +35,7 @@ function providerReport(id = "report-a", generatedAt = "2026-08-08T16:50:35.313Z
     provider: "gemini",
     model: "gemini-3.6-flash",
     promptId: "ai-coach-weekly-report",
-    promptVersion: 8,
+    promptVersion: 9,
     schemaVersion: 4
   };
 }

@@ -15,6 +15,7 @@ const {
   isAICoachReportContent,
   normalizeAICoachState,
   latestAICoachReport,
+  latestPersistedAICoachReport,
   providerReportIsSafeAndGrounded,
   reportForFingerprint,
   reportUsesOnlySnapshotEvidence,
@@ -35,6 +36,15 @@ const { buildInitialProgressionForTests } = (() => {
 })();
 
 function state(overrides = {}) {
+  const programme = {
+    id: "programme-production",
+    name: "Transformation Command Center",
+    createdAt: "2026-05-01T00:00:00.000Z",
+    updatedAt: "2026-05-01T00:00:00.000Z",
+    version: 1,
+    archived: false,
+    templates: workoutTemplates
+  };
   return {
     schemaVersion: 2,
     templates: workoutTemplates,
@@ -44,15 +54,17 @@ function state(overrides = {}) {
     exerciseNotes: {},
     deloadDates: [],
     progression: buildInitialProgressionForTests(workoutTemplates),
+    programmes: [programme],
+    activeProgrammeId: programme.id,
     aiCoach: normalizeAICoachState(),
     ...overrides
   };
 }
 
-function session(date, status = "done") {
+function session(date, status = "done", templateId = "upper-strength", id = `session-${date}`) {
   return {
-    id: `session-${date}`,
-    templateId: "upper-strength",
+    id,
+    templateId,
     date,
     readiness: { sleep: "average", energy: "normal", jointPain: false },
     completed: true,
@@ -67,6 +79,18 @@ function session(date, status = "done") {
         calories: 50
       }
     ]
+  };
+}
+
+function programme(id, name, templates, archived = false) {
+  return {
+    id,
+    name,
+    createdAt: "2026-05-01T00:00:00.000Z",
+    updatedAt: "2026-05-01T00:00:00.000Z",
+    version: 1,
+    archived,
+    templates
   };
 }
 
@@ -122,6 +146,14 @@ function session(date, status = "done") {
   assert.ok(withoutNotes.evidenceCatalog.length <= 32, "evidence window is bounded");
   assert.ok(withoutNotes.signals.some((item) => item.id === "adherence:stable-or-improving"), "adherence is calculated before provider analysis");
   assert.deepEqual(withoutNotes.evidenceCoverage.missingCategories, ["recovery"], "unconsented recovery data is explicit rather than invented");
+  assert.equal(withoutNotes.userContext.currentProgramme.id, "programme-production", "the active programme is explicit current context");
+  assert.deepEqual(withoutNotes.workouts[0].programmeProvenance, {
+    status: "resolved",
+    programmeId: "programme-production",
+    programmeName: "Transformation Command Center"
+  }, "production-style workout evidence resolves to its canonical programme");
+  assert.equal(workoutTemplates.length, 5, "production-style seed retains five workout templates");
+  assert.equal(workoutTemplates.reduce((count, template) => count + template.exercises.length, 0), 42, "production-style seed retains 42 exercises");
 
   const fingerprintA = fingerprintCoachInput(withoutNotes);
   const fingerprintB = fingerprintCoachInput(JSON.parse(JSON.stringify(withoutNotes)));
@@ -154,6 +186,87 @@ function session(date, status = "done") {
   assert.equal(fullyRestricted.checkIns, undefined, "body data is excluded when its permission is off");
   assert.equal(fullyRestricted.workouts, undefined, "workout data is excluded when its permission is off");
   assert.equal(fullyRestricted.weeklyVolumeAudit, undefined, "volume data is excluded when its permission is off");
+}
+
+{
+  const templateA = { ...workoutTemplates[0], id: "template-a", title: "Programme A Day" };
+  const templateB = { ...workoutTemplates[1], id: "template-b", title: "Programme B Day" };
+  const programmeA = programme("programme-a", "Programme A", [templateA]);
+  const programmeB = programme("programme-b", "Programme B", [templateB]);
+  const sessions = [
+    session("2026-07-20", "done", "template-a", "session-a"),
+    session("2026-07-28", "done", "template-b", "session-b")
+  ];
+  const current = state({ programmes: [programmeA, programmeB], activeProgrammeId: programmeB.id, sessions });
+  const snapshotB = buildAICoachSnapshot(current, current.aiCoach.preferences, new Date(2026, 6, 29));
+  assert.equal(snapshotB.userContext.currentProgramme.id, programmeB.id, "Programme B is represented only as current context");
+  assert.deepEqual(snapshotB.workouts.map((workout) => workout.programmeProvenance), [
+    { status: "resolved", programmeId: programmeA.id, programmeName: programmeA.name },
+    { status: "resolved", programmeId: programmeB.id, programmeName: programmeB.name }
+  ], "each historical session carries its own resolved programme provenance");
+  assert.match(snapshotB.evidenceCatalog.find((item) => item.id === "workout:session-a").label, /Programme A/);
+  assert.match(snapshotB.evidenceCatalog.find((item) => item.id === "workout:session-b").label, /Programme B/);
+
+  const snapshotA = buildAICoachSnapshot({ ...current, activeProgrammeId: programmeA.id }, current.aiCoach.preferences, new Date(2026, 6, 29));
+  assert.equal(snapshotA.userContext.currentProgramme.id, programmeA.id);
+  assert.deepEqual(snapshotA.workouts, snapshotB.workouts, "switching active programme does not relabel historical sessions");
+  assert.notEqual(fingerprintCoachInput(snapshotA), fingerprintCoachInput(snapshotB), "changing current programme context changes evidence identity without changing historical attribution");
+
+  const reorderedSnapshot = buildAICoachSnapshot({ ...current, sessions: [...sessions].reverse() }, current.aiCoach.preferences, new Date(2026, 6, 29));
+  assert.equal(fingerprintCoachInput(reorderedSnapshot), fingerprintCoachInput(snapshotB), "canonical workout ordering prevents representation-only fingerprint churn");
+
+  const archivedSnapshot = buildAICoachSnapshot({
+    ...current,
+    programmes: [{ ...programmeA, archived: true }, programmeB]
+  }, current.aiCoach.preferences, new Date(2026, 6, 29));
+  assert.deepEqual(archivedSnapshot.workouts[0].programmeProvenance, {
+    status: "resolved",
+    programmeId: programmeA.id,
+    programmeName: programmeA.name
+  }, "archived programmes remain available for historical provenance");
+  assert.equal(fingerprintCoachInput(archivedSnapshot), fingerprintCoachInput(snapshotB), "archiving a historical owner does not change its resolved provenance identity");
+  const invalidArchivedCurrent = buildAICoachSnapshot({
+    ...current,
+    programmes: [{ ...programmeA, archived: true }, programmeB],
+    activeProgrammeId: programmeA.id
+  }, current.aiCoach.preferences, new Date(2026, 6, 29));
+  assert.equal(invalidArchivedCurrent.userContext.currentProgramme, undefined, "an archived programme cannot become current AI context");
+
+  const unknownSnapshot = buildAICoachSnapshot({
+    ...current,
+    sessions: [session("2026-07-28", "done", "missing-template", "session-unknown")]
+  }, current.aiCoach.preferences, new Date(2026, 6, 29));
+  assert.deepEqual(unknownSnapshot.workouts[0].programmeProvenance, { status: "unknown" }, "unresolved history is retained without active-programme fallback");
+  assert.match(unknownSnapshot.evidenceCatalog.find((item) => item.id === "workout:session-unknown").label, /programme unavailable/);
+  assert.equal(fingerprintCoachInput(unknownSnapshot), fingerprintCoachInput(JSON.parse(JSON.stringify(unknownSnapshot))), "unknown provenance fingerprints deterministically");
+
+  const collidingTemplate = { ...templateA };
+  const ambiguousSnapshot = buildAICoachSnapshot({
+    ...current,
+    programmes: [programmeA, programme("programme-c", "Programme C", [collidingTemplate])],
+    activeProgrammeId: programmeA.id,
+    sessions: [session("2026-07-28", "done", "template-a", "session-ambiguous")]
+  }, current.aiCoach.preferences, new Date(2026, 6, 29));
+  assert.deepEqual(ambiguousSnapshot.workouts[0].programmeProvenance, { status: "ambiguous" }, "legacy template collisions never choose an arbitrary owner");
+  assert.match(ambiguousSnapshot.evidenceCatalog.find((item) => item.id === "workout:session-ambiguous").label, /programme ambiguous/);
+
+  const reassignedSnapshot = buildAICoachSnapshot({
+    ...current,
+    programmes: [programme("programme-c", "Programme C", [templateA]), programmeB]
+  }, current.aiCoach.preferences, new Date(2026, 6, 29));
+  assert.notEqual(fingerprintCoachInput(snapshotB), fingerprintCoachInput(reassignedSnapshot), "a real provenance change invalidates evidence identity");
+
+  const historicalReport = {
+    ...createMockAICoachReport(snapshotB, "tcc-pre-provenance", "2026-07-29T12:00:00.000Z"),
+    id: "persisted-pre-provenance",
+    isMock: false,
+    reportOrigin: "provider",
+    persistedAt: "2026-07-29T12:00:01.000Z"
+  };
+  const history = normalizeAICoachState({ reports: [historicalReport], persistedReportIds: [historicalReport.id] });
+  assert.equal(latestAICoachReport(history).id, historicalReport.id, "pre-provenance reports remain visible in history");
+  assert.equal(latestPersistedAICoachReport(history).id, historicalReport.id, "persisted historical provenance remains intact");
+  assert.equal(reportForFingerprint(history, fingerprintCoachInput(snapshotB)), undefined, "a pre-provenance fingerprint cannot become the current report");
 }
 
 {
@@ -266,6 +379,8 @@ function session(date, status = "done") {
   assert.equal(provider.getAICoachProviderConfiguration().configured, false, "missing API key must be explicit");
   assert.match(provider.AI_COACH_SYSTEM_PROMPT, /Never invent measurements/);
   assert.match(provider.AI_COACH_SYSTEM_PROMPT, /Do not estimate an exact body-fat percentage/);
+  assert.match(provider.AI_COACH_SYSTEM_PROMPT, /currentProgramme is current context only/);
+  assert.match(provider.AI_COACH_SYSTEM_PROMPT, /never guess unknown or ambiguous provenance/);
 }
 
 async function providerAndRouteTests() {

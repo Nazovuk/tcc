@@ -160,7 +160,7 @@ assert.match(registry, /recommendedFeatures/);
 assert.match(registry, /deprecated/);
 assert.match(registry, /visual-progress/);
 assert.match(promptRegistry, /promptVersion: 1/);
-assert.match(promptRegistry, /ai-coach-weekly-report.*promptVersion: 8.*schemaVersion: 4/);
+assert.match(promptRegistry, /ai-coach-weekly-report.*promptVersion: 9.*schemaVersion: 4/);
 assert.match(provider, /returnGeminiStructuredResponse/, "AI Coach can keep a Gemini response server-side until its explicit transport parser runs");
 assert.match(provider, /candidateCount: candidates\.length/, "Gemini structural diagnostics retain candidate metadata without logging response content");
 assert.doesNotMatch(provider, /console\.(log|info|debug).*responseText/s, "the provider adapter never logs Gemini response text");

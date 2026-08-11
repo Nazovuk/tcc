@@ -19,7 +19,8 @@ import {
   BodyMetric,
   ExerciseSessionResult,
   VolumeAuditItem,
-  WorkoutSession
+  WorkoutSession,
+  Programme
 } from "@/lib/types";
 
 export const AI_COACH_SCHEMA_VERSION = 4;
@@ -75,6 +76,10 @@ export interface CoachWorkoutSnapshot {
   id: string;
   date: string;
   templateId: string;
+  programmeProvenance:
+    | { status: "resolved"; programmeId: string; programmeName: string }
+    | { status: "unknown" }
+    | { status: "ambiguous" };
   completed: boolean;
   results: Array<{
     exerciseId: string;
@@ -114,7 +119,7 @@ export interface AICoachSnapshot {
     units: { weight: "kg" | "lb"; measurement: "cm" | "in" };
     primaryGoal?: string;
     experienceLevel?: string;
-    programme?: { id: string; name: string; startDate?: string; durationWeeks?: number };
+    currentProgramme?: { id: string; name: string; startDate?: string; durationWeeks?: number };
   };
   selectedCategories: {
     bodyMeasurements: boolean;
@@ -298,6 +303,7 @@ function selectedMetrics(metrics: BodyMetric[], preferences: AICoachPreferences)
 
 function selectedWorkouts(
   sessions: WorkoutSession[],
+  programmes: Programme[],
   start: string,
   end: string,
   preferences: AICoachPreferences
@@ -306,11 +312,12 @@ function selectedWorkouts(
   const historyStart = shiftDate(start, -21);
   return sessions
     .filter((session) => sessionInRange(session, historyStart, end))
-    .sort((a, b) => a.date.localeCompare(b.date))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
     .map((session) => ({
       id: session.id,
       date: session.date,
       templateId: session.templateId,
+      programmeProvenance: resolveWorkoutProgrammeProvenance(programmes, session.templateId),
       completed: session.completed,
       results: session.results.map((result) => ({
         exerciseId: result.exerciseId,
@@ -323,6 +330,23 @@ function selectedWorkouts(
         progressionNote: result.progressionNote
       }))
     }));
+}
+
+function resolveWorkoutProgrammeProvenance(
+  programmes: Programme[],
+  templateId: string
+): CoachWorkoutSnapshot["programmeProvenance"] {
+  const owners = programmes.filter((programme) =>
+    programme.templates.some((template) => template.id === templateId)
+  );
+  if (owners.length === 1) {
+    return {
+      status: "resolved",
+      programmeId: owners[0].id,
+      programmeName: owners[0].name
+    };
+  }
+  return owners.length === 0 ? { status: "unknown" } : { status: "ambiguous" };
 }
 
 function selectedProgression(state: AppState, preferences: AICoachPreferences): CoachProgressionSnapshot[] | undefined {
@@ -397,7 +421,18 @@ function snapshotEvidence(
   if (preferences.includeWorkoutHistory) {
     evidence.push(evidenceReference("training:current-period", "training", `${currentPeriod.completedWorkouts || 0} completed workouts in the current period`, "TCC workout history"));
     for (const workout of (workouts || []).slice(-12)) {
-      evidence.push(evidenceReference(`workout:${workout.id}`, "training", workout.completed ? `Completed workout on ${workout.date}` : `Incomplete workout on ${workout.date}`, "TCC workout history", workout.date));
+      const programmeLabel = workout.programmeProvenance.status === "resolved"
+        ? workout.programmeProvenance.programmeName
+        : workout.programmeProvenance.status === "ambiguous"
+          ? "programme ambiguous"
+          : "programme unavailable";
+      evidence.push(evidenceReference(
+        `workout:${workout.id}`,
+        "training",
+        `${workout.completed ? "Completed" : "Incomplete"} workout on ${workout.date} (${programmeLabel})`,
+        "TCC workout history",
+        workout.date
+      ));
     }
   }
   if (preferences.includeBodyMeasurements) {
@@ -485,7 +520,8 @@ export function buildAICoachSnapshot(
   const latestMetric = sortedMetrics.at(-1);
   const firstWeight = unifiedWeights.at(0);
   const latestWeight = unifiedWeights.at(-1);
-  const activeProgramme = (state.programmes || []).find((programme) => programme.id === state.activeProgrammeId);
+  const activeProgramme = (state.programmes || []).find((programme) => programme.id === state.activeProgrammeId && !programme.archived);
+  const workouts = selectedWorkouts(state.sessions, state.programmes || [], periodStart, todayKey, preferences);
   const currentPeriod = preferences.includeWorkoutHistory
     ? periodSummary(state.sessions, periodStart, todayKey)
     : { periodStart, periodEnd: todayKey };
@@ -530,7 +566,7 @@ export function buildAICoachSnapshot(
         ? sortedMetrics.length
         : undefined
   };
-  const evidenceCatalog = snapshotEvidence(state, preferences, currentPeriod, checkIns, selectedWorkouts(state.sessions, periodStart, todayKey, preferences), initialAssessment, firstWeight, latestWeight);
+  const evidenceCatalog = snapshotEvidence(state, preferences, currentPeriod, checkIns, workouts, initialAssessment, firstWeight, latestWeight);
   const intelligence = deterministicSignals({
     today: todayKey,
     preferences,
@@ -557,7 +593,7 @@ export function buildAICoachSnapshot(
       },
       primaryGoal: state.userProfile?.primaryGoal,
       experienceLevel: state.userProfile?.experienceLevel,
-      programme: activeProgramme
+      currentProgramme: activeProgramme
         ? { id: activeProgramme.id, name: activeProgramme.name, startDate: activeProgramme.startDate, durationWeeks: activeProgramme.durationWeeks }
         : undefined
     },
@@ -578,7 +614,7 @@ export function buildAICoachSnapshot(
     longerTrend,
     checkIns,
     initialAssessment,
-    workouts: selectedWorkouts(state.sessions, periodStart, todayKey, preferences),
+    workouts,
     progression,
     weeklyVolumeAudit: preferences.includeWeeklyVolumeAudit ? volumeAudit(state, today) : undefined,
     previousCoachReport: previousReport

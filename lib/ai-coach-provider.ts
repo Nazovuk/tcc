@@ -12,7 +12,7 @@ import {
   validateAICoachReportContent
 } from "@/lib/ai-coach";
 import { AIProviderError, generateAIRequest, generateStructuredJson, managedProviderStatus, resolveAIProvider, type AIProviderName } from "@/lib/ai-provider";
-import { AI_COACH_SYSTEM_PROMPT, buildAICoachPrompt } from "@/lib/ai/prompts/ai-coach";
+import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION, AI_COACH_SYSTEM_PROMPT, buildAICoachPrompt } from "@/lib/ai/prompts/ai-coach";
 import type { AIImageInput } from "@/lib/ai/prompts/types";
 import type { AICoachDiagnostics, AICoachDiagnosticStage } from "@/lib/ai-coach-diagnostics";
 export { AI_COACH_SYSTEM_PROMPT } from "@/lib/ai/prompts/ai-coach";
@@ -654,7 +654,7 @@ class UnifiedAICoachProvider implements AICoachProvider {
       }
       diagnostics?.stageSuccess(stage, { durationMs: Date.now() - startedAt, actionCount: safeResult.priorityActions?.length || 0, fallbackUsed });
 
-      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: "ai-coach-weekly-report", promptVersion: 8, schemaVersion: 4 };
+      return { ...safeResult, provider: resolution.provider, model: resolution.model, promptId: AI_COACH_PROMPT_ID, promptVersion: AI_COACH_PROMPT_VERSION, schemaVersion: 4 };
     } catch (error) {
       if (error instanceof AIProviderError) {
         if (!diagnostics?.hasCapturedException()) {
