@@ -34,8 +34,8 @@ export function ProgrammeHub({ state, today, onManageProgrammes }: { state: AppS
       <button type="button" onClick={onManageProgrammes} className="tcc-btn tcc-btn-secondary tcc-focus flex w-full justify-between px-4"><span>Manage programmes</span><ChevronRight size={17} /></button>
 
       <details className="rounded-lg border border-white/10 bg-white/[0.06]">
-        <summary className="tcc-focus cursor-pointer list-none px-4 py-4 font-bold [&::-webkit-details-marker]:hidden"><span className="flex items-center justify-between">Programme Statistics <ChevronRight size={17} className="text-white/50" /></span></summary>
-        <div className="grid grid-cols-3 gap-2 border-t border-white/10 p-4"><Summary label="This week" value={`${programme.weeklyCompletion.completed} / ${programme.weeklyCompletion.planned} workouts`} /><Summary label="Completed" value={`${programme.completedWorkouts} workouts`} /><Summary label="Consistency" value={`${programme.consistency}%`} /></div>
+        <summary className="tcc-focus cursor-pointer list-none px-4 py-4 font-bold [&::-webkit-details-marker]:hidden"><span className="flex items-center justify-between">Active programme statistics <ChevronRight size={17} className="text-white/50" /></span></summary>
+        <div className="grid grid-cols-3 gap-2 border-t border-white/10 p-4"><Summary label="This week" value={`${programme.weeklyCompletion.completed} / ${programme.weeklyCompletion.planned} workouts`} /><Summary label="Completed workouts" value={`${programme.completedWorkouts} workouts`} /><Summary label="All-time consistency" value={`${programme.consistency}%`} /></div>
       </details>
     </section>
   );

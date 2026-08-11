@@ -141,6 +141,19 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("Programme Statistics communicates active-programme scope on mobile and desktop", async ({ page }) => {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await installBrowserFixture(page);
+      await page.goto("/");
+      await page.getByRole("button", { name: "Plan", exact: true }).click();
+      await page.getByText("Active programme statistics", { exact: true }).click();
+      await expect(page.getByText("Completed workouts", { exact: true })).toBeVisible();
+      await expect(page.getByText("All-time consistency", { exact: true })).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+    }
+  });
+
   test("programme lifecycle actions switch, archive, and restore explicitly across mobile and desktop", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.clock.install({ time: new Date("2026-08-09T08:00:00.000Z") });
@@ -327,7 +340,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await installBrowserFixture(page);
     await page.goto("/");
 
-    for (const [tab, target] of [["Plan", page.getByText("Programme Statistics", { exact: true })], ["Body", page.getByText("Measurement History", { exact: true })], ["Settings", page.getByRole("button", { name: /Photo guidance/ })]] as const) {
+    for (const [tab, target] of [["Plan", page.getByText("Active programme statistics", { exact: true })], ["Body", page.getByText("Measurement History", { exact: true })], ["Settings", page.getByRole("button", { name: /Photo guidance/ })]] as const) {
       await page.getByRole("button", { name: tab, exact: true }).click();
       await target.waitFor({ state: "visible" });
       const dockBox = await page.getByRole("navigation").boundingBox();

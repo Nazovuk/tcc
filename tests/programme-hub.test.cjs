@@ -63,13 +63,33 @@ function programme(id, startDate, templates = workoutTemplates) {
 }
 
 {
+  const programmeA = programme("programme-a", "2026-08-03", [{ ...workoutTemplates[0], id: "programme-a-day" }]);
+  const programmeB = { ...programme("programme-b", "2026-08-03", [{ ...workoutTemplates[1], id: "programme-b-day" }]), archived: true };
+  const sessions = [
+    { id: "a-completed", date: "2026-08-03", templateId: "programme-a-day", completed: true, readiness: {}, results: [] },
+    { id: "a-incomplete", date: "2026-08-04", templateId: "programme-a-day", completed: false, readiness: {}, results: [] },
+    { id: "b-completed-one", date: "2026-08-03", templateId: "programme-b-day", completed: true, readiness: {}, results: [] },
+    { id: "b-completed-two", date: "2026-08-04", templateId: "programme-b-day", completed: true, readiness: {}, results: [] }
+  ];
+  const activeA = programmeHubData({ programmes: [programmeA, programmeB], activeProgrammeId: programmeA.id, sessions, settings: defaultSettings }, "2026-08-10");
+  const restoredProgrammeB = { ...programmeB, archived: false };
+  const activeB = programmeHubData({ programmes: [programmeA, restoredProgrammeB], activeProgrammeId: restoredProgrammeB.id, sessions, settings: defaultSettings }, "2026-08-10");
+  assert.equal(activeA.completedWorkouts, 1, "Programme Statistics exclude incomplete, inactive, and archived-programme session history");
+  assert.equal(activeB.completedWorkouts, 2, "After restore and an explicit switch, Programme Statistics scope to the newly active programme");
+  assert.notEqual(activeA.consistency, activeB.consistency, "Programme Statistics consistency remains scoped to the current active programme");
+}
+
+{
   const component = fs.readFileSync("components/programme-hub.tsx", "utf8");
   assert.match(component, /TccPageHeader title="Plan"/, "Plan uses one concise shared page heading");
   assert.doesNotMatch(component, /Programme overview|Programme Hub|Current programme|Programme editing|manage exercises|duplicate, templates, and archive/, "redundant labels and unfinished actions are not advertised");
   assert.match(component, /<details open/, "Weekly Plan is expanded by default");
   assert.match(component, /onClick=\{onManageProgrammes\}/, "Plan exposes one direct Programme Management action");
   assert.doesNotMatch(component, /<details[\s\S]*?Manage Programme/, "Programme Management is no longer nested in a disclosure");
-  assert.match(component, /<details className="rounded-lg border border-white\/10 bg-white\/\[0\.06\]">[\s\S]*?Programme Statistics/, "Programme Statistics is available as a collapsed section");
+  assert.match(component, /<details className="rounded-lg border border-white\/10 bg-white\/\[0\.06\]">[\s\S]*?Active programme statistics/, "Programme Statistics explicitly communicates active-programme scope");
+  assert.match(component, /label="Completed workouts"/, "completed-workout count remains clearly labelled within active-programme scope");
+  assert.match(component, /label="All-time consistency"/, "consistency scope is explicit without implying account-wide adherence");
+  assert.doesNotMatch(component, />Programme Statistics</, "generic Programme Statistics wording is not left as the only scope cue");
   assert.doesNotMatch(component, /Start Workout/, "Plan never exposes workout execution");
 }
 
