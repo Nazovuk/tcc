@@ -1,0 +1,50 @@
+name: Artifact cleanup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/artifact-cleanup.yml'
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Keep only the four newest Actions artifacts
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                per_page: 100,
+              }
+            );
+
+            artifacts.sort(
+              (a, b) => new Date(b.created_at) - new Date(a.created_at)
+            );
+
+            const keep = 4;
+            const stale = artifacts.slice(keep);
+
+            core.info(`Found ${artifacts.length} artifacts; keeping ${Math.min(keep, artifacts.length)} and deleting ${stale.length}.`);
+
+            for (const artifact of stale) {
+              await github.rest.actions.deleteArtifact({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                artifact_id: artifact.id,
+              });
+              core.info(`Deleted ${artifact.name} (${artifact.id})`);
+            }
