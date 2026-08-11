@@ -226,6 +226,39 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("Strength uses the selected weight unit without changing load or failure semantics", async ({ page }) => {
+    const imperialState = structuredClone(establishedState);
+    imperialState.userProfile.preferredWeightUnit = "lb";
+    imperialState.sessions = [
+      ...imperialState.sessions,
+      {
+        id: "e2e-strength-failed-target",
+        templateId: "e2e-monday",
+        date: "2026-08-03",
+        readiness: { sleep: "good", energy: "normal", jointPain: false },
+        completed: true,
+        results: [{ exerciseId: "e2e-bench-press-monday", exerciseName: "Bench Press", status: "failed", completedAt: "2026-08-03T08:00:00.000Z", targetWeightKg: 72.5, attemptedWeightKg: 72.5, completedWeightKg: 70, nextWeightKg: 70, calories: 120 }]
+      }
+    ];
+    const programme = { id: "e2e-imperial-strength-programme", name: "Imperial Strength", createdAt: "2026-05-01T00:00:00.000Z", updatedAt: "2026-05-01T00:00:00.000Z", archived: false, version: 1, templates: imperialState.templates };
+    await installBrowserFixture(page, { ...imperialState, programmes: [programme], activeProgrammeId: programme.id });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("tab", { name: "Strength" }).click();
+    await page.getByRole("button", { name: /Bench Press.*Imperial Strength/ }).click();
+    await page.getByLabel("Search strength history exercises").fill("monday strength");
+    await page.getByRole("button", { name: /Bench Press.*Monday Strength/ }).click();
+
+    await expect(page.getByRole("heading", { name: "Strength Progress" })).toBeVisible();
+    await expect(page.getByText("154.3 lb", { exact: true }).first()).toBeVisible();
+    await page.getByRole("tab", { name: "History" }).click();
+    await expect(page.getByText("159.8 lb", { exact: true })).toHaveCount(2);
+    await expect(page.getByText("154.3 lb", { exact: true })).toHaveCount(4);
+    await expect(page.getByText("Fail", { exact: true })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("programme mode is editable and persists through the existing setup flow", async ({ page }) => {
     await installBrowserFixture(page);
     await page.goto("/");

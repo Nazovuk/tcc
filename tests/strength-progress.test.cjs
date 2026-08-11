@@ -45,7 +45,11 @@ const sessions = [
 
   const equal = strengthChartScale([70, 70]);
   assert.ok(equal.maximum > equal.minimum && equal.ticks.length >= 4, "equal loads receive a stable padded scale");
+  assert.equal(formatChartWeight(displayWeight(70, "kg"), "kg"), "70 kg", "metric Strength values retain the canonical unit label");
   assert.equal(formatChartWeight(displayWeight(70, "lb"), "lb"), "154.3 lb", "chart labels honour the selected weight unit");
+  assert.equal(formatChartWeight(displayWeight(72.5, "lb"), "lb"), "159.8 lb", "imperial Strength values use the existing one-decimal display precision");
+  assert.equal(formatChartWeight(displayWeight(20, "lb"), "lb"), "44.1 lb", "dumbbell values convert as the existing per-dumbbell displayed load without reinterpretation");
+  assert.equal(formatChartWeight(displayWeight(32.5, "lb"), "lb"), "71.7 lb", "historical-only exercise loads use the same selected-unit formatter");
 
   assert.equal(strengthChartPlot.right - strengthChartPlot.left, 93, "the plot remains wide while leaving more dedicated right-axis clearance");
   assert.ok(strengthChartPlot.right + strengthChartPlot.axisWidth <= 120, "the right axis has its own viewbox column outside plot coordinates");
@@ -68,6 +72,15 @@ const sessions = [
   assert.match(dashboard, /tabIndex=\{0\}/, "strength chart points are keyboard focusable");
   assert.match(dashboard, /onKeyDown/, "strength chart supports keyboard tooltip interactions");
   assert.match(dashboard, /weightUnit=\{preferences\.weightUnit\}/, "strength chart receives the current weight unit");
+  assert.match(dashboard, /load\(data\.currentWorkingLoadKg, preferences\.weightUnit\)/, "current Strength card uses the selected weight unit");
+  assert.match(dashboard, /load\(data\.highestSuccessfulLoadKg, preferences\.weightUnit\)/, "highest-successful Strength card uses the selected weight unit");
+  assert.match(dashboard, /load\(entry\.attemptedWeightKg, preferences\.weightUnit\)/, "attempted history load uses the selected weight unit");
+  assert.match(dashboard, /load\(entry\.completedWeightKg, preferences\.weightUnit\)/, "performed history load uses the selected weight unit");
+  assert.match(dashboard, /load\(entry\.result\.nextWeightKg, preferences\.weightUnit\)/, "next-target history load uses the selected weight unit");
+  assert.match(dashboard, /loadChange\(strength\.strongestImprovement\.changeKg, weightUnit\)/, "Strength overview improvement uses the selected weight unit");
+  assert.match(dashboard, /Strength Progress/, "full-history chart has a neutral Strength title");
+  assert.doesNotMatch(dashboard, /Monthly Strength Progress/, "full-history chart is not labelled monthly");
+  assert.doesNotMatch(dashboard, /Monthly strength progress chart/, "chart accessibility text does not imply a false monthly timeframe");
   assert.match(dashboard, /strengthChartPlot/, "strength chart has an explicit plot and dedicated axis boundary");
   assert.match(dashboard, /Latest successful load/, "latest point has a non-colour accessible distinction");
   assert.match(dashboard, /const radius = latest \? 3 : first \? 2\.25 : 2\.5/, "latest point is visually larger than intermediate points");
