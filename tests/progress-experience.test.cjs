@@ -99,6 +99,13 @@ const strength = strengthOverview({ ...base, sessions: [
 ] }, workoutTemplates, "2026-07-30");
 assert.equal(strength.improving, 1, "strength summary uses successful completed loads only");
 assert.equal(strength.strongestImprovement.name, "Bench Press");
+const attentionStrength = strengthOverview({ ...base, sessions: [
+  { id: "attention-one", templateId: "upper-strength", date: "2026-07-06", completed: true, readiness: {}, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-07-06T12:00:00.000Z", targetWeightKg: 70, completedWeightKg: 70, nextWeightKg: 70, calories: 1 }] },
+  { id: "attention-two", templateId: "upper-strength", date: "2026-07-13", completed: true, readiness: {}, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-07-13T12:00:00.000Z", targetWeightKg: 70, completedWeightKg: 70, nextWeightKg: 70, calories: 1 }] }
+], progression: { [bench.id]: { nextSessionPlan: "retry", outcomeHistory: [{ date: "2026-07-13", status: "failed", attemptedLoadKg: 72.5, nextLoadKg: 70, note: "Not completed", reason: "reduce_repeated_failures" }] } } }, workoutTemplates, "2026-07-30");
+assert.equal(attentionStrength.attention, 1, "Needs Attention classification remains unchanged for a canonical retry state");
+assert.equal(attentionStrength.attentionExample.name, "Bench Press", "Strength overview exposes one factual attention example without changing counts");
+assert.equal(attentionStrength.attentionExample.actionability.kind, "target-reduced", "attention context uses the persisted repeated-failure reason");
 const inactiveProgramme = { id: "inactive-programme", name: "Inactive Programme", createdAt: "2026-06-01T00:00:00.000Z", updatedAt: "2026-06-01T00:00:00.000Z", version: 1, archived: false, templates: [] };
 const crossProgrammeState = { ...base, programmes: [...base.programmes, inactiveProgramme], sessions: [
   { id: "strength-one", templateId: "upper-strength", date: "2026-07-06", completed: true, readiness: {}, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-07-06T12:00:00.000Z", targetWeightKg: 70, completedWeightKg: 70, nextWeightKg: 70, calories: 1 }] },

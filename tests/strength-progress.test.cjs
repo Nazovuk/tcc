@@ -3,7 +3,7 @@ require("./register-typescript.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { workoutTemplates } = require("../data/seed.ts");
-const { activeProgrammeExercises, buildStrengthDashboardData, strengthAnalyticsExercises, strengthAnalyticsSelectorExercises, strengthHistoryForExercise, strengthStatusForExercise } = require("../lib/strength-progress.ts");
+const { activeProgrammeExercises, buildStrengthDashboardData, strengthActionabilityForExercise, strengthAnalyticsExercises, strengthAnalyticsSelectorExercises, strengthHistoryForExercise, strengthStatusForExercise } = require("../lib/strength-progress.ts");
 const { initialProgressionState } = require("../lib/training.ts");
 const { displayWeight, formatChartWeight, strengthChartDateLabelIndexes, strengthChartPlot, strengthChartScale, strengthTooltipPlacement } = require("../lib/strength-chart.ts");
 
@@ -187,6 +187,39 @@ const sessions = [
   assert.equal(strengthStatusForExercise(bench, { ...progress, nextSessionPlan: "increase" }, "2026-07-30"), "Progressing");
   assert.equal(strengthStatusForExercise(bench, { ...progress, nextSessionPlan: "retry" }, "2026-07-30"), "Recovery");
   assert.equal(strengthStatusForExercise(bench, { ...progress, deloadUntilDate: "2026-08-01" }, "2026-07-30"), "Deload");
+}
+
+{
+  const progress = initialProgressionState(bench);
+  const increased = buildStrengthDashboardData(sessions, workoutTemplates, "bench-press");
+  assert.deepEqual(strengthActionabilityForExercise(increased, progress, "2026-07-30"), { kind: "increased", changeKg: 2.5 }, "a latest successful increase remains a presentation-only canonical history comparison");
+
+  const held = buildStrengthDashboardData([
+    { id: "held-one", templateId: "upper-strength", date: "2026-07-01", readiness: {}, completed: true, results: [result({ date: "2026-07-01", status: "done", attempted: 70, completed: 70, next: 70 })] },
+    { id: "held-two", templateId: "upper-strength", date: "2026-07-08", readiness: {}, completed: true, results: [result({ date: "2026-07-08", status: "done", attempted: 70, completed: 70, next: 70 })] }
+  ], workoutTemplates, "bench-press");
+  assert.deepEqual(strengthActionabilityForExercise(held, progress, "2026-07-30"), { kind: "held", changeKg: 0 }, "stable successful loads are described neutrally, not as a failure");
+
+  const repeatedMisses = { ...progress, nextSessionPlan: "retry", outcomeHistory: [{ date: "2026-07-15", status: "failed", attemptedLoadKg: 75, nextLoadKg: 70, note: "Not completed", reason: "reduce_repeated_failures" }] };
+  assert.deepEqual(strengthActionabilityForExercise(held, repeatedMisses, "2026-07-30"), { kind: "target-reduced" }, "a canonical repeated-failure decision explains Needs Attention without inventing a regression");
+  assert.deepEqual(strengthActionabilityForExercise(held, { ...progress, deloadUntilDate: "2026-08-01" }, "2026-07-30"), { kind: "deload" }, "an active deload is distinguishable from a deterioration");
+  assert.deepEqual(strengthActionabilityForExercise(held, { ...progress, nextSessionPlan: "retry", outcomeHistory: [{ date: "2026-07-15", status: "failed", attemptedLoadKg: 70, nextLoadKg: 70, note: "Manual target retained", reason: "manual_mode" }] }, "2026-07-30", "manual"), { kind: "manual-retry" }, "manual mode never receives automatic progression wording");
+
+  const recovered = buildStrengthDashboardData([
+    { id: "recovery-one", templateId: "upper-strength", date: "2026-07-01", readiness: {}, completed: true, results: [result({ date: "2026-07-01", status: "done", attempted: 70, completed: 70, next: 70 })] },
+    { id: "recovery-two", templateId: "upper-strength", date: "2026-07-08", readiness: {}, completed: true, results: [result({ date: "2026-07-08", status: "failed", attempted: 72.5, completed: 70, next: 70 })] },
+    { id: "recovery-three", templateId: "upper-strength", date: "2026-07-15", readiness: {}, completed: true, results: [result({ date: "2026-07-15", status: "done", attempted: 70, completed: 70, next: 70 })] }
+  ], workoutTemplates, "bench-press");
+  assert.deepEqual(strengthActionabilityForExercise(recovered, progress, "2026-07-30"), { kind: "recovered" }, "a successful session immediately after a failed target can use cautious recovery language");
+  assert.deepEqual(strengthActionabilityForExercise(buildStrengthDashboardData(sessions.slice(0, 1), workoutTemplates, "bench-press"), progress, "2026-07-30"), { kind: "insufficient-data" }, "one successful load does not fabricate a latest-change message");
+
+  const dashboard = fs.readFileSync("components/strength-progress-dashboard.tsx", "utf8");
+  assert.match(dashboard, /Recent training · compares latest two successful completed loads/, "Strength overview states its truthful successful-session comparison context");
+  assert.match(dashboard, /Latest successful completed load increased by/, "Strength detail presents the latest successful change rather than a full-history claim");
+  assert.match(dashboard, /Target reduced after repeated missed targets/, "Needs Attention explains a canonical reduction reason");
+  assert.match(dashboard, /Deload active\. This is an intentional temporary reduction/, "intentional deloads are not presented as regressions");
+  assert.match(dashboard, /Manual mode keeps the next target under your control/, "Manual mode wording does not claim TCC changed the target");
+  assert.match(dashboard, /displayWeight\(Math\.abs\(actionability\.changeKg\), weightUnit\)/, "latest-change presentation uses the selected effective unit, including imperial");
 }
 
 console.log("strength progress tests passed");

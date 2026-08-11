@@ -1,6 +1,6 @@
 import { bodyMetricTimeline } from "@/lib/body-timeline";
 import { completedTemplateSessionCount, isRequiredWorkout, localDateKey, parseLocalDate, resolvedProgrammeStartDate, templateForDate } from "@/lib/date-context";
-import { buildStrengthDashboardData, strengthAnalyticsExercises, strengthStatusForExercise } from "@/lib/strength-progress";
+import { buildStrengthDashboardData, strengthActionabilityForExercise, strengthAnalyticsExercises, strengthStatusForExercise, type StrengthActionability } from "@/lib/strength-progress";
 import type { AppState, WorkoutTemplate } from "@/lib/types";
 
 export type BodyTrendMetric = "weight" | "waist" | "bodyFat";
@@ -25,6 +25,7 @@ export type StrengthOverview = {
   holding: number;
   attention: number;
   strongestImprovement?: { name: string; changeKg: number };
+  attentionExample?: { name: string; actionability: StrengthActionability };
   comparableExercises: number;
 };
 
@@ -38,11 +39,13 @@ export function strengthOverview(state: AppState, templates: WorkoutTemplate[], 
     summary.comparableExercises += 1;
     const changeKg = Number((latest.completedWeightKg - previous.completedWeightKg).toFixed(2));
     const status = strengthStatusForExercise(exercise.canonicalExercise, state.progression[exercise.id], today);
+    const actionability = strengthActionabilityForExercise(data, state.progression[exercise.id], today, exercise.trainingMode);
     if (changeKg > 0) {
       summary.improving += 1;
       if (!summary.strongestImprovement || changeKg > summary.strongestImprovement.changeKg) summary.strongestImprovement = { name: exercise.name, changeKg };
     } else if (changeKg < 0 || status === "Recovery" || status === "Deload" || status === "Plateau Watch") {
       summary.attention += 1;
+      if (!summary.attentionExample) summary.attentionExample = { name: exercise.name, actionability };
     } else {
       summary.holding += 1;
     }

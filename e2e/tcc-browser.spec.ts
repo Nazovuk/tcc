@@ -272,6 +272,32 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("Strength summary explains recent successful-load context without changing the detail flow", async ({ page }) => {
+    const strengthState = structuredClone(establishedState);
+    strengthState.sessions.push({
+      id: "e2e-strength-summary-second-success",
+      templateId: "e2e-monday",
+      date: "2026-08-03",
+      readiness: { sleep: "good", energy: "normal", jointPain: false },
+      completed: true,
+      results: [{ exerciseId: "e2e-bench-press-monday", exerciseName: "Bench Press", status: "done", completedAt: "2026-08-03T08:00:00.000Z", targetWeightKg: 72.5, attemptedWeightKg: 72.5, completedWeightKg: 72.5, nextWeightKg: 75, calories: 120 }]
+    });
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await installBrowserFixture(page, strengthState);
+      await page.goto("/");
+      await page.getByRole("button", { name: "Progress", exact: true }).click();
+      await page.getByRole("tab", { name: "overview", exact: true }).click();
+      await expect(page.getByText("Recent training · compares latest two successful completed loads.", { exact: true })).toBeVisible();
+      await expect(page.getByText(/Latest successful increase:/)).toBeVisible();
+      await page.getByRole("button", { name: "View strength" }).click();
+      await page.getByRole("button", { name: /Bench Press/ }).first().click();
+      await page.getByRole("button", { name: /Bench Press.*Monday Strength/ }).last().click();
+      await expect(page.getByText(/Latest successful completed load/)).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+    }
+  });
+
   test("programme mode is editable and persists through the existing setup flow", async ({ page }) => {
     await installBrowserFixture(page);
     await page.goto("/");

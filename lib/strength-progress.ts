@@ -1,6 +1,6 @@
 import { canonicalExerciseId, canonicaliseSessions } from "@/lib/history-continuity";
 import { attemptedWorkingWeight, completedWorkingWeight, isAutomaticDeloadActive, isStrengthTrackable } from "@/lib/training";
-import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, Programme, WorkoutTemplate } from "@/lib/types";
+import { AppState, Exercise, ExerciseProgressionState, ExerciseSessionResult, Programme, TrainingMode, WorkoutTemplate } from "@/lib/types";
 
 export type StrengthStatus = "Progressing" | "Holding" | "Recovery" | "Deload" | "Plateau Watch";
 
@@ -72,6 +72,7 @@ export type StrengthAnalyticsExercise = {
   canonicalExercise?: Exercise;
   contextLabels: string[];
   historicalOnly: boolean;
+  trainingMode?: TrainingMode;
 };
 
 /**
@@ -79,7 +80,7 @@ export type StrengthAnalyticsExercise = {
  * plus stable result identities that outlived their authored programme.
  */
 export function strengthAnalyticsExercises(
-  programmes: Array<Pick<Programme, "id" | "name" | "templates">>,
+  programmes: Array<Pick<Programme, "id" | "name" | "templates" | "trainingMode">>,
   sessions: AppState["sessions"],
   fallbackTemplates: WorkoutTemplate[] = []
 ): StrengthAnalyticsExercise[] {
@@ -98,11 +99,11 @@ export function strengthAnalyticsExercises(
         ambiguousIds.add(exercise.id);
         return;
       }
-      catalogue.set(exercise.id, { id: exercise.id, name: exercise.name, canonicalExercise: exercise, contextLabels: [`${programme.name} · ${template.title}`], historicalOnly: false });
+      catalogue.set(exercise.id, { id: exercise.id, name: exercise.name, canonicalExercise: exercise, contextLabels: [`${programme.name} · ${template.title}`], historicalOnly: false, trainingMode: programme.trainingMode === "manual" ? "manual" : "progressive" });
     })));
   } else {
     activeProgrammeExercises(templates).forEach((exercise) => {
-      catalogue.set(exercise.id, { id: exercise.id, name: exercise.name, canonicalExercise: exercise, contextLabels: [], historicalOnly: false });
+      catalogue.set(exercise.id, { id: exercise.id, name: exercise.name, canonicalExercise: exercise, contextLabels: [], historicalOnly: false, trainingMode: "progressive" });
     });
   }
 
@@ -236,4 +237,38 @@ export function strengthStatusForExercise(
   if (progress?.nextSessionPlan === "retry") return "Recovery";
   if (progress?.nextSessionPlan === "increase" || progress?.newlyIncreased) return "Progressing";
   return "Holding";
+}
+
+export type StrengthActionability =
+  | { kind: "insufficient-data" }
+  | { kind: "increased" | "held" | "lower-successful-load"; changeKg: number }
+  | { kind: "deload" | "target-reduced" | "retry" | "manual-retry" | "recovered" };
+
+/**
+ * Presentation-only context for the most recent canonical strength signal.
+ * It never changes the progression decision or rewrites historical outcomes.
+ */
+export function strengthActionabilityForExercise(
+  data: StrengthDashboardData,
+  progress: ExerciseProgressionState | undefined,
+  today: string,
+  trainingMode: TrainingMode | undefined = "progressive"
+): StrengthActionability {
+  const latestSuccessful = data.successfulHistory.at(-1);
+  const previousSuccessful = data.successfulHistory.at(-2);
+  if (!latestSuccessful || !previousSuccessful) return { kind: "insufficient-data" };
+
+  const latestOutcome = progress?.outcomeHistory.at(-1);
+  const manual = trainingMode === "manual";
+  if (!manual && isAutomaticDeloadActive(progress, today)) return { kind: "deload" };
+  if (!manual && latestOutcome?.reason === "reduce_repeated_failures") return { kind: "target-reduced" };
+  if (!manual && (latestOutcome?.reason === "deload_exercise_failures" || latestOutcome?.reason === "deload_program_failures" || latestOutcome?.reason === "deload_six_week_decline" || latestOutcome?.reason === "active_deload")) return { kind: "deload" };
+  if (data.latestWorkout?.isSuccessful && data.history.at(-2)?.isSuccessful === false) return { kind: "recovered" };
+  if (manual && latestOutcome?.reason === "manual_mode" && progress?.nextSessionPlan === "retry") return { kind: "manual-retry" };
+  if (latestOutcome?.reason === "repeat_failed_target") return { kind: manual ? "manual-retry" : "retry" };
+
+  const changeKg = Number((latestSuccessful.completedWeightKg - previousSuccessful.completedWeightKg).toFixed(2));
+  if (changeKg > 0) return { kind: "increased", changeKg };
+  if (changeKg < 0) return { kind: "lower-successful-load", changeKg };
+  return { kind: "held", changeKg };
 }
