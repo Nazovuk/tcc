@@ -114,6 +114,23 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("Body analytics requests wider Google Health weight coverage through the server route", async ({ page }) => {
+    await installBrowserFixture(page);
+    let requestedHistoryStart = "";
+    await page.route("**/api/google-health/sync", async (route) => {
+      const body = route.request().postDataJSON() as { weightHistoryFrom?: string } | null;
+      requestedHistoryStart = body?.weightHistoryFrom || "";
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify({ success: true, state: "synced" }) });
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("tab", { name: "Body" }).click();
+    await page.getByRole("button", { name: "6 Months", exact: true }).click();
+    await expect.poll(() => requestedHistoryStart).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await expect(page.getByText(/Google Health observations shown|No Google Health weight observations/)).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("Plan exposes its programme-management entry point without changing the workout flow", async ({ page }) => {
     await installBrowserFixture(page);
     await page.goto("/");

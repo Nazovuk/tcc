@@ -1,6 +1,6 @@
 import "server-only";
 
-import { runGoogleHealthDataProof, type SleepSession, type SleepStage } from "./data-proof";
+import { readGoogleHealthWeightHistory, runGoogleHealthDataProof, type SleepSession, type SleepStage } from "./data-proof";
 import { decryptGoogleHealthRefreshToken } from "./token-vault";
 import { readGoogleHealthConnection, markGoogleHealthConnection } from "./connection";
 import { refreshGoogleHealthAccessToken } from "./oauth";
@@ -11,6 +11,7 @@ type Category = "success" | "no-data" | "error";
 export type SleepCalculationMethod = "stages" | "session-interval" | "unavailable";
 export type SleepDailyCalculation = { sessionDurationMinutes: number; asleepMinutes: number; awakeMinutes: number | null; calculationMethod: SleepCalculationMethod; sessionCount: number; stagesAvailable: boolean };
 export type GoogleHealthSyncResult = { success: boolean; state: "synced" | "partial" | "no-data" | "reconnect-required" | "configuration-error"; range: { startDate: string; endDate: string; timeZone: string }; records: { processed: number; inserted: number; updated: number; weight: number }; categories: { steps: Category; sleep: Category; restingHeartRate: Category; weight: Category }; syncedAt: string | null; message?: string };
+export type GoogleHealthSyncOptions = { weightHistoryFrom?: string };
 
 function localDate(instant: string, timeZone: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(instant));
@@ -93,7 +94,7 @@ export function aggregateSleepByEndDate(sessions: SleepSession[], timeZone: stri
   return entries;
 }
 
-export async function syncGoogleHealth(userId: string): Promise<GoogleHealthSyncResult> {
+export async function syncGoogleHealth(userId: string, options: GoogleHealthSyncOptions = {}): Promise<GoogleHealthSyncResult> {
   const connection = await readGoogleHealthConnection(userId);
   if (!connection) return { success: false, state: "configuration-error", range: { startDate: "", endDate: "", timeZone: "UTC" }, records: { processed: 0, inserted: 0, updated: 0, weight: 0 }, categories: { steps: "error", sleep: "error", restingHeartRate: "error", weight: "error" }, syncedAt: null, message: "Google Health is not connected." };
   const refreshed = await refreshGoogleHealthAccessToken(decryptGoogleHealthRefreshToken({ ciphertext: connection.encrypted_refresh_token, iv: connection.encryption_iv, authTag: connection.encryption_auth_tag, version: connection.encryption_version }));
@@ -104,11 +105,15 @@ export async function syncGoogleHealth(userId: string): Promise<GoogleHealthSync
   const today = new Date().toISOString().slice(0, 10);
   const days = syncDaysForLatestData(await latestGoogleHealthSnapshotDate(userId), await latestGoogleHealthWeightDate(userId), today);
   const proof = await runGoogleHealthDataProof(refreshed.accessToken, connection.granted_scopes, fetch, new Date(), days);
+  const requestedWeightHistory = options.weightHistoryFrom && options.weightHistoryFrom < proof.query.startTime.slice(0, 10)
+    ? await readGoogleHealthWeightHistory(refreshed.accessToken, connection.granted_scopes, options.weightHistoryFrom)
+    : undefined;
+  const effectiveWeight = requestedWeightHistory?.weight.status === "success" ? requestedWeightHistory.weight : proof.weight;
   const sleep = aggregateSleepByEndDate(proof.sleep.data, proof.query.timeZone);
   const steps = new Map(proof.steps.data.map((entry) => [entry.date, entry.steps]));
   const heartRate = new Map(proof.restingHeartRate.data.map((entry) => [entry.date, entry.beatsPerMinute]));
   const dates = new Set([...Array.from(steps.keys()), ...Array.from(sleep.keys()), ...Array.from(heartRate.keys())]);
-  const categories = { steps: proof.steps.status === "error" ? "error" : proof.steps.status === "no-data" ? "no-data" : "success", sleep: proof.sleep.status === "error" ? "error" : proof.sleep.status === "no-data" ? "no-data" : "success", restingHeartRate: proof.restingHeartRate.status === "error" ? "error" : proof.restingHeartRate.status === "no-data" ? "no-data" : "success", weight: proof.weight.status === "error" ? "error" : proof.weight.status === "no-data" ? "no-data" : "success" } as const;
+  const categories = { steps: proof.steps.status === "error" ? "error" : proof.steps.status === "no-data" ? "no-data" : "success", sleep: proof.sleep.status === "error" ? "error" : proof.sleep.status === "no-data" ? "no-data" : "success", restingHeartRate: proof.restingHeartRate.status === "error" ? "error" : proof.restingHeartRate.status === "no-data" ? "no-data" : "success", weight: effectiveWeight.status === "error" ? "error" : effectiveWeight.status === "no-data" ? "no-data" : "success" } as const;
   const anySuccess = Object.values(categories).includes("success");
   const anyError = Object.values(categories).includes("error");
   const existingSnapshots = await readGoogleHealthSnapshots(userId, Array.from(dates));
@@ -131,7 +136,9 @@ export async function syncGoogleHealth(userId: string): Promise<GoogleHealthSync
     };
   }).filter((snapshot) => snapshot.steps !== null || snapshot.sleepMinutes !== null || snapshot.restingHeartRate !== null);
   const count = anySuccess ? await upsertGoogleHealthSnapshots(userId, snapshots) : 0;
-  const weightCount = await upsertGoogleHealthWeightSamples(userId, proof.weight.data.map((sample) => ({ ...sample, timeZone: proof.query.timeZone })));
+  const weightSamples = effectiveWeight.data;
+  const weightTimeZone = requestedWeightHistory?.weight.status === "success" ? requestedWeightHistory.query.timeZone : proof.query.timeZone;
+  const weightCount = await upsertGoogleHealthWeightSamples(userId, weightSamples.map((sample) => ({ ...sample, timeZone: weightTimeZone })));
   const state = !anySuccess ? "no-data" : anyError ? "partial" : "synced";
   console.info("[google-health] sync completed", { categories, days, records: count, state });
   return { success: anySuccess, state, range: { startDate: proof.query.startTime.slice(0, 10), endDate: proof.query.endTime.slice(0, 10), timeZone: proof.query.timeZone }, records: { processed: snapshots.length, inserted: count, updated: 0, weight: weightCount }, categories, syncedAt: snapshots.length || weightCount ? new Date().toISOString() : null };

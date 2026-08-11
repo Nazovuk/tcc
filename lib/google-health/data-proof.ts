@@ -59,6 +59,11 @@ export type GoogleHealthProof = {
   weight: DatasetResult<GoogleHealthWeightSample>;
 };
 
+export type GoogleHealthWeightHistory = {
+  query: Pick<GoogleHealthProof["query"], "endTime" | "startTime" | "timeZone" | "timeZoneSource">;
+  weight: DatasetResult<GoogleHealthWeightSample>;
+};
+
 function sanitizeText(value: unknown) {
   if (typeof value !== "string") return null;
   return value.replace(/[A-Za-z0-9_-]{24,}/g, "[redacted]").replace(/\s+/g, " ").trim().slice(0, 500) || null;
@@ -150,6 +155,13 @@ function zonedMidnight(parts: { year: number; month: number; day: number }, time
   let timestamp = civilMidnight;
   for (let index = 0; index < 2; index += 1) timestamp = civilMidnight - offsetMinutes(new Date(timestamp), timeZone) * 60_000;
   return new Date(timestamp).toISOString();
+}
+
+function parseDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? { day, month, year } : null;
 }
 
 export function createGoogleHealthQueryWindow(settings: GoogleSettings | null, now = new Date(), calendarDays = 8) {
@@ -253,7 +265,7 @@ async function listDataPoints(accessToken: string, dataType: "sleep" | "daily-re
   return { dataPoints, pagination: { complete: false, pages: requests.length }, requests };
 }
 
-async function queryWeight(accessToken: string, window: ReturnType<typeof createGoogleHealthQueryWindow>, fetcher: FetchLike, grantedScopes: ReadonlySet<string>): Promise<DatasetResult<GoogleHealthWeightSample>> {
+async function queryWeight(accessToken: string, window: Pick<ReturnType<typeof createGoogleHealthQueryWindow>, "endTime" | "startTime" | "timeZone">, fetcher: FetchLike, grantedScopes: ReadonlySet<string>): Promise<DatasetResult<GoogleHealthWeightSample>> {
   const requiredScope = "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly";
   if (!hasScope(grantedScopes, requiredScope)) return missingPermissions(requiredScope);
   const listed = await listDataPoints(accessToken, "weight", `weight.sample_time.physical_time >= "${window.startTime}" AND weight.sample_time.physical_time < "${window.endTime}"`, fetcher);
@@ -267,6 +279,31 @@ async function queryWeight(accessToken: string, window: ReturnType<typeof create
     return [{ measuredAt: new Date(parsedTime).toISOString(), localDate: localDateKey(new Date(parsedTime), window.timeZone), sourceLabel, sourceRecordKey: typeof point.name === "string" ? opaqueSourceRecordKey(point.name) : null, weightKg: Number((weight / 1000).toFixed(3)) }];
   });
   return { data, pagination: listed.pagination, requests: listed.requests, status: data.length ? "success" : "no-data" };
+}
+
+function weightHistoryWindow(settings: GoogleSettings | null, startDate: string, now: Date) {
+  const configuredTimeZone = typeof settings?.timeZone === "string" && settings.timeZone ? settings.timeZone : null;
+  const timeZone = configuredTimeZone || "UTC";
+  const timeZoneSource = configuredTimeZone ? "google-settings" as const : "utc-fallback" as const;
+  const today = dateParts(now, timeZone);
+  const requestedStart = parseDate(startDate) || today;
+  const start = Date.UTC(requestedStart.year, requestedStart.month - 1, requestedStart.day) > Date.UTC(today.year, today.month - 1, today.day) ? today : requestedStart;
+  return {
+    endTime: now.toISOString(),
+    startTime: zonedMidnight(start, timeZone),
+    timeZone,
+    timeZoneSource
+  };
+}
+
+/** Weight-only retrieval keeps wider Body Analytics coverage independent from daily Health snapshots. */
+export async function readGoogleHealthWeightHistory(accessToken: string, grantedScopes: readonly string[], startDate: string, fetcher: FetchLike = fetch, now = new Date()): Promise<GoogleHealthWeightHistory> {
+  const grantedScopeSet = new Set(grantedScopes);
+  const settingsScope = "https://www.googleapis.com/auth/googlehealth.settings.readonly";
+  const settings = hasScope(grantedScopeSet, settingsScope) ? await resolveSettings(accessToken, fetcher) : null;
+  const window = weightHistoryWindow(settings, startDate, now);
+  const weight = await queryWeight(accessToken, window, fetcher, grantedScopeSet);
+  return { query: window, weight };
 }
 
 function localDateKey(date: Date, timeZone: string) {

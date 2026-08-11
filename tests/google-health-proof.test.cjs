@@ -9,7 +9,7 @@ const {
   parseGoogleGrantedScopes,
   requestGoogleHealthIdentity
 } = require("../lib/google-health/client.ts");
-const { createGoogleHealthQueryWindow, runGoogleHealthDataProof } = require("../lib/google-health/data-proof.ts");
+const { createGoogleHealthQueryWindow, readGoogleHealthWeightHistory, runGoogleHealthDataProof } = require("../lib/google-health/data-proof.ts");
 
 assert.equal(GOOGLE_HEALTH_IDENTITY_ENDPOINT, "https://health.googleapis.com/v4/users/me/identity", "proof uses the Google Health v4 identity endpoint");
 assert.equal(GOOGLE_HEALTH_PROOF_SCOPE, [
@@ -83,6 +83,18 @@ async function dataProofTests() {
   assert.equal(noData.steps.status, "no-data", "empty steps remain null rather than fabricated zero");
   assert.equal(noData.sleep.status, "no-data", "empty sleep is explicit");
   assert.equal(noData.restingHeartRate.status, "no-data", "empty resting heart rate is explicit");
+
+  const historyCalls = [];
+  const history = await readGoogleHealthWeightHistory("server-only-token", GOOGLE_HEALTH_PROOF_SCOPES, "2026-02-01", async (url) => {
+    historyCalls.push(url);
+    if (url.endsWith("/settings")) return new Response('{"timeZone":"Europe/London"}', { status: 200 });
+    if (url.includes("dataTypes/weight/dataPoints")) return new Response('{"dataPoints":[{"name":"users/me/dataTypes/weight/dataPoints/private-history","weight":{"sampleTime":{"physicalTime":"2026-02-01T07:00:00Z"},"weightGrams":90000}}]}', { status: 200 });
+    throw new Error(`Unexpected historical weight URL ${url}`);
+  }, now);
+  assert.equal(history.weight.status, "success", "historical weight coverage returns independently from daily snapshots");
+  assert.equal(history.weight.data[0].weightKg, 90, "historical weight uses the canonical kilograms parser");
+  assert.equal(historyCalls.filter((url) => url.includes("dataTypes/steps")).length, 0, "wider Body coverage does not fan out to unrelated daily Health categories");
+  assert.match(historyCalls.find((url) => url.includes("dataTypes/weight/dataPoints")), /physical_time/, "historical weight request uses the official physical-time filter");
 
   let sleepPage = 0;
   const partial = await runGoogleHealthDataProof("server-only-token", GOOGLE_HEALTH_PROOF_SCOPES, async (url) => {

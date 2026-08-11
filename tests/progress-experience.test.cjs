@@ -121,8 +121,10 @@ assert.match(dashboard, /See whether your training, body measurements and consis
 assert.match(dashboard, /canonicalBodyCheckIns\(state\)/, "Body detail reads canonical check-ins");
 assert.doesNotMatch(dashboard, /state\.metrics/, "Progress screen does not read legacy metrics");
 assert.match(dashboard, /Body analytics/, "Body detail uses the professional analytics summary card");
-assert.match(dashboard, /30 Days/, "Body analytics provides timeline range controls");
-assert.match(dashboard, /6 Months/, "Body analytics provides longer timeline range controls");
+assert.match(dashboard, /BODY_ANALYTICS_RANGES/, "Body analytics renders the canonical timeline range controls");
+const bodyAnalytics = fs.readFileSync("lib/body-analytics.ts", "utf8");
+assert.match(bodyAnalytics, /30 Days/, "Body analytics provides the 30-day range");
+assert.match(bodyAnalytics, /6 Months/, "Body analytics provides the six-month range");
 assert.match(dashboard, /Initial Assessment/, "Body analytics provides a baseline marker");
 assert.match(dashboard, /body-analytics-fill/, "Body analytics chart includes a restrained area fill");
 assert.match(dashboard, /role=\"button\" tabIndex=\{0\}/, "Body analytics points support keyboard and touch selection");
