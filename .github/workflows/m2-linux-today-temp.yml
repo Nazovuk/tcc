@@ -42,3 +42,8 @@ jobs:
           fi
           git commit -m "chore: capture temporary Linux Today baseline"
           git push origin "HEAD:${GITHUB_REF_NAME}"
+      - name: Assert persisted Today Linux screenshot
+        run: |
+          mkdir -p e2e/tcc-today-linux-temp.spec.ts-snapshots
+          cp e2e/tcc-visual.spec.ts-snapshots/today-mobile-chromium-linux.png e2e/tcc-today-linux-temp.spec.ts-snapshots/today-mobile-chromium-linux.png
+          npx playwright test e2e/tcc-today-linux-temp.spec.ts
