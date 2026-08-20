@@ -2,6 +2,9 @@ name: M2.1 Temporary Linux Today Baseline
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/tcc-m2-linux-baseline
 
 permissions:
   contents: read
