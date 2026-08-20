@@ -33,6 +33,13 @@ function programme(id, startDate, templates = workoutTemplates) {
 }
 
 {
+  const viewedWeek = programmeHubData(state, "2026-08-03", "2026-08-08");
+  assert.equal(viewedWeek.week[0].date, "2026-08-03", "Today week strip can anchor on the selected date's week");
+  assert.equal(viewedWeek.week[0].isToday, true, "actual Today remains distinct from the selected week anchor");
+  assert.equal(viewedWeek.week[5].date, "2026-08-08", "selected-date week contains all seven calendar days");
+}
+
+{
   const programme = programmeHubData(state, "2026-08-03");
   assert.equal(programme.next.date, "2026-08-06", "completed sessions do not remain the next workout");
 }

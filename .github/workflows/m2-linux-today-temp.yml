@@ -1,0 +1,37 @@
+name: M2.1 Temporary Linux Today Baseline
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  today-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: true
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Generate Today Linux screenshot only
+        run: npx playwright test e2e/tcc-today-linux-temp.spec.ts --update-snapshots
+      - name: Prepare reviewed artifact
+        run: |
+          mkdir -p artifacts
+          cp e2e/tcc-today-linux-temp.spec.ts-snapshots/today-mobile-chromium-linux.png artifacts/today-mobile-chromium-linux.png
+      - name: Upload Today Linux screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: m2-today-linux-baseline
+          path: artifacts/today-mobile-chromium-linux.png
+          retention-days: 1

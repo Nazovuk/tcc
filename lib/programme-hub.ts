@@ -1,4 +1,4 @@
-import { localDateKey, parseLocalDate, resolvedProgrammeStartDate } from "@/lib/date-context";
+import { addLocalDays, localDateKey, parseLocalDate, resolvedProgrammeStartDate, startOfLocalWeek } from "@/lib/date-context";
 import { activeProgramme, activeProgrammeTemplates, DEFAULT_PROGRAMME_NAME, programmeTrainingMode } from "@/lib/programme";
 import { AppState, WorkoutTemplate } from "@/lib/types";
 import { migratePackage2State } from "@/lib/state-migration";
@@ -16,24 +16,20 @@ export type ProgrammeDay = {
   targetDate?: string;
 };
 
-function weekStart(date: string): Date {
-  const current = parseLocalDate(date);
-  const mondayOffset = (current.getDay() + 6) % 7;
-  current.setDate(current.getDate() - mondayOffset);
-  return current;
-}
-
-export function programmeHubData(state: Pick<AppState, "programmes" | "activeProgrammeId" | "sessions" | "settings" | "workoutReschedules">, today: string) {
+export function programmeHubData(
+  state: Pick<AppState, "programmes" | "activeProgrammeId" | "sessions" | "settings" | "workoutReschedules">,
+  today: string,
+  weekDate = today
+) {
   const canonicalState = migratePackage2State(state as AppState) as AppState;
   const programme = activeProgramme(canonicalState);
   const templates = activeProgrammeTemplates(canonicalState);
   const programmeStart = resolvedProgrammeStartDate(programme);
   const hasStarted = today >= programmeStart;
-  const start = weekStart(today);
+  const start = parseLocalDate(startOfLocalWeek(weekDate));
   const week = Array.from({ length: 7 }, (_, index): ProgrammeDay => {
-    const date = new Date(start);
-    date.setDate(start.getDate() + index);
-    const dateKey = localDateKey(date);
+    const dateKey = addLocalDays(localDateKey(start), index);
+    const date = parseLocalDate(dateKey);
     const occurrence = resolveEffectiveWorkoutForDate(canonicalState, dateKey);
     const template = occurrence.kind === "authored" || occurrence.kind === "moved-in" || occurrence.kind === "moved-away" ? occurrence.template : undefined;
     return {

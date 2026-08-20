@@ -20,6 +20,20 @@ export function parseLocalDate(value: string): Date {
   return new Date(year, month - 1, day, 12);
 }
 
+/** Date-only arithmetic for navigation; avoids elapsed-millisecond DST assumptions. */
+export function addLocalDays(value: string, amount: number): string {
+  const date = parseLocalDate(value);
+  date.setDate(date.getDate() + amount);
+  return localDateKey(date);
+}
+
+export function startOfLocalWeek(value: string): string {
+  const date = parseLocalDate(value);
+  const mondayOffset = (date.getDay() + 6) % 7;
+  date.setDate(date.getDate() - mondayOffset);
+  return localDateKey(date);
+}
+
 /** Programmes use local date-only boundaries; legacy programmes retain the original seed boundary. */
 export function resolvedProgrammeStartDate(programme?: Pick<Programme, "startDate">): string {
   return programme?.startDate || LEGACY_PROGRAMME_START_DATE;

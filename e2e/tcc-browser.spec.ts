@@ -36,7 +36,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
       await page.goto("/");
 
       await expect(page.getByRole("navigation")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Today" })).toHaveAttribute("aria-label", "Today");
+      await expect(page.getByRole("button", { name: "Today", exact: true })).toHaveAttribute("aria-label", "Today");
       await page.getByRole("button", { name: "Body" }).click();
       await expect(page.getByRole("heading", { name: "Body", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Add Check-in" })).toHaveCount(1);
@@ -53,6 +53,51 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.getByText(/Last synced/).click();
     await expect(page.getByText(/87\.6 kg/)).toBeVisible();
     await expect(page.getByText("Data source")).toBeVisible();
+  });
+
+  test("Today week navigator changes only the viewed date across mobile and desktop", async ({ page }) => {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await installBrowserFixture(page);
+      await page.goto("/");
+
+      const navigator = page.getByRole("region", { name: "Current training week" });
+      await expect(navigator.getByRole("button")).toHaveCount(10);
+      await expect(page.getByRole("button", { name: "View programme date" })).toHaveCount(0);
+
+      const dayButtons = navigator.locator("button[aria-pressed]");
+      const actualTodayDay = navigator.locator('button[aria-current="date"]');
+      await expect(actualTodayDay).toHaveCount(1);
+      const sourceDay = navigator.locator('button[aria-pressed]:not([aria-current="date"])').first();
+
+      const before = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
+      await sourceDay.click();
+      await expect(sourceDay).toHaveAttribute("aria-pressed", "true");
+      await expect(actualTodayDay).toHaveAttribute("aria-current", "date");
+      await expect(actualTodayDay).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByRole("heading", { name: /Strength$/, exact: false })).toBeVisible();
+      const afterSelection = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
+      expect(afterSelection.sessions).toEqual(before.sessions);
+      expect(afterSelection.progression).toEqual(before.progression);
+      expect(afterSelection.workoutReschedules).toEqual(before.workoutReschedules);
+
+      await navigator.getByRole("button", { name: "Next week" }).click();
+      await expect(navigator.getByRole("button", { name: /Next week/ })).toBeVisible();
+      await expect(sourceDay).toHaveAttribute("aria-pressed", "true");
+      await navigator.getByRole("button", { name: "Previous week" }).click();
+      await expect(sourceDay).toHaveAttribute("aria-pressed", "true");
+
+      await navigator.getByRole("button", { name: /Choose date/ }).click();
+      const dateInput = navigator.locator('input[aria-label="Choose date"]');
+      const targetDate = await dateInput.evaluate((element) => {
+        const date = new Date(`${(element as HTMLInputElement).value}T12:00:00`);
+        date.setDate(date.getDate() + 9);
+        return date.toISOString().slice(0, 10);
+      });
+      await dateInput.fill(targetDate);
+      await expect(navigator.locator("button[aria-pressed=true]")).toHaveCount(1);
+      await assertNoHorizontalOverflow(page);
+    }
   });
 
   test("Today routes stale canonical AI Coach history to Progress without exposing stale advice", async ({ page }) => {

@@ -3,6 +3,7 @@ require("./register-typescript.cjs");
 
 const {
   localDateKey,
+  addLocalDays,
   completedTemplateSessionCount,
   isRequiredWorkout,
   nextProgrammedWorkout,
@@ -11,6 +12,7 @@ const {
   resultNeedsConfirmation,
   resolvedProgrammeStartDate,
   shouldShowCheckInReminder,
+  startOfLocalWeek,
   templateForDate,
   viewingDateMode,
   weekSessionSummary,
@@ -33,6 +35,9 @@ function session(id, date, templateId, completed = true) {
   const local = new Date(2026, 7, 3, 23, 45);
   assert.equal(localDateKey(local), "2026-08-03");
   assert.equal(localDateKey(parseLocalDate("2026-08-03")), "2026-08-03");
+  assert.equal(addLocalDays("2026-08-03", 7), "2026-08-10", "week navigation moves by seven local calendar days");
+  assert.equal(addLocalDays("2026-03-29", 1), "2026-03-30", "date navigation remains DST-safe");
+  assert.equal(startOfLocalWeek("2026-08-06"), "2026-08-03", "week navigation anchors on Monday");
 }
 
 {
