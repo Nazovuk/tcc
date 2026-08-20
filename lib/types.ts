@@ -517,6 +517,7 @@ export interface AppSettings {
   treadmillIncline: number;
   legPressIncrementKg: number;
   photoGuidanceDismissed?: boolean;
+  keepScreenAwake?: boolean;
 }
 
 export interface ExerciseProgressionState {

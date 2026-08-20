@@ -32,7 +32,8 @@ export const defaultSettings: AppSettings = {
   showCalories: true,
   treadmillIncline: 8,
   legPressIncrementKg: 5,
-  photoGuidanceDismissed: false
+  photoGuidanceDismissed: false,
+  keepScreenAwake: true
 };
 
 export const defaultMetrics: BodyMetric[] = [

@@ -56,8 +56,11 @@ import {
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
 import { canonicalBackupExport } from "@/lib/backup-restore";
-import { canonicalExerciseId, reconcileAllProgrammeProgression } from "@/lib/history-continuity";
+import { reconcileAllProgrammeProgression } from "@/lib/history-continuity";
 import { activeProgramme, activeProgrammeTemplates, allProgrammeTemplates, programmeTrainingMode } from "@/lib/programme";
+import { programmeHubData } from "@/lib/programme-hub";
+import { lastHistoricalPerformance, lastWorkoutContext, whyTargetText } from "@/lib/workout-context";
+import { startScreenWakeLock } from "@/lib/screen-wake-lock";
 import { migratePackage2State } from "@/lib/state-migration";
 import { getManualOverrideLoad } from "@/lib/equipment-intelligence";
 import { transformationSummary } from "@/lib/transformation-summary";
@@ -281,6 +284,7 @@ export default function Home() {
   const viewedDate = useMemo(() => parseLocalDate(viewedDateIso), [viewedDateIso]);
   const viewedMode = viewingDateMode(viewedDateIso, today);
   const activeTemplates = activeProgrammeTemplates(state);
+  const weekStrip = useMemo(() => programmeHubData(state, todayIso).week, [state, todayIso]);
   const activeTrainingMode = programmeTrainingMode(activeProgramme(state));
   const viewedTemplate = templateForDate(activeTemplates, viewedDateIso);
   const viewedSession = state.sessions.find(
@@ -316,6 +320,12 @@ export default function Home() {
     () => todayAICoachProjection(state.aiCoach, coachFingerprint),
     [coachFingerprint, state.aiCoach]
   );
+
+  useEffect(() => {
+    const shouldKeepAwake = activeTab === "today" && viewedMode === "today" && Boolean(viewedTemplate) && !viewedSession?.completed && state.settings.keepScreenAwake !== false;
+    if (!shouldKeepAwake || typeof navigator === "undefined") return;
+    return startScreenWakeLock(navigator, document, true);
+  }, [activeTab, state.settings.keepScreenAwake, viewedMode, viewedSession?.completed, viewedTemplate]);
 
   function updateSetting<K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) {
     setState((current) => ({
@@ -695,6 +705,7 @@ export default function Home() {
 
       {activeTab === "today" && (
         <section className="tcc-reading-width space-y-4 pt-4 pb-40">
+          {activeProgramme(state) ? <TodayWeekStrip days={weekStrip} /> : null}
           <TodayHealthSummary state={state} date={viewedDateIso} isFuture={viewedMode === "future"} />
           <AICoachTodayCard
             report={coachProjection.kind === "current" ? coachProjection.report : undefined}
@@ -748,6 +759,7 @@ export default function Home() {
                   onResult={requestResult}
                   showDoneHelp={!state.doneHelpDismissed && (state.doneSuccessCount || 0) < 3}
                   onDismissDoneHelp={() => setState((current) => ({ ...current, doneHelpDismissed: true }))}
+                  unit={state.userProfile?.preferredWeightUnit || "kg"}
                 />
               ) : null}
               {viewedSession?.completed && <WorkoutSummary template={viewedTemplate} session={viewedSession} />}
@@ -959,6 +971,25 @@ function RestDayCard({
   );
 }
 
+function TodayWeekStrip({ days }: { days: ReturnType<typeof programmeHubData>["week"] }) {
+  return (
+    <section aria-label="Current training week" className="rounded-lg border border-white/10 bg-iron p-2">
+      <div className="grid grid-cols-7 gap-1">
+        {days.map((day) => {
+          const stateLabel = day.completed ? "Completed" : day.template ? (day.template.optional ? "Optional" : "Scheduled") : "Rest";
+          return (
+            <div key={day.date} className={`min-w-0 rounded-md px-1 py-2 text-center ${day.isToday ? "bg-moss text-night" : "bg-white/[0.04] text-white/70"}`}>
+              <p className="text-[10px] font-bold uppercase">{day.dayLabel}</p>
+              <p className="text-sm font-bold">{Number(day.date.slice(-2))}</p>
+              <p className="truncate text-[9px] font-semibold" title={stateLabel}>{day.isToday ? "Today" : day.completed ? "Done" : day.template ? (day.template.optional ? "Optional" : "Planned") : "Rest"}</p>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function WorkoutHeader({
   template,
   calories,
@@ -1071,7 +1102,8 @@ function ExerciseCard({
   onAdjustTarget,
   onResult,
   showDoneHelp,
-  onDismissDoneHelp
+  onDismissDoneHelp,
+  unit
 }: {
   exercise: Exercise;
   progress?: ExerciseProgressionState;
@@ -1086,16 +1118,17 @@ function ExerciseCard({
   onResult: (status: ResultStatus) => void;
   showDoneHelp: boolean;
   onDismissDoneHelp: () => void;
+  unit: "kg" | "lb";
 }) {
-  const lastPerformance = getLastPerformance(sessions, exercise.id);
+  const lastPerformance = lastHistoricalPerformance(sessions, exercise.id, viewedDate, workoutTemplates.flatMap((template) => template.exercises));
   const media = getExerciseMedia(exercise);
   const targetWeight = effectiveTargetWeight(exercise, progress);
-  const displayWeight = targetWeight;
   const displaySets = deloadApplied ? deloadSets(exercise) : exercise.targetSets;
   const statusText = trainingMode === "manual" && isWeightProgressionEligible(exercise)
     ? "Manual mode · TCC will not change this target automatically."
     : progressionStatusText(exercise, progress, viewedDate);
-  const targetLabel = exercise.type === "cardio" || targetWeight <= 0 ? "Bodyweight" : `${displayWeight} kg`;
+  const targetLabel = exercise.type === "cardio" || targetWeight <= 0 ? "Bodyweight" : `${targetWeight} kg`;
+  const targetReason = whyTargetText(exercise, progress, trainingMode, viewedDate);
 
   return (
     <div className={`rounded-lg border bg-graphite p-4 ${completed ? "border-moss/50" : "border-white/10"}`}>
@@ -1125,8 +1158,7 @@ function ExerciseCard({
       </div>
       {lastPerformance && (
         <div className="mb-3 rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-sm text-white/75">
-          <span className="font-bold text-aqua">Last performance:</span>{" "}
-          {lastPerformance.date} · attempted {attemptedWorkingWeight(lastPerformance)} kg · completed {completedWorkingWeight(lastPerformance)} kg · {labelStatus(lastPerformance.status)} · next {lastPerformance.nextWeightKg} kg
+          <span className="font-bold text-aqua">{lastWorkoutContext(exercise, lastPerformance, unit)}</span>
         </div>
       )}
       {deloadApplied && (
@@ -1152,6 +1184,9 @@ function ExerciseCard({
       <div className="mt-3 rounded-lg bg-white/[0.05] px-3 py-2 text-xs text-white/70">
         {completed && result?.progressionNote ? result.progressionNote : statusText}
       </div>
+      {targetReason && (
+        <p className="mt-2 text-xs text-white/60"><span className="font-semibold text-aqua">Why this target:</span> {targetReason}</p>
+      )}
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <ActionButton label="Done" tone="moss" disabled={completed} onClick={() => onResult("done")} />
@@ -2125,7 +2160,7 @@ function SettingsScreen({
     {dialog === "units" ? <ResponsiveDialog title="Units" description="Choose how measurements are displayed. Stored source values are unchanged." onClose={() => setDialog(null)}><UnitsEditor state={state} onSave={saveUnits} /></ResponsiveDialog> : null}
     {dialog === "assessment" ? <ResponsiveDialog title="Initial Assessment" description="Record your starting measurements. This is separate from dated check-ins." onClose={() => setDialog(null)}><InitialAssessmentEditor state={state} onSave={saveAssessment} /></ResponsiveDialog> : null}
     {dialog === "equipment" ? <ResponsiveDialog title="Equipment environments" description="Create reusable profiles for your gym, home or travel equipment." onClose={() => setDialog(null)}><EquipmentProfilesList profiles={state.equipmentProfiles || []} programmeReferenceCount={(profileId) => ({ programmes: state.programmes.filter((programme) => programme.equipmentProfileId === profileId).length, workoutDays: state.programmes.reduce((count, programme) => count + programme.templates.filter((template) => template.equipmentProfileId === profileId).length, 0) })} onSave={(profile) => setState((current) => ({ ...current, equipmentProfiles: [...(current.equipmentProfiles || []).filter((item) => item.id !== profile.id), profile] }))} onDelete={(profileId) => setState((current) => ({ ...current, equipmentProfiles: (current.equipmentProfiles || []).filter((profile) => profile.id !== profileId) }))} /></ResponsiveDialog> : null}
-    {dialog === "training" ? <ResponsiveDialog title="Training preferences" description="Adjust the defaults used by workout summaries." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><SettingNumber label="Bodyweight kg" value={state.settings.bodyweightKg} onChange={(value) => updateSetting("bodyweightKg", value)} /><SettingNumber label="Height cm" value={state.settings.heightCm} onChange={(value) => updateSetting("heightCm", value)} /><SettingNumber label="Treadmill incline" value={state.settings.treadmillIncline} onChange={(value) => updateSetting("treadmillIncline", value)} /><SettingNumber label="Leg press jump kg" value={state.settings.legPressIncrementKg} onChange={(value) => updateSetting("legPressIncrementKg", value)} /></div><button type="button" onClick={() => updateSetting("showCalories", !state.settings.showCalories)} className={`flex h-11 w-full items-center justify-between rounded-md px-3 font-bold ${state.settings.showCalories ? "bg-moss text-night" : "bg-white/[0.08] text-white"}`}>Show estimated calories<ChevronRight size={18} /></button></div></ResponsiveDialog> : null}
+    {dialog === "training" ? <ResponsiveDialog title="Training preferences" description="Adjust the defaults used by workout summaries." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><SettingNumber label="Bodyweight kg" value={state.settings.bodyweightKg} onChange={(value) => updateSetting("bodyweightKg", value)} /><SettingNumber label="Height cm" value={state.settings.heightCm} onChange={(value) => updateSetting("heightCm", value)} /><SettingNumber label="Treadmill incline" value={state.settings.treadmillIncline} onChange={(value) => updateSetting("treadmillIncline", value)} /><SettingNumber label="Leg press jump kg" value={state.settings.legPressIncrementKg} onChange={(value) => updateSetting("legPressIncrementKg", value)} /></div><button type="button" onClick={() => updateSetting("showCalories", !state.settings.showCalories)} className={`flex h-11 w-full items-center justify-between rounded-md px-3 font-bold ${state.settings.showCalories ? "bg-moss text-night" : "bg-white/[0.08] text-white"}`}>Show estimated calories<ChevronRight size={18} /></button><button type="button" onClick={() => updateSetting("keepScreenAwake", state.settings.keepScreenAwake === false)} className={`flex h-11 w-full items-center justify-between rounded-md px-3 font-bold ${state.settings.keepScreenAwake !== false ? "bg-moss text-night" : "bg-white/[0.08] text-white"}`}>Keep screen awake during workouts<ChevronRight size={18} /></button></div></ResponsiveDialog> : null}
     {dialog === "ai" ? <ResponsiveDialog title="AI Coach" description="Control AI analysis and shared information." onClose={() => setDialog(null)}><AICoachSettingsPanel state={state} setState={setState} openProviderRequest={openProviderRequest} /></ResponsiveDialog> : null}
     {dialog === "backup" ? <ResponsiveDialog title="Backup & Restore" description="Create or restore a protected copy of your TCC data." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><button type="button" onClick={exportBackup} className="flex h-11 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><Download size={16} />Export JSON</button><button type="button" onClick={() => download("body-metrics.csv", exportCsv(checkInsAsLegacyMetrics(bodyCheckIns(state))), "text/csv")} className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><Download size={16} />Export CSV</button></div><BackupRestorePanel state={state} normalize={normalizeBackup} onReplace={replaceBackup} /></div></ResponsiveDialog> : null}
     {dialog === "export" ? <ResponsiveDialog title="Data Export" description="Select data for external review. TCC does not analyse this export." onClose={() => setDialog(null)}><ExternalCoachExportPanel state={state} /></ResponsiveDialog> : null}
@@ -2149,14 +2184,6 @@ function SettingNumber({ label, value, onChange }: { label: string; value: numbe
       />
     </label>
   );
-}
-
-function getLastPerformance(sessions: WorkoutSession[], exerciseId: string) {
-  const exercises = workoutTemplates.flatMap((template) => template.exercises);
-  return [...sessions]
-    .flatMap((session) => session.results.map((result) => ({ ...result, date: session.date })))
-    .filter((result) => canonicalExerciseId(result.exerciseId, result.exerciseName, exercises) === exerciseId)
-    .sort((a, b) => b.completedAt.localeCompare(a.completedAt))[0];
 }
 
 function labelStatus(status: WorkoutSession["results"][number]["status"]): string {

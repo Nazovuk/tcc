@@ -664,7 +664,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     visualProgress: payload.visualProgress || current.visualProgress || { baselineCheckInId: null },
     bodyGoal: payload.bodyGoal || current.bodyGoal,
     tombstones: cloudTombstones.map((tombstone): TccTombstone => ({ id: tombstone.id, entityType: tombstone.entity_type, clientEntityId: tombstone.client_entity_id, deletedAt: tombstone.deleted_at })),
-    settings: payload.settings || current.settings,
+    settings: { ...current.settings, ...(payload.settings || {}) },
     userProfile: payload.userProfile ?? current.userProfile,
     initialAssessment: hasInitialAssessmentPayload ? payload.initialAssessment || undefined : current.initialAssessment,
     equipmentProfiles: hasEquipmentProfilesPayload ? payload.equipmentProfiles || [] : current.equipmentProfiles,

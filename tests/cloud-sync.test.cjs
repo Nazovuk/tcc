@@ -125,6 +125,15 @@ assert.equal(hydrated.bodyMeasurements[0].leftThighCm, 58, "legacy thigh data re
 assert.equal(hydrated.userProfile.avatarDataUrl, fixture.userProfile.avatarDataUrl, "avatar survives cloud hydration");
 assert.deepEqual(hydrated.initialAssessment, fixture.initialAssessment, "fresh hydration restores the canonical initial assessment exactly");
 assert.deepEqual(hydrated.equipmentProfiles, fixture.equipmentProfiles, "fresh hydration restores equipment profiles and stable IDs exactly");
+const screenAwakeOff = { ...fixture, settings: { ...fixture.settings, keepScreenAwake: false } };
+const screenAwakeOffPrepared = prepareCloudImport(screenAwakeOff, "00000000-0000-4000-a000-000000000001", "Europe/London");
+assert.equal(createCloudStatePatch(fixture, screenAwakeOff)["settings:keepScreenAwake"], false, "explicit false is emitted as a settings domain value");
+const screenAwakeOffHydrated = hydrateCloudState(fixture, { state: screenAwakeOffPrepared.cloudState, sessions: screenAwakeOffPrepared.sessions, results: screenAwakeOffPrepared.results, measurements: screenAwakeOffPrepared.measurements });
+assert.equal(screenAwakeOffHydrated.settings.keepScreenAwake, false, "explicit false survives cloud hydration");
+const legacySettingsState = JSON.parse(JSON.stringify(prepared.cloudState));
+delete legacySettingsState.state_payload.settings.keepScreenAwake;
+const legacySettingsHydrated = hydrateCloudState(fixture, { state: legacySettingsState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });
+assert.equal(legacySettingsHydrated.settings.keepScreenAwake, true, "legacy cloud settings missing the field resolve to the canonical default");
 assert.equal(hydrateCloudState(hydrated, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements }).sessions.length, 1, "repeat hydration does not duplicate sessions");
 const staleLocal = { ...fixture, bodyMeasurements: [{ id: "local-only", date: "2026-08-01", bodyWeightKg: 70, waistCm: 80 }] };
 const cloudOnly = hydrateCloudState(staleLocal, { state: prepared.cloudState, sessions: prepared.sessions, results: prepared.results, measurements: prepared.measurements });

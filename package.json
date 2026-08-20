@@ -9,6 +9,7 @@
     "start": "next start",
     "test:e2e": "playwright test",
     "test:e2e:update": "playwright test --update-snapshots",
+    "test:m1": "node tests/workout-context.test.cjs",
     "lint": "eslint app components lib middleware.ts --ext .js,.jsx,.ts,.tsx --max-warnings=0",
     "migrations:check": "node scripts/check-migrations.cjs",
     "secrets:check": "node scripts/check-secret-safety.cjs",
