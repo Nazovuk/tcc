@@ -7,7 +7,7 @@ on:
       - codex/tcc-m2-linux-baseline
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   today-linux:
@@ -30,11 +30,15 @@ jobs:
         run: npx playwright test e2e/tcc-today-linux-temp.spec.ts --update-snapshots
       - name: Prepare reviewed artifact
         run: |
-          mkdir -p artifacts
-          cp e2e/tcc-today-linux-temp.spec.ts-snapshots/today-mobile-chromium-linux.png artifacts/today-mobile-chromium-linux.png
-      - name: Upload Today Linux screenshot
-        uses: actions/upload-artifact@v4
-        with:
-          name: m2-today-linux-baseline
-          path: artifacts/today-mobile-chromium-linux.png
-          retention-days: 1
+          cp e2e/tcc-today-linux-temp.spec.ts-snapshots/today-mobile-chromium-linux.png e2e/tcc-visual.spec.ts-snapshots/today-mobile-chromium-linux.png
+      - name: Persist only Today Linux screenshot on temporary branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- e2e/tcc-visual.spec.ts-snapshots/today-mobile-chromium-linux.png
+          if git diff --cached --quiet; then
+            echo "Today Linux screenshot is unchanged."
+            exit 0
+          fi
+          git commit -m "chore: capture temporary Linux Today baseline"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
