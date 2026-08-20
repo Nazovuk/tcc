@@ -99,6 +99,7 @@ assert.equal(prepared.cloudState.state_payload.programmes[0].trainingMode, "prog
 assert.equal(prepared.cloudState.state_payload.userProfile.avatarDataUrl, fixture.userProfile.avatarDataUrl, "avatar is included in the canonical cloud payload");
 assert.equal(prepared.cloudState.state_payload.initialAssessment.id, fixture.initialAssessment.id, "initial assessment is an explicit canonical cloud field");
 assert.equal(prepared.cloudState.state_payload.equipmentProfiles[0].id, fixture.equipmentProfiles[0].id, "equipment profile stable IDs enter the canonical cloud payload unchanged");
+assert.deepEqual(prepared.cloudState.state_payload.workoutReschedules, [], "schedule domain is explicit and empty for legacy states");
 assert.doesNotMatch(JSON.stringify({ initialAssessment: prepared.cloudState.state_payload.initialAssessment, equipmentProfiles: prepared.cloudState.state_payload.equipmentProfiles }), /photo|blob|token|providerSecret/i, "new configuration domains contain no photos, blobs, tokens, or provider secrets");
 assert.equal(prepared.results[0].exercise_id, "leg-press", "legacy exercise IDs are canonicalised before upload");
 assert.equal(prepared.results[0].next_weight_kg, 300, "300 kg-class Leg Press next-weight evidence survives migration preparation");
@@ -153,6 +154,10 @@ assert.deepEqual(createCloudStateSyncIntent(fixture, { ...fixture, initialAssess
 const equipmentEdit = [{ ...fixture.equipmentProfiles[0], name: "Home Gym", updatedAt: "2026-08-09T10:00:00.000Z" }];
 assert.deepEqual(Object.keys(createCloudStatePatch(fixture, { ...fixture, equipmentProfiles: equipmentEdit })), ["equipment-profiles"], "equipment profile edits emit only their explicit domain");
 assert.deepEqual(createCloudStateSyncIntent(fixture, { ...fixture, equipmentProfiles: equipmentEdit }, { "equipment-profiles": 2 }), { domains: ["equipment-profiles"], expectedRevisions: { "equipment-profiles": 2 } }, "pending equipment edits retain the server revision observed before the local change");
+const scheduleValue = { id: "programme-a:2026-08-05:wednesday-template", programmeId: "programme-a", sourceDate: "2026-08-05", sourceTemplateId: "wednesday-template", targetDate: "2026-08-06" };
+const scheduleState = { ...fixture, workoutReschedules: [scheduleValue] };
+assert.deepEqual(Object.keys(createCloudStatePatch(fixture, scheduleState)), ["schedule"], "reschedules use an independent schedule cloud domain");
+assert.deepEqual(resolveCloudStatePatch({}, {}, { schedule: [scheduleValue] }, { schedule: 0 }).payload.workoutReschedules, [scheduleValue], "schedule conflicts use existing server-wins domain revision semantics");
 const emptyLocal = { ...fixture, initialAssessment: undefined, equipmentProfiles: [] };
 assert.equal(Object.hasOwn(createCloudStatePatch(undefined, emptyLocal), "initial-assessment"), false, "an absent assessment is not fabricated during first cloud migration");
 assert.equal(Object.hasOwn(createCloudStatePatch(undefined, emptyLocal), "equipment-profiles"), false, "an empty default equipment list is not fabricated during first cloud migration");
@@ -223,6 +228,7 @@ const conflictMigration = fs.readFileSync("supabase/migrations/20260809120000_cl
 const enforcementMigration = fs.readFileSync("supabase/migrations/20260809123000_cloud_state_conflict_enforcement.sql", "utf8");
 const coverageMigration = fs.readFileSync("supabase/migrations/20260809130000_cloud_state_assessment_equipment_domains.sql", "utf8");
 const ambiguityFixMigration = fs.readFileSync("supabase/migrations/20260809133000_fix_cloud_state_patch_ambiguity.sql", "utf8");
+const scheduleMigration = fs.readFileSync("supabase/migrations/20260820120000_cloud_schedule_domain.sql", "utf8");
 assert.match(conflictMigration, /state_domain_revisions jsonb not null default '\{\}'::jsonb/, "mutable cloud state has server-owned domain revisions");
 assert.match(conflictMigration, /measurement_payload jsonb not null default '\{\}'::jsonb/, "body records retain their full canonical payload per stable ID");
 assert.match(conflictMigration, /create or replace function public\.apply_cloud_state_patch/, "the migration provides one authenticated compare-and-set mutation path");
@@ -245,6 +251,12 @@ assert.match(ambiguityFixMigration, /'schema', 'programme', 'progression', 'exer
 assert.match(ambiguityFixMigration, /security definer[\s\S]*set search_path = ''[\s\S]*auth\.uid\(\)/, "the corrective RPC preserves ownership enforcement and an empty search path");
 assert.match(ambiguityFixMigration, /revoke all on function public\.apply_cloud_state_patch[\s\S]*from public, anon[\s\S]*grant execute[\s\S]*to authenticated/, "the corrective RPC preserves authenticated-only execution");
 assert.doesNotMatch(ambiguityFixMigration, /grant (select|insert|update|delete).*cloud_user_state.*authenticated/is, "the corrective migration does not restore direct authenticated DML");
+assert.match(scheduleMigration, /'visual-progress', 'ai-coach-preferences', 'schedule'/, "the schedule migration preserves existing domains and adds only schedule");
+assert.match(scheduleMigration, /jsonb_set\(v_payload, '\{workoutReschedules\}'/, "schedule patches write only the canonical workoutReschedules payload key");
+assert.match(scheduleMigration, /security definer[\s\S]*set search_path = ''[\s\S]*auth\.uid\(\)/, "schedule RPC remains SECURITY DEFINER with an empty search_path and explicit auth ownership");
+assert.match(scheduleMigration, /from public\.cloud_user_state as cus[\s\S]*where cus\.user_id = v_user_id/, "schedule migration keeps cloud table references qualified");
+assert.match(scheduleMigration, /revoke all on function public\.apply_cloud_state_patch[\s\S]*from public, anon[\s\S]*grant execute[\s\S]*to authenticated/, "schedule migration preserves authenticated-only RPC execution");
+assert.doesNotMatch(scheduleMigration, /grant (select|insert|update|delete).*cloud_user_state.*authenticated/is, "schedule migration does not widen direct table DML");
 
 const types = fs.readFileSync("lib/types.ts", "utf8");
 assert.match(types, /bodyWeightKg: number;[\s\S]*waistCm: number;[\s\S]*neckCm\?: number;[\s\S]*chestCm\?: number;[\s\S]*hipCm\?: number;[\s\S]*bodyFatPct\?: number;[\s\S]*notes\?: string;[\s\S]*photoMetadata\?/, "all durable canonical check-in fields are represented");

@@ -148,6 +148,14 @@ export interface WorkoutTemplate {
   exercises: Exercise[];
 }
 
+export interface WorkoutReschedule {
+  id: string;
+  programmeId: string;
+  sourceDate: string;
+  sourceTemplateId: string;
+  targetDate: string;
+}
+
 /**
  * The durable owner of a programme's scheduled workout templates.
  * Template and exercise IDs intentionally remain stable across programme versions
@@ -556,6 +564,7 @@ export interface AppState {
   schemaVersion?: number;
   programmes: Programme[];
   activeProgrammeId?: string;
+  workoutReschedules: WorkoutReschedule[];
   /**
    * Legacy import-only shape. State migration moves this into programmes and
    * application code must resolve templates through the active programme.

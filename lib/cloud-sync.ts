@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { reconcileAllProgrammeProgression } from "@/lib/history-continuity";
 import { bodyCheckIns, normalizeBodyCheckIns } from "@/lib/body-checkins";
 import { migratePackage2State } from "@/lib/state-migration";
+import { normaliseWorkoutReschedules } from "@/lib/workout-reschedule";
 import type { AppState, BodyMeasurement, ExerciseSessionResult, TccTombstone, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 import { visualPhotoCount } from "@/lib/visual-progress";
 
@@ -27,6 +28,7 @@ export type CloudStateDomain =
   | "equipment-profiles"
   | "visual-progress"
   | "ai-coach-preferences"
+  | "schedule"
   | `settings:${string}`;
 export type CloudStateRevisions = Record<string, number>;
 export type CloudStatePatch = Record<string, unknown>;
@@ -234,7 +236,8 @@ function cloudStatePayload(state: AppState) {
     initialAssessment: canonicalState.initialAssessment || null,
     equipmentProfiles: canonicalState.equipmentProfiles || [],
     visualProgress: canonicalState.visualProgress || { baselineCheckInId: null },
-    aiCoachPreferences: canonicalState.aiCoach.preferences
+    aiCoachPreferences: canonicalState.aiCoach.preferences,
+    workoutReschedules: normaliseWorkoutReschedules(canonicalState.workoutReschedules)
   };
 }
 
@@ -265,6 +268,7 @@ export function createCloudStatePatch(previous: AppState | undefined, next: AppS
   if (before || after.equipmentProfiles.length || includeEmptyDomains) assignWhenChanged("equipment-profiles", before?.equipmentProfiles, after.equipmentProfiles);
   assignWhenChanged("visual-progress", before?.visualProgress, after.visualProgress);
   assignWhenChanged("ai-coach-preferences", before?.aiCoachPreferences, after.aiCoachPreferences);
+  assignWhenChanged("schedule", before?.workoutReschedules, after.workoutReschedules);
 
   const settingKeys = new Set([
     ...Object.keys(before?.settings || {}),
@@ -311,6 +315,9 @@ export function createCloudStateBackfillIntent(
   if (!Object.hasOwn(payload, "equipmentProfiles") && Array.isArray(localState.equipmentProfiles) && localState.equipmentProfiles.length > 0 && !pending.has("equipment-profiles")) {
     domains.push("equipment-profiles");
   }
+  if (!Object.hasOwn(payload, "workoutReschedules") && Array.isArray(localState.workoutReschedules) && localState.workoutReschedules.length > 0 && !pending.has("schedule")) {
+    domains.push("schedule");
+  }
 
   const revisions = cloudStateRevisions(cloudState);
   return {
@@ -348,6 +355,8 @@ function applyPatchDomain(payload: Record<string, unknown>, domain: string, valu
     next.visualProgress = cloneJson(value);
   } else if (domain === "ai-coach-preferences") {
     next.aiCoachPreferences = cloneJson(value);
+  } else if (domain === "schedule") {
+    next.workoutReschedules = normaliseWorkoutReschedules(value);
   }
   return next;
 }
@@ -649,6 +658,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
   const hasProgrammePayload = Array.isArray(rawPayload.programmes) || Array.isArray(rawPayload.templates);
   const hasInitialAssessmentPayload = Object.hasOwn(rawPayload, "initialAssessment");
   const hasEquipmentProfilesPayload = Object.hasOwn(rawPayload, "equipmentProfiles");
+  const hasSchedulePayload = Object.hasOwn(rawPayload, "workoutReschedules");
   const programmes = hasProgrammePayload ? payload.programmes || current.programmes : current.programmes;
   const activeProgrammeId = hasProgrammePayload ? payload.activeProgrammeId : current.activeProgrammeId;
   const history = reconcileAllProgrammeProgression(payload.progression, sessions, programmes);
@@ -668,6 +678,7 @@ export function hydrateCloudState(current: AppState, snapshot: Awaited<ReturnTyp
     userProfile: payload.userProfile ?? current.userProfile,
     initialAssessment: hasInitialAssessmentPayload ? payload.initialAssessment || undefined : current.initialAssessment,
     equipmentProfiles: hasEquipmentProfilesPayload ? payload.equipmentProfiles || [] : current.equipmentProfiles,
+    workoutReschedules: hasSchedulePayload ? normaliseWorkoutReschedules(payload.workoutReschedules) : normaliseWorkoutReschedules(current.workoutReschedules),
     exerciseNotes: payload.exerciseNotes || {},
     deloadDates: payload.deloadDates || [],
     progression: history.progression,

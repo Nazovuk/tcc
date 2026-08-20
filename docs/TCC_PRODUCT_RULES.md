@@ -37,6 +37,10 @@ This document is the canonical source of truth for stable TCC product semantics.
 - A first programme becomes active when created. Additional programmes remain Available until the user explicitly chooses to use one.
 - Plan and Consistency use the active programme's date-only `startDate` as their temporal boundary. Dates before that boundary never count as programme weeks, required-workout misses or adherence denominator. Legacy programmes without a start date retain the fixed legacy compatibility boundary without mutating canonical programme data.
 - Optional workouts are retained as history but excluded from required Plan completion and Consistency adherence.
+- One-day reschedules are runtime overrides in `AppState.workoutReschedules[]`; they move one occurrence without changing the authored programme schedule.
+- Occupied target dates are blocked. Forward cross-week moves are allowed when both dates remain inside the programme period.
+- The target physical week owns a moved required occurrence for Consistency. Optional occurrences remain optional after a move.
+- Cancelling an unstarted move restores the authored source date and target state without creating history or progression changes.
 
 ## Equipment and Load Display
 

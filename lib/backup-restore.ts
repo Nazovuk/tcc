@@ -42,6 +42,8 @@ function candidateWarnings(value: Record<string, unknown>): string[] {
   if (Array.isArray(value.metrics)) warnings.push("Legacy body measurements will be migrated into canonical check-ins.");
   if (Array.isArray(value.bodyMeasurements) && value.bodyMeasurements.some((entry) => !isRecord(entry))) warnings.push("Malformed optional body-measurement entries were ignored.");
   if (Array.isArray(value.metrics) && value.metrics.some((entry) => !isRecord(entry))) warnings.push("Malformed optional legacy measurements were ignored.");
+  if (Object.hasOwn(value, "workoutReschedules") && !Array.isArray(value.workoutReschedules)) warnings.push("Malformed optional workout reschedules were ignored.");
+  if (Array.isArray(value.workoutReschedules) && value.workoutReschedules.some((entry) => !isRecord(entry))) warnings.push("Malformed optional workout reschedules were ignored.");
   if ((Array.isArray(value.bodyMeasurements) && value.bodyMeasurements.some((entry) => isRecord(entry) && (entry.photoFront || entry.photoSide || entry.photoBack))) || (Array.isArray(value.metrics) && value.metrics.some((entry) => isRecord(entry) && (entry.photoFront || entry.photoSide || entry.photoBack)))) warnings.push("Local photo files may not be available on this device; photo metadata is retained when present.");
   return warnings;
 }

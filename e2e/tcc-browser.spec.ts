@@ -141,6 +141,49 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("Plan moves one scheduled occurrence, restores it, and blocks occupied targets", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.install({ time: new Date("2026-08-03T08:00:00.000Z") });
+    const state = structuredClone(establishedState);
+    const templates = state.templates.filter((template) => template.day === "monday" || template.day === "wednesday");
+    const programme = {
+      id: "e2e-reschedule-programme",
+      name: "Reschedule QA Programme",
+      createdAt: "2026-05-01T00:00:00.000Z",
+      updatedAt: "2026-05-01T00:00:00.000Z",
+      archived: false,
+      version: 1,
+      startDate: "2026-08-03",
+      durationWeeks: 3,
+      trainingMode: "progressive" as const,
+      templates
+    };
+    await installBrowserFixture(page, { ...state, programmes: [programme], activeProgrammeId: programme.id, templates, sessions: [], workoutReschedules: [] });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Plan", exact: true }).click();
+
+    const sourceDay = page.locator("details details").filter({ hasText: "Wednesday Strength" }).first();
+    await sourceDay.locator("summary").click();
+    await sourceDay.getByRole("button", { name: "Move workout" }).click();
+    await expect(page.getByRole("dialog", { name: "Move Wednesday Strength" })).toBeVisible();
+    await page.getByRole("dialog", { name: "Move Wednesday Strength" }).getByRole("button", { name: "Move workout" }).click();
+    await expect(page.getByText(/Moved to Thursday/).first()).toBeVisible();
+    const targetDay = page.locator("details details").filter({ hasText: "Moved from Wednesday" }).first();
+    await targetDay.locator("summary").click();
+    await expect(targetDay.getByText(/Moved from Wednesday/)).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    await targetDay.getByRole("button", { name: "Restore original day" }).click();
+    await expect(page.getByText(/Moved from Wednesday/)).toHaveCount(0);
+
+    await sourceDay.getByRole("button", { name: "Move workout" }).click();
+    const dialog = page.getByRole("dialog", { name: "Move Wednesday Strength" });
+    await dialog.getByLabel("Target date").fill("2026-08-03");
+    await expect(dialog.getByText("That date already has a scheduled workout.", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Move workout" })).toBeDisabled();
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("Programme Statistics communicates active-programme scope on mobile and desktop", async ({ page }) => {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(viewport);

@@ -3,6 +3,7 @@ import { normalizeMetricPhotoMetadata } from "@/lib/photo-analysis";
 import { AppState, Exercise, Programme } from "@/lib/types";
 import { activeProgramme, createDefaultProgramme } from "@/lib/programme";
 import { normalizeBodyCheckIns } from "@/lib/body-checkins";
+import { normaliseWorkoutReschedules } from "@/lib/workout-reschedule";
 
 export function migratePackage2State(state: Partial<AppState>): Partial<AppState> {
   const { templates: legacyTemplates, programmes: persistedProgrammes, activeProgrammeId: persistedActiveProgrammeId, ...rest } = state;
@@ -29,7 +30,8 @@ export function migratePackage2State(state: Partial<AppState>): Partial<AppState
       : { baselineCheckInId: null },
     aiCoach: normalizeAICoachState(state.aiCoach),
     userProfile: validProfile(state.userProfile),
-    equipmentProfiles: Array.isArray(state.equipmentProfiles) ? state.equipmentProfiles : []
+    equipmentProfiles: Array.isArray(state.equipmentProfiles) ? state.equipmentProfiles : [],
+    workoutReschedules: normaliseWorkoutReschedules(state.workoutReschedules)
   };
 }
 

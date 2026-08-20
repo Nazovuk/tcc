@@ -34,7 +34,7 @@ function programme(id, startDate, templates = workoutTemplates) {
 
 {
   const programme = programmeHubData(state, "2026-08-03");
-  assert.equal(programme.next.date, "2026-08-04", "a completed today session does not remain the next workout");
+  assert.equal(programme.next.date, "2026-08-06", "completed sessions do not remain the next workout");
 }
 
 {
@@ -59,7 +59,7 @@ function programme(id, startDate, templates = workoutTemplates) {
     { id: "optional", date: "2026-08-08", templateId: templates[4].id, completed: true, readiness: {}, results: [] }
   ];
   const data = programmeHubData(programmeState(programme("optional-parity", "2026-08-03", templates), sessions), "2026-08-09");
-  assert.deepEqual(data.weeklyCompletion, { completed: 4, planned: 4 }, "Plan uses required workouts only even when an optional session is completed");
+  assert.deepEqual(data.weeklyCompletion, { completed: 2, planned: 4 }, "Plan counts completed effective required occurrences and excludes an optional session");
 }
 
 {

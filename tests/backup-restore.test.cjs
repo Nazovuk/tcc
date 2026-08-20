@@ -11,7 +11,7 @@ function normalize(value) {
   const migrated = migratePackage2State(value);
   return {
     schemaVersion: 7,
-    programmes: migrated.programmes || [], activeProgrammeId: migrated.activeProgrammeId,
+    programmes: migrated.programmes || [], activeProgrammeId: migrated.activeProgrammeId, workoutReschedules: migrated.workoutReschedules || [],
     sessions: Array.isArray(migrated.sessions) ? migrated.sessions : [], metrics: [],
     bodyMeasurements: migrated.bodyMeasurements || [], tombstones: migrated.tombstones || [],
     settings: { ...defaultSettings, ...(migrated.settings || {}) }, userProfile: migrated.userProfile,
@@ -50,11 +50,18 @@ if (optionalMalformed.ok) {
   assert.equal(optionalMalformed.normalized.equipmentProfiles.length, 1, "malformed optional equipment data is removed safely");
   assert.ok(optionalMalformed.warnings.some((warning) => /Malformed optional/.test(warning)), "optional-data sanitization is disclosed in preview warnings");
 }
+const malformedSchedule = prepareBackupRestore(JSON.stringify({ ...current, workoutReschedules: { bad: true } }), normalize);
+assert.equal(malformedSchedule.ok, true, "malformed optional schedule data does not block an otherwise valid backup");
+if (malformedSchedule.ok) {
+  assert.deepEqual(malformedSchedule.normalized.workoutReschedules, [], "malformed schedule data is discarded safely");
+  assert.ok(malformedSchedule.warnings.some((warning) => /workout reschedules/.test(warning)), "malformed schedule data is disclosed in preview warnings");
+}
 
 const exported = canonicalBackupExport({ ...current, metrics: [{ id: "legacy", date: "2026-07-01", weightKg: 1, waistCm: 1 }], templates: workoutTemplates }, "2026-07-31T12:00:00.000Z");
 assert.equal("metrics" in exported, false, "new exports exclude obsolete legacy metrics");
 assert.equal("templates" in exported, false, "new exports exclude obsolete top-level templates");
 assert.ok(Array.isArray(exported.bodyMeasurements), "new exports contain canonical body check-ins");
+assert.ok(Array.isArray(exported.workoutReschedules), "new exports contain canonical one-day reschedules");
 assert.ok(Array.isArray(exported.programmes) && "activeProgrammeId" in exported && "progression" in exported && "initialAssessment" in exported && "equipmentProfiles" in exported && "aiCoach" in exported, "new exports retain canonical recovery data");
 
 const panel = fs.readFileSync("components/backup-restore-panel.tsx", "utf8");

@@ -32,6 +32,7 @@ import { useAppStatePersistence } from "@/components/app-state-persistence-contr
 import type { WorkoutCursor } from "@/lib/app-state-persistence";
 import { GoogleHealthAutoSync } from "@/components/google-health-auto-sync";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
+import { WorkoutRescheduleDialog } from "@/components/workout-reschedule-dialog";
 import { TccBadge, TccPageHeader } from "@/components/tcc-ui";
 import { effectiveUnitPreferences, writeUnitPreferences } from "@/lib/unit-preferences";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -45,13 +46,10 @@ import { hasEstablishedTrainingHistory } from "@/lib/initial-assessment";
 import { bodyCheckIns, checkInsAsLegacyMetrics, normalizeBodyCheckIns, removeBodyCheckIn } from "@/lib/body-checkins";
 import {
   localDateKey,
-  nextProgrammedWorkout,
   parseLocalDate,
   resultNeedsConfirmation,
   templateForDate,
   viewingDateMode,
-  weekSessionSummary,
-  workoutConsistency
 } from "@/lib/date-context";
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
@@ -63,6 +61,7 @@ import { lastHistoricalPerformance, lastWorkoutContext, whyTargetText } from "@/
 import { startScreenWakeLock } from "@/lib/screen-wake-lock";
 import { migratePackage2State } from "@/lib/state-migration";
 import { getManualOverrideLoad } from "@/lib/equipment-intelligence";
+import { cancelWorkoutReschedule, effectiveWeekSummary, effectiveWorkoutConsistency, nextEffectiveWorkout, resolveEffectiveWorkoutForDate, upsertWorkoutReschedule } from "@/lib/workout-reschedule";
 import { transformationSummary } from "@/lib/transformation-summary";
 import {
   AppState,
@@ -168,6 +167,7 @@ const defaultReadiness: WorkoutSession["readiness"] = {
 const emptyState: AppState = {
   schemaVersion: 7,
   programmes: [],
+  workoutReschedules: [],
   sessions: [],
   metrics: [],
   bodyMeasurements: normalizeBodyCheckIns([], defaultMetrics),
@@ -202,6 +202,7 @@ export default function Home() {
   const [aiProviderRequest, setAiProviderRequest] = useState<number>();
   const [activeIndex, setActiveIndex] = useState(0);
   const [mediaExercise, setMediaExercise] = useState<Exercise | null>(null);
+  const [rescheduleRequest, setRescheduleRequest] = useState<{ sourceDate: string; template: WorkoutTemplate }>();
   const initialDate = useSyncExternalStore(subscribeToLocalDate, localDateKey, serverRenderDate);
   const [todayIso, setTodayIso] = useState(initialDate);
   const [viewedDateIso, setViewedDateIso] = useState(initialDate);
@@ -286,7 +287,8 @@ export default function Home() {
   const activeTemplates = activeProgrammeTemplates(state);
   const weekStrip = useMemo(() => programmeHubData(state, todayIso).week, [state, todayIso]);
   const activeTrainingMode = programmeTrainingMode(activeProgramme(state));
-  const viewedTemplate = templateForDate(activeTemplates, viewedDateIso);
+  const viewedOccurrence = resolveEffectiveWorkoutForDate(state, viewedDateIso);
+  const viewedTemplate = viewedOccurrence.kind === "authored" || viewedOccurrence.kind === "moved-in" || viewedOccurrence.kind === "moved-away" ? viewedOccurrence.template : undefined;
   const viewedSession = state.sessions.find(
     (session) => session.date === viewedDateIso && session.templateId === viewedTemplate?.id
   );
@@ -306,7 +308,7 @@ export default function Home() {
   );
   const latestMetric = [...displayMetrics].sort((a, b) => b.date.localeCompare(a.date))[0];
   const startMetric = [...displayMetrics].sort((a, b) => a.date.localeCompare(b.date))[0];
-  const consistency = workoutConsistency(state, today);
+  const consistency = effectiveWorkoutConsistency(state, today);
   const plateau = plateauDetected(displayMetrics, consistency);
   const coachSnapshot = useMemo(() => buildAICoachSnapshot(state, state.aiCoach.preferences, today), [state, today]);
   const coachFingerprint = useMemo(() => fingerprintCoachInput(coachSnapshot, [{
@@ -322,10 +324,10 @@ export default function Home() {
   );
 
   useEffect(() => {
-    const shouldKeepAwake = activeTab === "today" && viewedMode === "today" && Boolean(viewedTemplate) && !viewedSession?.completed && state.settings.keepScreenAwake !== false;
+    const shouldKeepAwake = activeTab === "today" && viewedMode === "today" && Boolean(viewedTemplate) && viewedOccurrence.kind !== "moved-away" && !viewedSession?.completed && state.settings.keepScreenAwake !== false;
     if (!shouldKeepAwake || typeof navigator === "undefined") return;
     return startScreenWakeLock(navigator, document, true);
-  }, [activeTab, state.settings.keepScreenAwake, viewedMode, viewedSession?.completed, viewedTemplate]);
+  }, [activeTab, state.settings.keepScreenAwake, viewedMode, viewedSession?.completed, viewedOccurrence.kind, viewedTemplate]);
 
   function updateSetting<K extends keyof AppState["settings"]>(key: K, value: AppState["settings"][K]) {
     setState((current) => ({
@@ -636,14 +638,14 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (!viewedTemplate || viewedMode !== "today") return;
+    if (!viewedTemplate || viewedOccurrence.kind === "moved-away" || viewedMode !== "today") return;
     const cursor: WorkoutCursor = {
       date: todayIso,
       templateId: viewedTemplate.id,
       activeIndex
     };
     saveWorkoutCursor(cursor);
-  }, [activeIndex, saveWorkoutCursor, todayIso, viewedMode, viewedTemplate]);
+  }, [activeIndex, saveWorkoutCursor, todayIso, viewedMode, viewedOccurrence.kind, viewedTemplate]);
 
   function selectViewedDate(date: string) {
     if (!date) return;
@@ -712,11 +714,12 @@ export default function Home() {
             showRefreshStatus={coachProjection.kind === "stale"}
             onOpen={() => setActiveTab("dashboard")}
           />
-          {!viewedTemplate ? (
+          {viewedOccurrence.kind === "moved-away" ? (
+            <MovedAwayCard sourceDate={viewedOccurrence.sourceDate} targetDate={viewedOccurrence.targetDate} template={viewedOccurrence.template} />
+          ) : !viewedTemplate ? (
             <RestDayCard
               date={viewedDateIso}
-              templates={activeTemplates}
-              sessions={state.sessions}
+              state={state}
               metrics={displayMetrics}
               viewingMode={viewedMode}
             />
@@ -729,6 +732,7 @@ export default function Home() {
                 completed={viewedSession?.completed || false}
                 date={viewedDate}
                 viewingMode={viewedMode}
+                movedFrom={viewedOccurrence.kind === "moved-in" ? viewedOccurrence.sourceDate : undefined}
               />
               <button
                 onClick={undoLastAction}
@@ -768,7 +772,7 @@ export default function Home() {
         </section>
       )}
 
-      {activeTab === "calendar" && programmeView === "plan" && <ProgrammeHub state={state} today={todayIso} onManageProgrammes={() => setProgrammeView("library")} />}
+      {activeTab === "calendar" && programmeView === "plan" && <ProgrammeHub state={state} today={todayIso} onManageProgrammes={() => setProgrammeView("library")} onMoveWorkout={(day) => { if (day.template) setRescheduleRequest({ sourceDate: day.date, template: day.template }); }} onRestoreMove={(rescheduleId) => setState((current) => ({ ...cancelWorkoutReschedule(current, rescheduleId), backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))} />}
       {activeTab === "calendar" && programmeView === "library" && <ProgrammeLibrary state={state} today={todayIso} notice={programmeNotice} onBack={() => setProgrammeView("plan")} onCreate={() => { setProgrammeNotice(undefined); setProgrammeView("create"); }} onEdit={(programmeId) => { setProgrammeNotice(undefined); setProgrammeEntryId(programmeId); setProgrammeView("edit"); }} onStateChange={setState} />}
       {activeTab === "calendar" && programmeView === "create" && <ProgrammeSetupForm state={state} mode="create" onBack={() => setProgrammeView("library")} onSaved={(nextState) => { setState(nextState); setProgrammeNotice("Programme created."); setProgrammeView("library"); }} />}
       {activeTab === "calendar" && programmeView === "edit" && <ProgrammeSetupForm state={state} mode="edit" programme={state.programmes.find((programme) => programme.id === programmeEntryId)} onBack={() => setProgrammeView("library")} onSaved={(nextState) => { setState(nextState); setProgrammeNotice("Programme saved."); setProgrammeView("library"); }} />}
@@ -807,6 +811,7 @@ export default function Home() {
         />
       )}
       {initialAssessmentDialogOpen ? <ResponsiveDialog title="Initial Assessment" description="Record your starting measurements. This is separate from dated check-ins." onClose={() => setInitialAssessmentDialogOpen(false)}><InitialAssessmentEditor state={state} onSave={(initialAssessment) => { setState((current) => ({ ...current, initialAssessment })); setInitialAssessmentDialogOpen(false); }} /></ResponsiveDialog> : null}
+      {rescheduleRequest ? <WorkoutRescheduleDialog state={state} today={todayIso} sourceDate={rescheduleRequest.sourceDate} template={rescheduleRequest.template} onClose={() => setRescheduleRequest(undefined)} onSaved={(value) => setState((current) => ({ ...upsertWorkoutReschedule(current, value), backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))} /> : null}
 
       {mediaExercise && (
         <ExerciseMediaModal
@@ -929,19 +934,17 @@ function StatCard({ label, value, tone }: { label: string; value: string; tone: 
 
 function RestDayCard({
   date,
-  templates,
-  sessions,
+  state,
   metrics,
   viewingMode
 }: {
   date: string;
-  templates: WorkoutTemplate[];
-  sessions: WorkoutSession[];
+  state: AppState;
   metrics: BodyMetric[];
   viewingMode: ReturnType<typeof viewingDateMode>;
 }) {
-  const nextWorkout = nextProgrammedWorkout(templates, date);
-  const week = weekSessionSummary(templates, sessions, date);
+  const nextWorkout = nextEffectiveWorkout(state, date);
+  const week = effectiveWeekSummary(state, date);
   const sunday = parseLocalDate(date).getDay() === 0;
   const checkInRecorded = metrics.some((metric) => metric.date === date);
   return (
@@ -971,17 +974,21 @@ function RestDayCard({
   );
 }
 
+function MovedAwayCard({ sourceDate, targetDate, template }: { sourceDate: string; targetDate: string; template: WorkoutTemplate }) {
+  return <div className="rounded-lg border border-aqua/25 bg-aqua/10 p-5 shadow-glow"><p className="text-sm font-semibold text-aqua">Workout moved</p><h2 className="mt-2 text-2xl font-bold">{template.title}</h2><p className="mt-2 text-white/70">This occurrence was moved from {formatShortDate(sourceDate)} to {formatShortDate(targetDate)}.</p><p className="mt-3 text-sm text-white/55">The authored programme schedule is unchanged.</p></div>;
+}
+
 function TodayWeekStrip({ days }: { days: ReturnType<typeof programmeHubData>["week"] }) {
   return (
     <section aria-label="Current training week" className="rounded-lg border border-white/10 bg-iron p-2">
       <div className="grid grid-cols-7 gap-1">
         {days.map((day) => {
-          const stateLabel = day.completed ? "Completed" : day.template ? (day.template.optional ? "Optional" : "Scheduled") : "Rest";
+          const stateLabel = day.completed ? "Completed" : day.kind === "moved-in" ? `Moved in from ${day.sourceDate}` : day.kind === "moved-away" ? `Moved to ${day.targetDate}` : day.template ? (day.template.optional ? "Optional" : "Scheduled") : "Rest";
           return (
             <div key={day.date} className={`min-w-0 rounded-md px-1 py-2 text-center ${day.isToday ? "bg-moss text-night" : "bg-white/[0.04] text-white/70"}`}>
               <p className="text-[10px] font-bold uppercase">{day.dayLabel}</p>
               <p className="text-sm font-bold">{Number(day.date.slice(-2))}</p>
-              <p className="truncate text-[9px] font-semibold" title={stateLabel}>{day.isToday ? "Today" : day.completed ? "Done" : day.template ? (day.template.optional ? "Optional" : "Planned") : "Rest"}</p>
+              <p className="truncate text-[9px] font-semibold" title={stateLabel}>{day.isToday ? "Today" : day.completed ? "Done" : day.kind === "moved-in" || day.kind === "moved-away" ? "Moved" : day.template ? (day.template.optional ? "Optional" : "Planned") : "Rest"}</p>
             </div>
           );
         })}
@@ -996,7 +1003,8 @@ function WorkoutHeader({
   showCalories,
   completed,
   date,
-  viewingMode
+  viewingMode,
+  movedFrom
 }: {
   template: WorkoutTemplate;
   calories: { lifting: number; cardio: number; total: number } | null;
@@ -1004,6 +1012,7 @@ function WorkoutHeader({
   completed: boolean;
   date: Date;
   viewingMode: ReturnType<typeof viewingDateMode>;
+  movedFrom?: string;
 }) {
   const displayDate = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
@@ -1018,6 +1027,7 @@ function WorkoutHeader({
           <p className="text-sm text-aqua">{template.day.toUpperCase()} · {displayDate}</p>
           <h2 className="text-3xl font-bold">{template.title}</h2>
           <p className="mt-2 text-sm text-white/65">{template.focus}</p>
+          {movedFrom ? <p className="mt-2 text-xs font-semibold text-aqua">Moved from {formatShortDate(movedFrom)}</p> : null}
           {viewingMode !== "today" && (
             <p className="mt-2 text-xs font-semibold text-aqua">
               {viewingMode === "future" ? "Future preview" : "Past review"}
@@ -2246,6 +2256,7 @@ function normalizeState(state: Partial<AppState>): AppState {
     schemaVersion: 7,
     programmes,
     activeProgrammeId: migrated.activeProgrammeId,
+    workoutReschedules: migrated.workoutReschedules || [],
     sessions: history.sessions,
     metrics: [],
     tombstones: migrated.tombstones || [],
