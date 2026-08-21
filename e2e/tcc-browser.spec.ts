@@ -114,7 +114,9 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await refresh.click();
     await expect(page.getByRole("heading", { name: "Progress", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "AI Coach", exact: true })).toBeVisible();
-    await expect(page.getByText("Based on older selected data.")).toBeVisible();
+    await expect(page.getByText("Analysis needs refreshing", { exact: true })).toBeVisible();
+    await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toHaveCount(0);
+    await page.getByRole("button", { name: "Review AI Coach" }).click();
     await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });
@@ -399,9 +401,9 @@ test.describe("TCC browser smoke and responsive quality", () => {
       await page.goto("/");
       await page.getByRole("button", { name: "Progress", exact: true }).click();
       await page.getByRole("tab", { name: "overview", exact: true }).click();
-      await expect(page.getByText("Recent training · compares latest two successful completed loads.", { exact: true })).toBeVisible();
-      await expect(page.getByText(/Latest successful increase:/)).toBeVisible();
-      await page.getByRole("button", { name: "View strength" }).click();
+      await expect(page.getByText("Recent successful training · latest two comparable sessions", { exact: true })).toBeVisible();
+      await expect(page.getByText(/Strongest recent improvement:/)).toBeVisible();
+      await page.locator('[data-m4a-overview="true"] > button').first().click();
       await page.getByRole("button", { name: /Bench Press/ }).first().click();
       await page.getByRole("button", { name: /Bench Press.*Monday Strength/ }).last().click();
       await expect(page.getByText(/Latest successful completed load/)).toBeVisible();
@@ -516,12 +518,10 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.goto("/");
     await page.getByRole("button", { name: "Progress", exact: true }).click();
 
-    await expect(page.getByText("No report yet")).toBeVisible();
+    await expect(page.getByText("No analysis yet")).toBeVisible();
     await expect(page.getByRole("button", { name: "Run analysis" })).toHaveCount(1);
     await expect(page.getByText("Report history", { exact: true })).toHaveCount(0);
-    await expect(page.getByText("Body measurements", { exact: true })).toBeHidden();
-    await page.getByText("Data used for this analysis", { exact: true }).click();
-    await expect(page.getByText("Body measurements", { exact: true })).toBeVisible();
+    await expect(page.getByText("Body measurements", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Set up AI Coach in Settings before running an analysis.")).toHaveCount(0);
   });
 
@@ -703,9 +703,10 @@ test.describe("TCC browser smoke and responsive quality", () => {
       await page.getByRole("button", { name: "Progress", exact: true }).click();
 
       await expect(page.getByRole("heading", { name: "Progress" })).toBeVisible();
+      await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toHaveCount(0);
+      await page.getByRole("button", { name: "Review AI Coach" }).click();
       await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toBeVisible();
       await expect(page.getByText("Moderate confidence · Training and body data available; recovery data is not available.")).toBeVisible();
-      await page.getByRole("button", { name: "View report" }).click();
 
       const dialog = page.getByRole("dialog", { name: "AI Coach report" });
       const coverage = dialog.locator("details").filter({ hasText: "Data coverage · 4 sources" });
@@ -737,6 +738,28 @@ test.describe("TCC browser smoke and responsive quality", () => {
     }
   });
 
+  test("Progress overview keeps CORE cards equal and AI compact across mobile and desktop", async ({ page }) => {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await installBrowserFixture(page, establishedStateWithCoachReport());
+      await page.goto("/");
+      await page.getByRole("button", { name: "Progress", exact: true }).click();
+
+      const overview = page.locator('[data-m4a-overview="true"]');
+      await expect(overview.locator(':scope > button')).toHaveCount(3);
+      await expect(overview.getByRole("button", { name: /Strength/ })).toBeVisible();
+      await expect(overview.getByRole("button", { name: /Body/ })).toBeVisible();
+      await expect(overview.getByRole("button", { name: /Consistency/ })).toBeVisible();
+      await expect(overview.getByText("View strength", { exact: true })).toHaveCount(0);
+      await expect(overview.getByText("View body", { exact: true })).toHaveCount(0);
+      await expect(overview.getByText("View consistency", { exact: true })).toHaveCount(0);
+      await expect(overview.getByText("Training activity", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Analysis needs refreshing", { exact: true })).toBeVisible();
+      await expect(page.getByText("One completed workout and recent body check-ins support a cautious, evidence-grounded review.")).toHaveCount(0);
+      if (viewport.width === 390) await assertNoHorizontalOverflow(page);
+    }
+  });
+
   test("failed Analyse again keeps the previous report separate and clears its notice after a successful retry", async ({ page }) => {
     const state = establishedStateWithCoachReport();
     const previousReport = state.aiCoach.reports[0];
@@ -765,13 +788,14 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     await page.goto("/");
     await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("button", { name: "Review AI Coach" }).click();
     await expect(page.getByText(previousReport.executiveSummary)).toBeVisible();
 
     await page.getByRole("button", { name: "Analyse again" }).click();
     await page.getByRole("button", { name: "Consent and send" }).click();
     const regenerationAlert = page.locator('[role="alert"]').filter({ hasText: "New analysis could not be generated. Your previous report is still shown." });
     await expect(regenerationAlert).toContainText("New analysis could not be generated. Your previous report is still shown.");
-    await expect(page.getByText(previousReport.executiveSummary)).toBeVisible();
+    await expect(page.getByText(previousReport.executiveSummary)).toHaveCount(0);
     expect(providerRequests).toBe(1);
     const failedReports = await page.evaluate((storageKey) => JSON.parse(window.localStorage.getItem(storageKey) || "{}").aiCoach.reports, appStateStorageKey);
     expect(failedReports).toHaveLength(1);
@@ -779,6 +803,8 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     await page.getByRole("button", { name: "Dismiss" }).click();
     await expect(regenerationAlert).toHaveCount(0);
+    await page.getByRole("button", { name: "Review AI Coach" }).click();
+    await expect(page.getByText(previousReport.executiveSummary)).toBeVisible();
     await page.getByRole("button", { name: "Analyse again" }).click();
     await page.getByRole("button", { name: "Consent and send" }).click();
     await expect(page.getByText(regeneratedReport.executiveSummary).first()).toBeVisible();
@@ -802,6 +828,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     await page.goto("/");
     await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("button", { name: "Review AI Coach" }).click();
     await expect(page.getByText(report.executiveSummary)).toBeVisible();
     let cached = await page.evaluate((storageKey) => JSON.parse(window.localStorage.getItem(storageKey) || "{}").aiCoach, appStateStorageKey);
     expect(cached.reports.map((item: { id: string }) => item.id)).toEqual([report.id]);
@@ -809,6 +836,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     await page.reload();
     await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("button", { name: "Review AI Coach" }).click();
     await expect(page.getByText(report.executiveSummary)).toBeVisible();
     cached = await page.evaluate((storageKey) => JSON.parse(window.localStorage.getItem(storageKey) || "{}").aiCoach, appStateStorageKey);
     expect(cached.reports.map((item: { id: string }) => item.id)).toEqual([report.id]);

@@ -214,7 +214,9 @@ const sessions = [
   assert.deepEqual(strengthActionabilityForExercise(buildStrengthDashboardData(sessions.slice(0, 1), workoutTemplates, "bench-press"), progress, "2026-07-30"), { kind: "insufficient-data" }, "one successful load does not fabricate a latest-change message");
 
   const dashboard = fs.readFileSync("components/strength-progress-dashboard.tsx", "utf8");
-  assert.match(dashboard, /Recent training · compares latest two successful completed loads/, "Strength overview states its truthful successful-session comparison context");
+const overview = dashboard.slice(dashboard.indexOf("function ProgressOverviewCards"), dashboard.indexOf("function StrengthDetail"));
+  assert.match(overview, /Recent successful training · latest two comparable sessions/, "Strength overview states its truthful successful-session comparison context");
+  assert.doesNotMatch(overview, /View strength|View body|View consistency/, "compact overview cards do not render nested detail actions");
   assert.match(dashboard, /Latest successful completed load increased by/, "Strength detail presents the latest successful change rather than a full-history claim");
   assert.match(dashboard, /Target reduced after repeated missed targets/, "Needs Attention explains a canonical reduction reason");
   assert.match(dashboard, /Deload active\. This is an intentional temporary reduction/, "intentional deloads are not presented as regressions");

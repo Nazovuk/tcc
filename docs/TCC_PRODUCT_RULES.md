@@ -98,6 +98,9 @@ TCC does not currently provide a deterministic recovery/readiness score. Sleep a
 - AI uses consented canonical evidence, remains grounded, does not invent dates, recovery status or health claims, and never silently modifies programmes.
 - Fallback, rejected or failed AI output must not become valid report history.
 - Weekly Coach is a compact projection of the latest valid, current, persisted, provider-origin AI Coach report. It must not use fallback output, failed regeneration, rejected responses or stale evidence.
+- Progress Overview presents Strength, Body and Consistency as equal-priority CORE entry points. The cards are compact semantic controls and link to the existing detail tabs without duplicating calculations.
+- Progress Overview AI Coach is a compact projection only: a current canonical report may show its status, date and existing executive summary; a stale canonical report may show only a refresh prompt; local-only, mock, fallback and rejected output must not appear as current overview advice.
+- Full AI Coach detail remains available from the compact overview action. Findings, actions, report history, Data coverage and Limitations remain in that detail surface, with secondary disclosures closed by default. Overview must not expose provider model or configuration details.
 
 ## Cloud and Product Philosophy
 

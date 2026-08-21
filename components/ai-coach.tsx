@@ -4,7 +4,6 @@ import {
   BrainCircuit,
   Check,
   ChevronDown,
-  Clock3,
   RefreshCcw,
   ShieldCheck,
   Trash2,
@@ -119,6 +118,63 @@ function reportActions(report: AICoachReport) {
   })) || [];
 }
 
+function latestCanonicalProgressReport(state: AppState): AICoachReport | undefined {
+  const persistedIds = new Set(state.aiCoach.persistedReportIds);
+  return state.aiCoach.reports
+    .filter((report) => persistedIds.has(report.id) && isPersistableAICoachReport(report))
+    .sort((a, b) => b.generatedAt.localeCompare(a.generatedAt))[0];
+}
+
+function AIOverviewSurface({
+  preferences,
+  readiness,
+  canonicalLatest,
+  canonicalStale,
+  hasHistory,
+  primaryAction,
+  loading,
+  error,
+  regenerationError,
+  notice,
+  onOpenReport,
+  onRun,
+  onOpenSettings,
+  onDismissRegenerationError
+}: {
+  preferences: AICoachPreferences;
+  readiness: ReturnType<typeof resolveAIProviderReadiness>;
+  canonicalLatest?: AICoachReport;
+  canonicalStale: boolean;
+  hasHistory: boolean;
+  primaryAction: ReturnType<typeof aiCoachPrimaryAction>;
+  loading: boolean;
+  error: string;
+  regenerationError: string;
+  notice: string;
+  onOpenReport: () => void;
+  onRun: () => void;
+  onOpenSettings: () => void;
+  onDismissRegenerationError: () => void;
+}) {
+  if (!preferences.enabled && !canonicalLatest) return null;
+  const dateLabel = canonicalLatest ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(canonicalLatest.generatedAt)) : "";
+  const actionButton = primaryAction.kind === "run" ? <button type="button" onClick={onRun} disabled={loading} className="tcc-btn tcc-btn-primary min-h-11 flex-1"><RefreshCcw size={16} className={loading ? "animate-pulse" : ""} />{loading ? "Analysing" : "Run analysis"}</button> : <button type="button" onClick={onOpenSettings} className="tcc-btn tcc-btn-secondary min-h-11 flex-1">Review settings</button>;
+  return <section className="rounded-lg border border-aqua/25 bg-aqua/10 p-3 sm:p-4">
+    <div className="flex items-start justify-between gap-3">
+      <div className="flex items-center gap-2"><BrainCircuit size={18} className="text-aqua" /><h3 className="font-bold text-aqua">AI Coach</h3></div>
+      <span className={`rounded-full px-2 py-1 text-xs font-bold ${readiness === "ready" ? "bg-moss/15 text-moss" : "bg-white/10 text-white/65"}`}>{providerReadinessLabel(readiness)}</span>
+    </div>
+    {readiness === "checking" ? <p className="mt-3 rounded-md bg-night/60 p-3 text-sm text-white/65">Checking availability…</p> : null}
+    {readiness !== "checking" && readiness !== "ready" ? <div className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember"><p className="font-semibold">AI Coach needs attention</p><p className="mt-1">{readiness === "not-configured" ? "Connect a provider in Settings to run an analysis." : readiness === "managed-unavailable" ? "Add a personal API key in Settings to use AI Coach." : "Review the AI provider connection in Settings."}</p><button type="button" onClick={onOpenSettings} className="tcc-focus mt-2 font-bold underline underline-offset-4">Review settings</button></div> : null}
+    {readiness === "ready" && canonicalLatest && !canonicalStale ? <div className="mt-3"><p className="font-semibold">{canonicalLatest.overallStatus}</p><p className="mt-1 text-xs text-white/55">Current analysis · {dateLabel}</p><p className="mt-3 text-sm text-white/80">{reportSummary(canonicalLatest)}</p><button type="button" onClick={onOpenReport} className="tcc-focus mt-3 font-bold text-aqua">Review analysis</button></div> : null}
+    {readiness === "ready" && canonicalLatest && canonicalStale ? <div className="mt-3"><p className="font-semibold">Analysis needs refreshing</p><p className="mt-1 text-sm text-white/65">The latest saved analysis no longer matches your current data.</p><button type="button" onClick={onOpenReport} className="tcc-focus mt-3 font-bold text-aqua">Review AI Coach</button></div> : null}
+    {readiness === "ready" && !canonicalLatest && preferences.enabled ? <div className="mt-3"><p className="font-semibold">{hasHistory ? "No current analysis" : "No analysis yet"}</p><p className="mt-1 text-sm text-white/65">{hasHistory ? "Saved local analysis remains available in the detail view, but is not current canonical advice." : "Run an analysis for a concise review of your recent training."}</p><div className="mt-3 flex">{hasHistory ? <button type="button" onClick={onOpenReport} className="tcc-btn tcc-btn-secondary min-h-11 flex-1">Review AI Coach</button> : actionButton}</div></div> : null}
+    {error ? <p className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember">{error}</p> : null}
+    {regenerationError ? <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember"><p>{regenerationError}</p><button type="button" onClick={onDismissRegenerationError} className="tcc-focus shrink-0 rounded px-2 py-1 text-xs font-bold text-ember">Dismiss</button></div> : null}
+    {notice ? <p className="mt-3 rounded-md border border-moss/25 bg-moss/10 p-3 text-sm text-moss">{notice}</p> : null}
+  </section>;
+}
+
 export function AICoachTodayCard({
   report,
   showRefreshStatus = false,
@@ -180,7 +236,7 @@ export function AICoachProgressPanel({
 }) {
   const [showConsent, setShowConsent] = useState(false);
   const [showFullReport, setShowFullReport] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
+  const [selectedHistoryReportId, setSelectedHistoryReportId] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [regenerationError, setRegenerationError] = useState("");
@@ -209,13 +265,16 @@ export function AICoachProgressPanel({
   );
   const storedLatest = latestAICoachReport(state.aiCoach);
   const latest = transientReport || storedLatest;
-  const stale = Boolean(latest && latest.inputFingerprint !== fingerprint);
+  const canonicalLatest = latestCanonicalProgressReport(state);
+  const canonicalStale = Boolean(canonicalLatest && canonicalLatest.inputFingerprint !== fingerprint);
+  const detailReport = selectedHistoryReportId
+    ? state.aiCoach.reports.find((report) => report.id === selectedHistoryReportId) || latest
+    : latest;
   const samePeriod = Boolean(
     latest &&
       latest.periodStart === snapshot.currentPeriod.periodStart &&
       latest.periodEnd === snapshot.currentPeriod.periodEnd
   );
-  const hasComparablePhotos = preferences.includeProgressPhotos && photoSelection.photos.length > 1 && photoSelection.matchedViews.length > 0;
 
   useEffect(() => {
     let active = true;
@@ -385,6 +444,7 @@ export function AICoachProgressPanel({
       }
     }));
     if (transientReport?.id === reportId) setTransientReport(undefined);
+    if (selectedHistoryReportId === reportId) setSelectedHistoryReportId(undefined);
   }
 
   function removePhotoAnalysis(reportId: string) {
@@ -402,141 +462,51 @@ export function AICoachProgressPanel({
     );
   }
 
-  return (
-    <div className="rounded-lg border border-aqua/25 bg-aqua/10 p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <BrainCircuit size={19} className="text-aqua" />
-            <h3 className="font-bold text-aqua">AI Coach</h3>
-          </div>
-          <p className="mt-1 text-sm text-white/60">{latest ? `Last analysis ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(latest.generatedAt))}` : "No report yet"}</p>
-        </div>
-        <span className={`rounded-full px-2 py-1 text-xs font-bold ${readiness === "ready" ? "bg-moss/15 text-moss" : "bg-white/10 text-white/65"}`}>{state.aiCoach.provider.mockMode ? "Mock" : providerReadinessLabel(readiness)}</span>
-      </div>
-
-      {!preferences.enabled ? (
-        <div className="mt-4 rounded-md bg-night/60 p-3 text-sm text-white/65">
-          AI Coach is off. Turn it on in Settings when you want a weekly review.
-        </div>
-      ) : null}
-      {preferences.enabled && readiness === "checking" ? (
-        <div className="mt-4 rounded-md bg-night/60 p-3 text-sm text-white/65">
-          Checking AI Coach.
-        </div>
-      ) : null}
-      {preferences.enabled && readiness !== "checking" && readiness !== "ready" ? (
-        <div className="mt-4 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember">
-          {readiness === "not-configured"
-            ? "Set up AI Coach in Settings to run an analysis."
-            : readiness === "managed-unavailable"
-              ? "AI Coach is unavailable for this account. Add a personal API key in Settings."
-              : readiness === "needs-attention"
-                ? "AI Coach needs attention in Settings."
-                : "AI Coach status is unavailable. Try again from Settings."}
-        </div>
-      ) : null}
-
-      {latest ? (
-        <div className="mt-4 space-y-3">
-          <div className={`rounded-md border p-3 ${statusTone(latest.overallStatus)}`}>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="font-bold">{latest.overallStatus}</p>
-                <p className="mt-1 text-xs text-white/55">
-                  {latest.periodStart} to {latest.periodEnd} · {explainAICoachConfidence(latest)}
-                </p>
-              </div>
-              {latest.isMock ? <span className="text-xs font-bold">MOCK</span> : null}
-              {latest.reportOrigin === "fallback" ? <span className="text-xs font-bold">SAFE SUMMARY</span> : null}
-            </div>
-            <p className="mt-3 text-sm text-white/80">{reportSummary(latest)}</p>
-            {latest.inputFingerprint === fingerprint ? <p className="mt-2 text-xs font-semibold text-aqua">Current selected data</p> : null}
-            {stale ? <p className="mt-2 text-xs font-semibold text-ember">Based on older selected data.</p> : null}
-          </div>
-          <div>
-            <p className="text-xs uppercase tracking-[0.14em] text-white/45">Next steps</p>
-            <div className="mt-2 space-y-2">
-              {reportActions(latest).slice(0, 2).map((item) => (
-                <div key={`${item.priority}-${item.action}`} className="rounded-md bg-night/60 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-semibold text-white">{item.action}</p>
-                    <span className="text-xs text-aqua">{item.priority}</span>
-                  </div>
-                  <p className="mt-1 text-xs text-white/55">{item.reason}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="mt-4 rounded-md bg-night/50 p-3 text-sm text-white/60">
-          Run an analysis for a concise review of your recent training and selected check-ins.
-        </div>
-      )}
-
-      {preferences.enabled ? <details className="mt-3 rounded-md bg-night/45 p-3 text-sm text-white/60"><summary className="cursor-pointer font-semibold text-aqua">Data used for this analysis</summary><div className="mt-3 space-y-2"><div className="grid grid-cols-2 gap-2 text-xs">{[["Body measurements", preferences.includeBodyMeasurements], ["Workout history", preferences.includeWorkoutHistory], ["Weekly volume", preferences.includeWeeklyVolumeAudit], ["Check-in notes", preferences.includeCheckInNotes], ["Progress photos", preferences.includeProgressPhotos]].map(([label, included]) => <div key={String(label)} className="flex items-center justify-between gap-2 rounded-md bg-night/50 px-3 py-2"><span>{label}</span><span className={included ? "text-moss" : "text-white/40"}>{included ? "Included" : "Excluded"}</span></div>)}</div>{preferences.includeProgressPhotos ? hasComparablePhotos ? <PhotoSelectionControls state={state} mode={photoMode} setMode={setPhotoMode} baselineCheckInId={baselineCheckInId} setBaselineCheckInId={setBaselineCheckInId} comparability={photoSelection.comparability} matchedViews={photoSelection.matchedViews} limitations={photoSelection.limitations} /> : <p className="rounded-md bg-night/50 p-3 text-xs">No comparable progress photos are available yet.</p> : null}</div></details> : null}
-
-      {error ? <p className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember">{error}</p> : null}
-      {regenerationError ? <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember"><p>{regenerationError}</p><button type="button" onClick={() => setRegenerationError("")} className="tcc-focus shrink-0 rounded px-2 py-1 text-xs font-bold text-ember">Dismiss</button></div> : null}
-      {notice ? <p className="mt-3 rounded-md border border-moss/25 bg-moss/10 p-3 text-sm text-moss">{notice}</p> : null}
-
-      <div className="mt-4 flex flex-wrap gap-2">
-        {latest ? <button type="button" onClick={() => setShowFullReport(true)} className="flex h-12 flex-1 items-center justify-center rounded-lg bg-aqua px-4 font-bold text-night">View report</button> : primaryAction.kind !== "checking" ? <button type="button" onClick={primaryAction.kind === "run" ? () => beginAnalysis(false) : onOpenSettings} disabled={loading} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-aqua px-4 font-bold text-night disabled:opacity-45">{loading ? <Clock3 size={17} className="animate-pulse" /> : <RefreshCcw size={17} />}{loading ? "Analysing" : primaryAction.label}</button> : null}
-        {latest && readiness === "ready" ? <button type="button" onClick={() => beginAnalysis(true)} disabled={loading} className="h-12 rounded-lg bg-white/[0.08] px-4 text-sm font-bold text-white disabled:opacity-45">Analyse again</button> : null}
-      </div>
-
-      {state.aiCoach.reports.length > 1 ? <details className="mt-3 rounded-md bg-night/45 p-3 text-sm text-white/60" open={showHistory} onToggle={(event) => setShowHistory(event.currentTarget.open)}><summary className="cursor-pointer font-semibold text-aqua">Report history</summary><div className="mt-3 space-y-2">
-            {[...state.aiCoach.reports]
-              .sort((a, b) => b.generatedAt.localeCompare(a.generatedAt))
-              .map((report) => (
-                <div key={report.id} className="flex items-center justify-between gap-3 rounded-md bg-night/60 p-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTransientReport(report);
-                      setShowFullReport(true);
-                    }}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <p className="truncate text-sm font-semibold">{report.overallStatus}</p>
-                    <p className="mt-1 text-xs text-white/45">{report.periodStart} to {report.periodEnd}</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void deleteReport(report.id)}
-                    aria-label={`Delete report from ${report.periodEnd}`}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/[0.07] text-white/65"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              ))}</div></details> : null}
-
-      {showConsent ? (
-        <ConsentDialog
-          preferences={preferences}
-          samePeriod={samePeriod}
-          photoSummary={
-            preferences.includeProgressPhotos
-              ? `${photoSelection.photos.length} prepared image${photoSelection.photos.length === 1 ? "" : "s"}; ${photoSelection.comparability.toLowerCase()} comparability`
-              : undefined
-          }
-          onCancel={() => setShowConsent(false)}
-          onConfirm={confirmAnalysis}
-        />
-      ) : null}
-      {showFullReport && latest ? (
-        <FullReportDialog
-          report={latest}
-          metrics={canonicalMetrics}
-          consentAcceptedAt={preferences.consentAcceptedAt}
-          onRemovePhotoAnalysis={() => removePhotoAnalysis(latest.id)}
-          onClose={() => setShowFullReport(false)}
-        />
-      ) : null}
-    </div>
-  );
+  return <>
+    <AIOverviewSurface
+      preferences={preferences}
+      readiness={readiness}
+      canonicalLatest={canonicalLatest}
+      canonicalStale={canonicalStale}
+      hasHistory={state.aiCoach.reports.length > 0}
+      primaryAction={primaryAction}
+      loading={loading}
+      error={error}
+      regenerationError={regenerationError}
+      notice={notice}
+      onOpenReport={() => { setSelectedHistoryReportId(undefined); setShowFullReport(true); }}
+      onRun={() => beginAnalysis(false)}
+      onOpenSettings={onOpenSettings}
+      onDismissRegenerationError={() => setRegenerationError("")}
+    />
+    {showConsent ? (
+      <ConsentDialog
+        preferences={preferences}
+        samePeriod={samePeriod}
+        photoSummary={
+          preferences.includeProgressPhotos
+            ? `${photoSelection.photos.length} prepared image${photoSelection.photos.length === 1 ? "" : "s"}; ${photoSelection.comparability.toLowerCase()} comparability`
+            : undefined
+        }
+        onCancel={() => setShowConsent(false)}
+        onConfirm={confirmAnalysis}
+      />
+    ) : null}
+    {showFullReport && detailReport ? (
+      <FullReportDialog
+        report={detailReport}
+        metrics={canonicalMetrics}
+        consentAcceptedAt={preferences.consentAcceptedAt}
+        history={state.aiCoach.reports}
+        canAnalyseAgain={readiness === "ready"}
+        onAnalyseAgain={() => { setShowFullReport(false); setSelectedHistoryReportId(undefined); beginAnalysis(true); }}
+        onSelectReport={(report) => setSelectedHistoryReportId(report.id)}
+        onDeleteReport={(reportId) => void deleteReport(reportId)}
+        onRemovePhotoAnalysis={() => removePhotoAnalysis(detailReport.id)}
+        onClose={() => { setShowFullReport(false); setSelectedHistoryReportId(undefined); }}
+      />
+    ) : null}
+  </>;
 }
 
 function PhotoSelectionControls({
@@ -696,17 +666,44 @@ function FullReportDialog({
   metrics: _metrics,
   consentAcceptedAt: _consentAcceptedAt,
   onRemovePhotoAnalysis: _onRemovePhotoAnalysis,
+  history = [],
+  canAnalyseAgain = false,
+  onAnalyseAgain,
+  onSelectReport,
+  onDeleteReport,
   onClose
 }: {
   report: AICoachReport;
   metrics: BodyMetric[];
   consentAcceptedAt?: string;
   onRemovePhotoAnalysis: () => void;
+  history?: AICoachReport[];
+  canAnalyseAgain?: boolean;
+  onAnalyseAgain?: () => void;
+  onSelectReport?: (report: AICoachReport) => void;
+  onDeleteReport?: (reportId: string) => void;
   onClose: () => void;
 }) {
+  const historyDisclosure = history.length > 1 ? (
+    <details className="rounded-lg border border-white/10 bg-white/[0.04] p-4">
+      <summary className="cursor-pointer font-bold">Report history · {history.length} reports</summary>
+      <div className="space-y-2">
+        {[...history].sort((a, b) => b.generatedAt.localeCompare(a.generatedAt)).map((item) => (
+          <div key={item.id} className="flex items-center justify-between gap-3 rounded-md bg-night/60 p-3">
+            <button type="button" onClick={() => onSelectReport?.(item)} className="min-w-0 flex-1 text-left">
+              <p className="truncate text-sm font-semibold">{item.overallStatus}</p>
+              <p className="mt-1 text-xs text-white/45">{item.periodStart} to {item.periodEnd}</p>
+            </button>
+            <button type="button" onClick={() => onDeleteReport?.(item.id)} aria-label={`Delete report from ${item.periodEnd}`} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/[0.07] text-white/65"><Trash2 size={16} /></button>
+          </div>
+        ))}
+      </div>
+    </details>
+  ) : null;
+  const reportFooter = <div className={`grid gap-2 ${canAnalyseAgain && onAnalyseAgain ? "sm:grid-cols-2" : "grid-cols-1"}`}>{canAnalyseAgain && onAnalyseAgain ? <button type="button" onClick={onAnalyseAgain} className="h-11 rounded-md bg-aqua font-bold text-night">Analyse again</button> : null}<button type="button" onClick={onClose} className="h-11 rounded-md bg-white/10 font-bold">Close</button></div>;
   if ((report.schemaVersion || 2) >= 4) {
     return (
-      <ResponsiveDialog title="AI Coach report" description={`${report.periodStart} to ${report.periodEnd} · ${explainAICoachConfidence(report)}`} onClose={onClose} footer={<button type="button" onClick={onClose} className="h-11 w-full rounded-md bg-white/10 font-bold">Close</button>}>
+      <ResponsiveDialog title="AI Coach report" description={`${report.periodStart} to ${report.periodEnd} · ${explainAICoachConfidence(report)}`} onClose={onClose} footer={reportFooter}>
         <div className="space-y-5">
           <section className={`rounded-md border p-4 ${statusTone(report.overallStatus)}`}>
             <p className="font-bold">{report.overallStatus}</p>
@@ -716,6 +713,7 @@ function FullReportDialog({
           <section><h3 className="font-bold">Priority actions</h3><div className="mt-2 space-y-2">{reportActions(report).map((item, index) => <div key={`${item.priority}-${item.action}-${index}`} className="rounded-md bg-night/60 p-3"><p className="text-xs font-bold text-aqua">{item.priority}</p><p className="mt-1 font-semibold">{item.action}</p><p className="mt-1 text-sm text-white/65">{item.reason}</p></div>)}</div></section>
           {report.dataCoverage?.length ? <ReportListSection title="Data coverage" items={report.dataCoverage} defaultOpen={false} /> : null}
           {report.limitations?.length ? <ReportListSection title="Limitations" items={report.limitations} defaultOpen={false} /> : null}
+          {historyDisclosure}
         </div>
       </ResponsiveDialog>
     );
@@ -850,6 +848,7 @@ function FullReportDialog({
           {legacyReport.safetyFlags?.length ? <ReportListSection title="Safety flags" items={legacyReport.safetyFlags} /> : null}
           <ReportListSection title="Safety notes" items={legacyReport.safetyNotes} />
         </div>
+        <footer className="border-t border-white/10 p-4">{historyDisclosure}{reportFooter}</footer>
       </div>
     </div>
   );
