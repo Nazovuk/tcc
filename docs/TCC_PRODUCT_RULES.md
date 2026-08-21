@@ -66,6 +66,9 @@ Normal use must remain low-friction. Users must not be required to complete a co
 - `Body` is management and input. It owns baseline, targets, check-ins, measurement entry, edit/delete and progress-photo management.
 - `Progress -> Body` is analytics and interpretation. It owns trends, comparisons, recent check-in interpretation and Visual Progress comparison.
 - Progress must not duplicate Body management architecture.
+- Progress -> Body keeps its summary signals, metric/range controls, chart and deterministic interpretation visible by default; measurement provenance and recent check-ins are secondary context.
+- Visual Progress is secondary on Progress -> Body and is collapsed by default. Its collapsed summary contains only factual photo/comparison readiness and never private photo content.
+- M4B changes only presentation hierarchy; Body analytics calculations, source semantics, ranges, targets and photo privacy remain unchanged.
 - Body Analytics chart points and rate-of-change metrics use the same selected inclusive calendar range. `Average weekly change` is the first-to-last valid observation change in that selected range divided by elapsed calendar weeks; one-point and same-day ranges show no rate.
 - Google Health weight coverage is fetched through authenticated server routes only. Wider Body ranges may import up to one year of provider history; `All` retains all already-stored observations and must not trigger an unbounded provider query.
 - Weight targets use neutral, unit-aware distance wording: `above target`, `below target`, or `At target`.

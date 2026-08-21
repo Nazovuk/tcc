@@ -279,6 +279,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.getByRole("tab", { name: "Body" }).click();
     await page.getByRole("button", { name: "6 Months", exact: true }).click();
     await expect.poll(() => requestedHistoryStart).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await page.getByRole("button", { name: "Measurement context" }).click();
     await expect(page.getByText(/Google Health observations shown|No Google Health weight observations/)).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });
@@ -674,8 +675,12 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.getByRole("button", { name: "Progress", exact: true }).click();
     await page.getByRole("tab", { name: "Body" }).click();
 
-    const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
+    const visualDisclosure = page.getByRole("button", { name: /Visual Progress/ });
+    const visualProgress = visualDisclosure.locator("xpath=ancestor::section[1]");
     await expect(visualProgress).toBeVisible();
+    await expect(visualDisclosure).toHaveAttribute("aria-expanded", "false");
+    await expect(visualProgress.locator("img")).toHaveCount(0);
+    await visualDisclosure.click();
     await expect(visualProgress.getByText("Previous", { exact: true })).toBeVisible();
     await expect(visualProgress.getByText("Latest", { exact: true })).toBeVisible();
     await expect(visualProgress.getByText("Baseline", { exact: true })).toHaveCount(0);
@@ -684,12 +689,56 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("Progress > Body keeps secondary context and Visual Progress collapsed until requested", async ({ page }) => {
+    await installBrowserFixture(page, stateWithTwoPrivateProgressPhotos());
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("tab", { name: "Body" }).click();
+
+    const measurementContext = page.getByRole("button", { name: "Measurement context" });
+    await expect(measurementContext).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("heading", { name: "Recent check-ins" })).toHaveCount(0);
+    await measurementContext.click();
+    await expect(measurementContext).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("heading", { name: "Recent check-ins" })).toBeVisible();
+    await measurementContext.click();
+    await expect(page.getByRole("heading", { name: "Recent check-ins" })).toHaveCount(0);
+
+    const visualDisclosure = page.getByRole("button", { name: /Visual Progress/ });
+    const visualProgress = visualDisclosure.locator("xpath=ancestor::section[1]");
+    await expect(visualDisclosure).toHaveAttribute("aria-expanded", "false");
+    await expect(visualProgress.locator("img")).toHaveCount(0);
+    await visualDisclosure.click();
+    await expect(visualDisclosure).toHaveAttribute("aria-expanded", "true");
+    await expect(visualProgress.getByRole("button", { name: "Compare photos" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Manage in Body" }).click();
+    await expect(page.getByRole("heading", { name: "Body", exact: true })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
+
+  test("Progress > Body disclosures stay usable across mobile, tablet, and desktop", async ({ page }) => {
+    await installBrowserFixture(page, stateWithTwoPrivateProgressPhotos());
+    for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      await page.getByRole("button", { name: "Progress", exact: true }).click();
+      await page.getByRole("tab").filter({ hasText: /^body$/i }).click();
+      await expect(page.getByRole("button", { name: "Measurement context" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /Visual Progress/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Manage in Body" })).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+    }
+  });
+
   test("Progress > Body shows one usable photo date as Latest only", async ({ page }) => {
     await installBrowserFixture(page, stateWithPrivateProgressPhotos());
     await page.goto("/");
     await page.getByRole("button", { name: "Progress", exact: true }).click();
     await page.getByRole("tab", { name: "Body" }).click();
-    const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
+    const visualDisclosure = page.getByRole("button", { name: /Visual Progress/ });
+    const visualProgress = visualDisclosure.locator("xpath=ancestor::section[1]");
+    await visualDisclosure.click();
     await expect(visualProgress.getByText(/Latest · 2026-06-01/)).toBeVisible();
     await expect(visualProgress.getByText("Add another photo check-in to compare visual progress over time.")).toBeVisible();
     await expect(visualProgress.getByText("Previous", { exact: true })).toHaveCount(0);
@@ -702,7 +751,9 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.goto("/");
     await page.getByRole("button", { name: "Progress", exact: true }).click();
     await page.getByRole("tab", { name: "Body" }).click();
-    const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
+    const visualDisclosure = page.getByRole("button", { name: /Visual Progress/ });
+    const visualProgress = visualDisclosure.locator("xpath=ancestor::section[1]");
+    await visualDisclosure.click();
     await expect(visualProgress.getByText("Previous", { exact: true })).toBeVisible();
     await expect(visualProgress.getByText("Latest", { exact: true })).toBeVisible();
     await expect(visualProgress.getByText("Baseline", { exact: true })).toHaveCount(0);
@@ -717,7 +768,9 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.getByRole("button", { name: "Progress", exact: true }).click();
     await page.getByRole("tab", { name: "Body" }).click();
 
-    const visualProgress = page.getByRole("heading", { name: "Visual Progress" }).locator("xpath=ancestor::section[1]");
+    const visualDisclosure = page.getByRole("button", { name: /Visual Progress/ });
+    const visualProgress = visualDisclosure.locator("xpath=ancestor::section[1]");
+    await visualDisclosure.click();
     await visualProgress.getByRole("button", { name: "Compare photos" }).click();
     const dialog = page.getByRole("dialog", { name: "Compare photos" });
     await expect(dialog.getByText("Previous · 2026-07-01", { exact: true })).toBeVisible();
@@ -775,6 +828,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     await page.getByRole("button", { name: "Progress", exact: true }).click();
     await page.getByRole("tab", { name: "Body" }).click();
+    await page.getByRole("button", { name: /Visual Progress/ }).click();
     await page.getByRole("button", { name: "Compare photos" }).click();
     await expect(page.getByAltText(/Previous Front progress photo/)).toBeVisible();
     await expect(page.getByAltText(/Latest Front progress photo/)).toBeVisible();

@@ -103,6 +103,11 @@ assert.match(panel, /grid-cols-1 gap-2 min-\[420px\]:grid-cols-2/, "Visual Progr
 assert.doesNotMatch(panel, /signedUrl/, "Visual Progress does not depend on expiring signed URLs");
 assert.match(panel, /mode = "manage"/, "the same canonical Visual Progress component supports an analysis-only Progress surface");
 assert.match(panel, /analysisMode/, "analysis mode avoids creating a competing photo-management flow");
+assert.match(panel, /analysisOpen/, "analysis mode has an ephemeral collapsed disclosure state");
+assert.match(panel, /photoCheckInCount/, "collapsed visual summary uses factual photo count");
+assert.match(panel, /Comparison available/, "collapsed visual summary reports comparison readiness");
+assert.match(panel, /aria-controls="progress-visual-content"/, "visual disclosure has an accessible relationship");
+assert.match(panel, /!analysisMode \|\| analysisOpen/, "analysis content is mounted only when expanded");
 assert.match(panel, /VisualProgressManagementSummary/, "Body receives a compact management-only photo summary");
 assert.match(panel, /Manage photos in Body/, "Progress directs photo management back to Body");
 assert.match(panel, /Optional\. Manual comparison stays available without AI\./, "manual comparison remains useful without optional AI");
