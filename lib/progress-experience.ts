@@ -1,6 +1,7 @@
 import { bodyMetricTimeline } from "@/lib/body-timeline";
-import { completedTemplateSessionCount, isRequiredWorkout, localDateKey, parseLocalDate, resolvedProgrammeStartDate, templateForDate } from "@/lib/date-context";
+import { localDateKey, parseLocalDate, resolvedProgrammeStartDate } from "@/lib/date-context";
 import { buildStrengthDashboardData, strengthActionabilityForExercise, strengthAnalyticsExercises, strengthStatusForExercise, type StrengthActionability } from "@/lib/strength-progress";
+import { effectiveOccurrencesForRange, type EffectiveWorkoutOccurrence } from "@/lib/workout-reschedule";
 import type { AppState, WorkoutTemplate } from "@/lib/types";
 
 export type BodyTrendMetric = "weight" | "waist" | "bodyFat";
@@ -69,19 +70,19 @@ function addDays(date: Date, days: number): Date {
   return result;
 }
 
-function weekConsistency(templates: WorkoutTemplate[], state: AppState, start: string, today: string, programmeStartDate: string): ConsistencyWeek {
+function isScheduledOccurrence(item: EffectiveWorkoutOccurrence): item is Extract<EffectiveWorkoutOccurrence, { kind: "authored" | "moved-in" }> {
+  return item.kind === "authored" || item.kind === "moved-in";
+}
+
+function weekConsistency(state: AppState, start: string, today: string, programmeStartDate: string): ConsistencyWeek {
   const end = localDateKey(addDays(parseLocalDate(start), 6));
   const dueEnd = end > today ? today : end;
-  const applicableStart = start < programmeStartDate ? programmeStartDate : start;
-  const required = templates.filter(isRequiredWorkout);
-  const optional = templates.filter((template) => !isRequiredWorkout(template));
-  const completedFor = (list: WorkoutTemplate[]) => applicableStart > dueEnd ? 0 : completedTemplateSessionCount(state.sessions, list, applicableStart, dueEnd);
-  const scheduledRequired = required.filter((template) => {
-    const date = localDateKey(addDays(parseLocalDate(start), (["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const).indexOf(template.day)));
-    return date >= programmeStartDate && date <= dueEnd && templateForDate(required, date)?.id === template.id;
-  }).length;
-  const completedRequired = completedFor(required);
-  const optionalCompleted = completedFor(optional);
+  const occurrences = dueEnd < programmeStartDate ? [] : effectiveOccurrencesForRange(state, start, end)
+    .filter((item): item is Extract<EffectiveWorkoutOccurrence, { kind: "authored" | "moved-in" }> => isScheduledOccurrence(item))
+    .filter((item) => item.date >= programmeStartDate && item.date <= dueEnd);
+  const scheduledRequired = occurrences.filter((item) => !item.optional).length;
+  const completedRequired = occurrences.filter((item) => !item.optional && item.completed).length;
+  const optionalCompleted = occurrences.filter((item) => item.optional && item.completed).length;
   const percentage = scheduledRequired ? Math.round((completedRequired / scheduledRequired) * 100) : undefined;
   const status = end >= today ? "In Progress" : completedRequired >= scheduledRequired ? "Complete" : "Missed";
   return { start, end, completedRequired, scheduledRequired, optionalCompleted, percentage, status };
@@ -97,7 +98,7 @@ export function programmeConsistencyOverview(state: AppState, todayDate = new Da
   const currentMonday = mondayFor(todayDate);
   const weeks = Array.from({ length: 8 }, (_, index) => localDateKey(addDays(currentMonday, -7 * index)))
     .filter((start) => localDateKey(addDays(parseLocalDate(start), 6)) >= programmeStartDate)
-    .map((start) => weekConsistency(programme.templates, state, start, today, programmeStartDate));
+    .map((start) => weekConsistency(state, start, today, programmeStartDate));
   const completedWeeks = weeks.filter((week) => week.end < today && week.scheduledRequired > 0).slice(0, 4);
   const scheduled = completedWeeks.reduce((total, week) => total + week.scheduledRequired, 0);
   const completed = completedWeeks.reduce((total, week) => total + week.completedRequired, 0);

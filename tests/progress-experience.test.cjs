@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const { bodyMetricDelta, formatMetricDelta, programmeConsistencyOverview, strengthOverview } = require("../lib/progress-experience.ts");
 const { bodyMetricTimeline } = require("../lib/body-timeline.ts");
 const { defaultSettings, workoutTemplates } = require("../data/seed.ts");
+const { workoutRescheduleId } = require("../lib/workout-reschedule.ts");
 
 const base = {
   programmes: [{ id: "programme", name: "Programme", createdAt: "2026-06-01T00:00:00.000Z", updatedAt: "2026-06-01T00:00:00.000Z", version: 1, archived: false, templates: workoutTemplates }],
@@ -69,9 +70,44 @@ assert.equal(programmeConsistencyOverview({ ...base, sessions: fourWeekSessions 
     { id: "optional", templateId: templates[4].id, date: "2026-08-08", completed: true, readiness: {}, results: [] }
   ];
   const overview = programmeConsistencyOverview({ ...base, programmes: [optionalProgramme], activeProgrammeId: optionalProgramme.id, sessions: optionalSessions }, new Date(2026, 7, 9, 12));
-  assert.equal(overview.current.completedRequired, 4);
+  assert.equal(overview.current.completedRequired, 2, "only sessions on the template's authored weekday count as completed occurrences");
   assert.equal(overview.current.scheduledRequired, 4);
   assert.equal(overview.current.optionalCompleted, 1, "optional work remains visible outside the required completion rate");
+
+{
+  const mondayTemplate = workoutTemplates.find((template) => template.day === "monday");
+  const movedProgramme = { ...base.programmes[0], id: "moved-programme", startDate: "2026-07-27", templates: [mondayTemplate] };
+  const movedState = {
+    ...base,
+    programmes: [movedProgramme],
+    activeProgrammeId: movedProgramme.id,
+    sessions: [{ id: "moved-session", templateId: "upper-strength", date: "2026-07-29", completed: true, readiness: {}, results: [] }],
+    workoutReschedules: [{ id: workoutRescheduleId(movedProgramme.id, "2026-07-27", "upper-strength"), programmeId: movedProgramme.id, sourceDate: "2026-07-27", sourceTemplateId: "upper-strength", targetDate: "2026-07-29" }]
+  };
+  const moved = programmeConsistencyOverview(movedState, new Date(2026, 6, 29, 12));
+  const authored = programmeConsistencyOverview({ ...movedState, workoutReschedules: [], sessions: [] }, new Date(2026, 6, 29, 12));
+  assert.equal(moved.current.scheduledRequired, authored.current.scheduledRequired, "a same-week required move preserves the effective denominator");
+  assert.equal(moved.current.completedRequired, 1, "a moved-in completion counts on its target date");
+  assert.equal(moved.current.status, "In Progress", "a moved-away source is not treated as a missed workout");
+}
+
+{
+  const mondayTemplate = workoutTemplates.find((template) => template.day === "monday");
+  const crossWeekProgramme = { ...base.programmes[0], id: "cross-week-programme", startDate: "2026-08-03", templates: [mondayTemplate] };
+  const crossWeekState = {
+    ...base,
+    programmes: [crossWeekProgramme],
+    activeProgrammeId: crossWeekProgramme.id,
+    sessions: [{ id: "cross-week-session", templateId: "upper-strength", date: "2026-08-10", completed: true, readiness: {}, results: [] }],
+    workoutReschedules: [{ id: workoutRescheduleId(crossWeekProgramme.id, "2026-08-03", "upper-strength"), programmeId: crossWeekProgramme.id, sourceDate: "2026-08-03", sourceTemplateId: "upper-strength", targetDate: "2026-08-10" }]
+  };
+  const crossWeek = programmeConsistencyOverview(crossWeekState, new Date(2026, 7, 10, 12));
+  const sourceWeek = crossWeek.weeks.find((week) => week.start === "2026-08-03");
+  const targetWeek = crossWeek.weeks.find((week) => week.start === "2026-08-10");
+  assert.equal(sourceWeek.scheduledRequired, 1, "the source week loses the moved required occurrence");
+  assert.equal(targetWeek.scheduledRequired, 1, "the target physical week owns the moved required occurrence");
+  assert.equal(targetWeek.completedRequired, 1, "a completed cross-week move counts once in the target week");
+}
 }
 
 {
@@ -154,5 +190,10 @@ assert.match(dashboard, /mode="analysis"/, "Progress uses Visual Progress in ana
 assert.match(dashboard, /Manage in Body/, "recent check-ins route users to the Body management surface");
 assert.match(dashboard, /<details key=\{record\.id\}/, "recent check-ins expose concise expandable details");
 assert.match(dashboard, /onSetVisualBaseline/, "Progress and Body share the canonical visual baseline selector");
+assert.match(dashboard, /Training activity/, "Consistency includes the compact training activity disclosure");
+assert.match(dashboard, /Last 12 weeks/, "training activity is bounded to twelve weeks");
+assert.match(dashboard, /formatDate\(day\.date\)/, "training activity cells expose date and activity context");
+assert.match(dashboard, /handleCellKeyDown/, "training activity cells support keyboard navigation");
+assert.doesNotMatch(dashboard, /streak/i, "training activity does not introduce streak semantics");
 
 console.log("progress experience tests passed");

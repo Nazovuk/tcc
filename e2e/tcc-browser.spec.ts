@@ -176,6 +176,29 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("Consistency keeps M2 semantics and exposes collapsed twelve-week training activity", async ({ page }) => {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await installBrowserFixture(page);
+      await page.goto("/");
+      await page.getByRole("button", { name: "Progress", exact: true }).click();
+      await page.getByRole("tab", { name: "Consistency" }).click();
+
+      const activity = page.getByTestId("training-activity-disclosure");
+      await expect(activity.getByText("Training activity", { exact: true })).toBeVisible();
+      await expect(activity.getByRole("group", { name: "Training activity calendar" })).toBeHidden();
+      await activity.locator("summary").click();
+      await expect(activity.getByRole("group", { name: "Training activity calendar" })).toBeVisible();
+      await expect(activity.getByText(/Last 12 weeks/)).toBeVisible();
+      await expect(activity.locator("button[aria-label]").first()).toHaveAttribute("aria-label", /recorded workout|no recorded activity/);
+      await activity.locator("button[aria-label]").first().hover();
+      await activity.locator("button[aria-label]").first().focus();
+      await expect(activity.locator("[aria-live=polite]")).toBeVisible();
+      await expect(activity.getByText(/streak/i)).toHaveCount(0);
+      await assertNoHorizontalOverflow(page);
+    }
+  });
+
   test("Plan exposes its programme-management entry point without changing the workout flow", async ({ page }) => {
     await installBrowserFixture(page);
     await page.goto("/");
