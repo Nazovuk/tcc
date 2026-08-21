@@ -175,6 +175,12 @@ assert.match(dashboard, /Average weekly change/, "Body analytics interpretation 
 assert.match(dashboard, /BODY_ANALYTICS_PRIMARY_METRICS/, "Weight, Waist and Body Fat use a dedicated primary metric control");
 assert.match(dashboard, /BODY_ANALYTICS_SECONDARY_METRICS/, "secondary body measurements are separated from primary controls");
 assert.match(dashboard, /More metrics/, "secondary measurements are accessed through one compact control");
+assert.match(dashboard, /grid-cols-1 gap-px overflow-hidden rounded-lg bg-white\/10 min-\[420px\]:grid-cols-3/, "Body analytics keeps the default summary to three signals");
+assert.match(dashboard, /Average weekly change · \$\{selectedRangeLabel\}/, "the compact rate signal names the selected range");
+assert.match(dashboard, /measurementContextOpen/, "measurement context is an ephemeral disclosure");
+assert.match(dashboard, /Measurement context/, "measurement provenance has one named disclosure");
+assert.match(dashboard, /aria-controls="progress-measurement-context"/, "measurement context has an accessible relationship");
+assert.match(dashboard, /min-h-11 w-full justify-between/, "Manage in Body remains a touch-safe visible action");
 assert.match(dashboard, /\{ id: "hip", label: "Hips" \}/, "More metrics includes hip measurements");
 assert.match(dashboard, /Left upper arm/, "More metrics exposes left upper arm independently");
 assert.match(dashboard, /Right upper arm/, "More metrics exposes right upper arm independently");

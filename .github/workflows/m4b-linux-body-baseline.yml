@@ -1,0 +1,39 @@
+name: M4B Linux Body baseline
+
+on:
+  push:
+    branches:
+      - codex/m4b-linux-body-baseline
+
+permissions:
+  contents: read
+
+jobs:
+  body-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: true
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Generate only the Body desktop Linux baseline
+        run: npx playwright test e2e/tcc-visual.spec.ts --grep "high-value desktop surfaces remain stable" --project=chromium --update-snapshots
+      - name: Confirm only the Body Linux baseline changed
+        run: |
+          test "$(git diff --name-only | wc -l | tr -d ' ')" = "1"
+          test "$(git diff --name-only)" = "e2e/tcc-visual.spec.ts-snapshots/body-analytics-desktop-chromium-linux.png"
+      - name: Upload reviewed Linux baseline
+        uses: actions/upload-artifact@v4
+        with:
+          name: m4b-body-analytics-desktop-chromium-linux
+          path: e2e/tcc-visual.spec.ts-snapshots/body-analytics-desktop-chromium-linux.png
+          retention-days: 3
