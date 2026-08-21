@@ -2,6 +2,25 @@ import type { Page } from "@playwright/test";
 import type { AppState } from "@/lib/types";
 
 export const appStateStorageKey = "tcc-state-v1";
+export const syntheticSupabaseAuthStorageKey = "sb-synthetic-auth-token";
+export const syntheticSupabaseSession = {
+  access_token: "synthetic-access-token",
+  refresh_token: "synthetic-refresh-token",
+  expires_in: 3600,
+  expires_at: 4102444800,
+  token_type: "bearer",
+  user: {
+    id: "synthetic-account-user",
+    aud: "authenticated",
+    role: "authenticated",
+    email: "qa-account@example.test",
+    app_metadata: { provider: "google", providers: ["google"] },
+    user_metadata: { full_name: "Synthetic Account", avatar_url: "https://invalid-avatar.example/avatar.png" },
+    created_at: "2026-08-01T00:00:00.000Z",
+    updated_at: "2026-08-01T00:00:00.000Z"
+  }
+};
+export const syntheticSupabaseAuthCookieValue = `base64-${Buffer.from(JSON.stringify(syntheticSupabaseSession)).toString("base64url")}`;
 
 const exercise = {
   id: "e2e-bench-press",
