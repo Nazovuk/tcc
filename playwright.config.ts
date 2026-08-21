@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 // Keep browser QA isolated from any other local Next.js workspace.
 const port = 3417;
+const syntheticSupabaseUrl = "https://synthetic.supabase.test";
+const syntheticSupabaseAnonKey = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJyb2xlIjoiYW5vbiIsInN1YiI6InN5bnRoZXRpYyJ9.";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -36,6 +38,10 @@ export default defineConfig({
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
-    env: { NEXT_TELEMETRY_DISABLED: "1" }
+    env: {
+      NEXT_TELEMETRY_DISABLED: "1",
+      NEXT_PUBLIC_SUPABASE_URL: syntheticSupabaseUrl,
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: syntheticSupabaseAnonKey
+    }
   }
 });

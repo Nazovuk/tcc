@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { appStateStorageKey, assertNoHorizontalOverflow, coachFixtureReport, establishedState, establishedStateWithCoachReport, installBrowserFixture, stateWithPrivateProgressPhotos, stateWithThreePrivateProgressPhotos, stateWithTwoPrivateProgressPhotos } from "./fixtures";
+import { appStateStorageKey, assertNoHorizontalOverflow, coachFixtureReport, establishedState, establishedStateWithCoachReport, installBrowserFixture, stateWithPrivateProgressPhotos, stateWithThreePrivateProgressPhotos, stateWithTwoPrivateProgressPhotos, syntheticSupabaseAuthCookieValue, syntheticSupabaseAuthStorageKey } from "./fixtures";
 
 const viewports = [
   { name: "small mobile", width: 320, height: 568 },
@@ -1071,6 +1071,36 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await profile.click();
     await page.locator(".app-dialog-backdrop").click({ position: { x: 4, y: 4 } });
     await expect(dialog).toBeHidden();
+  });
+
+  test("TCC Account replaces an invalid remote avatar with a local fallback", async ({ page }) => {
+    await page.context().addCookies([{
+      name: syntheticSupabaseAuthStorageKey,
+      value: syntheticSupabaseAuthCookieValue,
+      domain: "127.0.0.1",
+      path: "/",
+    }]);
+    await page.route("https://synthetic.supabase.test/**", (route) => route.fulfill({ contentType: "application/json", body: "{}" }));
+    await page.route("https://invalid-avatar.example/avatar.png", (route) => route.abort());
+    await installBrowserFixture(page);
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("button", { name: "Open TCC Account details" }).click();
+
+      const dialog = page.getByRole("dialog", { name: "TCC Account" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByText("Synthetic Account", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("qa-account@example.test", { exact: true })).toBeVisible();
+      await expect(dialog.getByTestId("account-avatar-fallback")).toHaveText("SA");
+      await expect(dialog.locator("img")).toHaveCount(0);
+      await assertNoHorizontalOverflow(page);
+    }
   });
 
   test("critical screens have no serious or critical axe violations", async ({ page }) => {
