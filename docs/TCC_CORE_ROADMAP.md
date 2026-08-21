@@ -5,6 +5,24 @@ deliberate follow-up work. Product semantics are defined by
 `docs/TCC_PRODUCT_RULES.md`; the historical system review remains in
 `docs/TCC_SYSTEM_AUDIT.md` and is not current product truth.
 
+## V1.2 Product Scope - COMPLETE
+
+The bounded V1.2 product scope is complete:
+
+- M1 - Compact Workout Experience
+- M2 - One-Day Workout Reschedule
+- M2.1 - Interactive Week Navigator
+- M3 - Training Activity
+- M4A - Progress Overview and AI Hierarchy
+- M4A.1 - Header Home Navigation and AI Summary Polish
+- M4B - Body Detail Density
+- Strength Hover and Tooltip Parity
+
+The technical release is PASS at `702e1ec2a27bae672f92823a67c88870e0e0b272`.
+Public release verification remains partially unclaimed and is tracked below;
+it is not a V1.2 product defect. The approved privacy contact is
+`info@biznescope.com`.
+
 ## Current Product State
 
 | Area | Status | Current implementation | Release note |
@@ -40,20 +58,22 @@ deliberate follow-up work. Product semantics are defined by
 
 ## Deferred / Future
 
-These are intentional follow-ups, not missing foundations for the current V1.1
-scope:
+These are intentional future follow-ups, not missing foundations for the
+completed V1.2 scope:
 
 - hard delete for programmes and other retained historical domains;
 - activation-history semantics and richer lifecycle history;
 - a standalone Volume analytics surface;
 - manufacturer-specific equipment libraries and exact catalogue metadata;
-- a broader readiness/recovery model and additional health interpretation;
+- a deterministic recovery/readiness model and additional health interpretation;
 - broader AI Coach, Visual Progress and adaptive-programming expansion;
+- e1RM, muscle-map, RIR/RPE, superset and timed-exercise expansion;
+- legacy dialog modernization;
 - background health/AI generation and autonomous programme changes.
 
-## Release Closure Work
+## Release Verification - OUTSTANDING
 
-The remaining closure work is verification rather than new product behavior:
+The remaining work is verification rather than new product behavior:
 
 - authenticated owner production smoke across Today, Plan, Progress, Body and Settings;
 - real iOS Safari/PWA and Android Chrome QA, including safe areas, camera input and session retention;
@@ -62,6 +82,10 @@ The remaining closure work is verification rather than new product behavior:
 - bounded same-account two-device Cloud Sync scenarios, including stale-domain and tombstone cases;
 - safe backup/restore smoke in a disposable or recoverable environment;
 - final security/privacy confirmation for RLS, RPC grants, server-only credentials and private media.
+
+The privacy contact blocker is resolved. Authenticated owner, physical-device,
+two-device, session-recovery, private-photo and disposable backup/restore
+checks remain partially unclaimed until completed by the owner.
 
 The automated Playwright suite is Chromium-based and cannot substitute for
 those physical-device and authenticated-account checks. No V1.2 feature work
