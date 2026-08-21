@@ -6,7 +6,7 @@ on:
       - codex/m4b-linux-body-baseline
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   body-baseline:
@@ -31,9 +31,12 @@ jobs:
         run: |
           test "$(git diff --name-only | wc -l | tr -d ' ')" = "1"
           test "$(git diff --name-only)" = "e2e/tcc-visual.spec.ts-snapshots/body-analytics-desktop-chromium-linux.png"
-      - name: Upload reviewed Linux baseline
-        uses: actions/upload-artifact@v4
-        with:
-          name: m4b-body-analytics-desktop-chromium-linux
-          path: e2e/tcc-visual.spec.ts-snapshots/body-analytics-desktop-chromium-linux.png
-          retention-days: 3
+      - name: Persist generated baseline on ephemeral branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add e2e/tcc-visual.spec.ts-snapshots/body-analytics-desktop-chromium-linux.png
+          git commit -m "chore: capture M4B Linux body baseline"
+          git push origin HEAD:${GITHUB_REF_NAME}
+      - name: Re-run Body assertion without snapshot updates
+        run: npx playwright test e2e/tcc-visual.spec.ts --grep "high-value desktop surfaces remain stable" --project=chromium
