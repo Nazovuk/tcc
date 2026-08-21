@@ -32,6 +32,14 @@ export function formatChartWeight(value: number, unit: WeightUnit): string {
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)} ${unit}`;
 }
 
+/** Describes the adjacent successful-load comparison shown in the chart tooltip. */
+export function strengthPointDeltaLabel(values: number[], index: number, unit: WeightUnit): string {
+  if (index <= 0 || !Number.isFinite(values[index - 1]) || !Number.isFinite(values[index])) return "First recorded successful load";
+  const delta = Number((values[index] - values[index - 1]).toFixed(2));
+  if (delta === 0) return "No change vs previous";
+  return `${delta > 0 ? "+" : "-"}${formatChartWeight(Math.abs(delta), unit)} vs previous`;
+}
+
 function niceStep(value: number): number {
   const exponent = Math.floor(Math.log10(Math.max(value, 0.000001)));
   const magnitude = 10 ** exponent;

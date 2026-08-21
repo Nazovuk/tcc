@@ -491,6 +491,60 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("Strength chart keeps hover, tap selection and keyboard inspection equivalent", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const strengthState = structuredClone(establishedState);
+    strengthState.sessions.push(
+      {
+        id: "e2e-strength-hover-two",
+        templateId: "e2e-monday",
+        date: "2026-08-03",
+        readiness: { sleep: "good", energy: "normal", jointPain: false },
+        completed: true,
+        results: [{ exerciseId: "e2e-bench-press-monday", exerciseName: "Bench Press", status: "done", completedAt: "2026-08-03T08:00:00.000Z", targetWeightKg: 72.5, attemptedWeightKg: 72.5, completedWeightKg: 72.5, nextWeightKg: 75, calories: 120 }]
+      },
+      {
+        id: "e2e-strength-hover-three",
+        templateId: "e2e-monday",
+        date: "2026-08-10",
+        readiness: { sleep: "good", energy: "normal", jointPain: false },
+        completed: true,
+        results: [{ exerciseId: "e2e-bench-press-monday", exerciseName: "Bench Press", status: "done", completedAt: "2026-08-10T08:00:00.000Z", targetWeightKg: 75, attemptedWeightKg: 75, completedWeightKg: 75, nextWeightKg: 77.5, calories: 120 }]
+      }
+    );
+    await installBrowserFixture(page, strengthState);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await page.getByRole("tab", { name: "Strength" }).click();
+    await page.getByRole("button", { name: /Bench Press/ }).first().click();
+    await page.getByLabel("Search strength history exercises").fill("monday strength");
+    await page.getByRole("button", { name: /Bench Press.*Monday Strength/ }).click();
+
+    const chart = page.locator('svg[aria-label="Strength progress chart using full successful completed-load history"]');
+    const points = chart.locator('circle[role="button"]');
+    await expect(points).toHaveCount(3);
+
+    await points.nth(1).hover();
+    await expect(chart.getByText(/\+2\.5 kg vs previous/)).toBeVisible();
+    await expect(points.nth(1)).toHaveAttribute("aria-label", /\+2\.5 kg vs previous/);
+
+    await points.nth(2).click();
+    await points.nth(1).hover();
+    await page.mouse.move(10, 10);
+    await expect(chart.getByText(/\+2\.5 kg vs previous/)).toBeVisible();
+
+    await points.first().focus();
+    await expect(points.first()).toHaveAttribute("aria-label", /First recorded successful load/);
+    await page.keyboard.press("Enter");
+    await expect(chart.getByText("70 kg").last()).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await points.nth(1).click();
+    await expect(chart.getByText(/\+2\.5 kg vs previous/)).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("Strength summary explains recent successful-load context without changing the detail flow", async ({ page }) => {
     const strengthState = structuredClone(establishedState);
     strengthState.sessions.push({

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const { workoutTemplates } = require("../data/seed.ts");
 const { activeProgrammeExercises, buildStrengthDashboardData, strengthActionabilityForExercise, strengthAnalyticsExercises, strengthAnalyticsSelectorExercises, strengthHistoryForExercise, strengthStatusForExercise } = require("../lib/strength-progress.ts");
 const { initialProgressionState } = require("../lib/training.ts");
-const { displayWeight, formatChartWeight, strengthChartDateLabelIndexes, strengthChartPlot, strengthChartScale, strengthTooltipPlacement } = require("../lib/strength-chart.ts");
+const { displayWeight, formatChartWeight, strengthChartDateLabelIndexes, strengthChartPlot, strengthChartScale, strengthPointDeltaLabel, strengthTooltipPlacement } = require("../lib/strength-chart.ts");
 
 const bench = workoutTemplates.flatMap((template) => template.exercises).find((exercise) => exercise.id === "bench-press");
 
@@ -50,6 +50,11 @@ const sessions = [
   assert.equal(formatChartWeight(displayWeight(72.5, "lb"), "lb"), "159.8 lb", "imperial Strength values use the existing one-decimal display precision");
   assert.equal(formatChartWeight(displayWeight(20, "lb"), "lb"), "44.1 lb", "dumbbell values convert as the existing per-dumbbell displayed load without reinterpretation");
   assert.equal(formatChartWeight(displayWeight(32.5, "lb"), "lb"), "71.7 lb", "historical-only exercise loads use the same selected-unit formatter");
+  assert.equal(strengthPointDeltaLabel([70, 72.5], 1, "kg"), "+2.5 kg vs previous", "successful completed loads expose a positive metric delta");
+  assert.equal(strengthPointDeltaLabel([72.5, 70], 1, "kg"), "-2.5 kg vs previous", "successful completed loads expose a negative metric delta");
+  assert.equal(strengthPointDeltaLabel([70, 70], 1, "kg"), "No change vs previous", "unchanged successful completed loads stay neutral");
+  assert.equal(strengthPointDeltaLabel([70], 0, "kg"), "First recorded successful load", "the first successful point has no fabricated comparison");
+  assert.equal(strengthPointDeltaLabel([154.3, 159.8], 1, "lb"), "+5.5 lb vs previous", "imperial tooltip deltas use the canonical one-decimal display precision");
 
   assert.equal(strengthChartPlot.right - strengthChartPlot.left, 93, "the plot remains wide while leaving more dedicated right-axis clearance");
   assert.ok(strengthChartPlot.right + strengthChartPlot.axisWidth <= 120, "the right axis has its own viewbox column outside plot coordinates");
@@ -86,9 +91,14 @@ const sessions = [
   assert.match(dashboard, /const radius = latest \? 3 : first \? 2\.25 : 2\.5/, "latest point is visually larger than intermediate points");
   assert.match(dashboard, /r="6" fill="transparent"/, "touch hit areas do not visually enlarge the chart nodes");
   assert.match(dashboard, /strengthTooltipPlacement/, "tooltips use bounded geometry rather than fixed offsets");
+  assert.match(dashboard, /onPointerEnter/, "desktop pointer hover activates chart point inspection");
+  assert.match(dashboard, /onPointerLeave/, "leaving a point clears only temporary hover inspection");
+  assert.match(dashboard, /setSelectedPoint/, "click and tap selection remains separate from temporary hover state");
+  assert.match(dashboard, /strengthPointDeltaLabel/, "tooltip and accessible point details use the successful-load delta contract");
+  assert.match(dashboard, /First recorded successful load/, "the first point does not fabricate a previous-point delta");
   assert.match(dashboard, /radius \+ \.75/, "the active ring is materially smaller than the earlier oversized halo");
   assert.match(dashboard, /strokeWidth=\{selected \? "0\.55"/, "the active focus ring uses a thin stroke");
-  assert.match(dashboard, /y1=\{tooltip\.y \+ 8\.4\}/, "tooltip typography includes a subtle separation between weight and date");
+  assert.match(dashboard, /y=\{tooltip\.y \+ 5\}/, "tooltip typography keeps date, value and delta compactly separated");
 }
 
 {
@@ -171,8 +181,25 @@ const sessions = [
   ], workoutTemplates, "bench-press");
   assert.equal(distinctHistory.successfulHistory.length, 2, "failed attempted loads are excluded from the chart");
   assert.equal(distinctHistory.successfulHistory[1].completedWeightKg, 72.5);
+  assert.equal(strengthPointDeltaLabel(distinctHistory.successfulHistory.map((entry) => displayWeight(entry.completedWeightKg, "kg")), 1, "kg"), "+2.5 kg vs previous", "failed attempted loads are excluded from tooltip delta comparisons");
   assert.equal(distinctHistory.totalFail, 1);
   assert.equal(distinctHistory.successRate, 67);
+}
+
+{
+  const sharedA = { ...bench, id: "same-name-a", name: "Shared Press" };
+  const sharedB = { ...bench, id: "same-name-b", name: "Shared Press" };
+  const sharedTemplate = { ...workoutTemplates[0], exercises: [sharedA, sharedB] };
+  const sharedSessions = [
+    { id: "shared-a-one", templateId: sharedTemplate.id, date: "2026-06-01", readiness: {}, completed: true, results: [{ ...result({ date: "2026-06-01", status: "done", attempted: 60, completed: 60, next: 60 }), exerciseId: sharedA.id, exerciseName: sharedA.name }] },
+    { id: "shared-a-two", templateId: sharedTemplate.id, date: "2026-06-08", readiness: {}, completed: true, results: [{ ...result({ date: "2026-06-08", status: "done", attempted: 62.5, completed: 62.5, next: 62.5 }), exerciseId: sharedA.id, exerciseName: sharedA.name }] },
+    { id: "shared-b-one", templateId: sharedTemplate.id, date: "2026-06-01", readiness: {}, completed: true, results: [{ ...result({ date: "2026-06-01", status: "done", attempted: 30, completed: 30, next: 30 }), exerciseId: sharedB.id, exerciseName: sharedB.name }] },
+    { id: "shared-b-two", templateId: sharedTemplate.id, date: "2026-06-08", readiness: {}, completed: true, results: [{ ...result({ date: "2026-06-08", status: "done", attempted: 32.5, completed: 32.5, next: 32.5 }), exerciseId: sharedB.id, exerciseName: sharedB.name }] }
+  ];
+  const historyA = buildStrengthDashboardData(sharedSessions, [sharedTemplate], sharedA.id).successfulHistory;
+  const historyB = buildStrengthDashboardData(sharedSessions, [sharedTemplate], sharedB.id).successfulHistory;
+  assert.equal(strengthPointDeltaLabel(historyA.map((entry) => entry.completedWeightKg), 1, "kg"), "+2.5 kg vs previous", "same-name exercise A compares only its stable-ID history");
+  assert.equal(strengthPointDeltaLabel(historyB.map((entry) => entry.completedWeightKg), 1, "kg"), "+2.5 kg vs previous", "same-name exercise B compares only its stable-ID history");
 }
 
 {
