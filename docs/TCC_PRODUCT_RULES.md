@@ -44,6 +44,7 @@ This document is the canonical source of truth for stable TCC product semantics.
 - Today’s seven-day week strip is the primary date navigator. Selecting a day changes only the canonical viewed date; it never reschedules, starts or records a workout.
 - The actual current day and selected viewed date are distinct: the selected day is primary, while the actual current day remains secondarily identifiable.
 - The permanent standalone header date picker is removed. Arbitrary-date selection remains available through the compact week navigator action, and `Move workout` remains the only rescheduling interaction.
+- The TCC header identity universally returns to Today through read-only client navigation; it does not reset or mutate canonical product state.
 
 ## Equipment and Load Display
 
@@ -99,8 +100,9 @@ TCC does not currently provide a deterministic recovery/readiness score. Sleep a
 - Fallback, rejected or failed AI output must not become valid report history.
 - Weekly Coach is a compact projection of the latest valid, current, persisted, provider-origin AI Coach report. It must not use fallback output, failed regeneration, rejected responses or stale evidence.
 - Progress Overview presents Strength, Body and Consistency as equal-priority CORE entry points. The cards are compact semantic controls and link to the existing detail tabs without duplicating calculations.
-- Progress Overview AI Coach is a compact projection only: a current canonical report may show its status, date and existing executive summary; a stale canonical report may show only a refresh prompt; local-only, mock, fallback and rejected output must not appear as current overview advice.
+- Progress Overview AI Coach is a compact projection only: a current canonical report may show its status, date and one sentence taken from its existing executive summary; a stale canonical report may show only a refresh prompt and never stale advice; local-only, mock, fallback and rejected output must not appear as current overview advice.
 - Full AI Coach detail remains available from the compact overview action. Findings, actions, report history, Data coverage and Limitations remain in that detail surface, with secondary disclosures closed by default. Overview must not expose provider model or configuration details.
+- Existing report inspection is labelled `Review analysis`, first generation is `Run analysis`, and explicit regeneration is `Analyse again`.
 
 ## Cloud and Product Philosophy
 

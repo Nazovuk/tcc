@@ -52,6 +52,13 @@ export function presentAICoachList(items: string[]): string[] {
   return Array.from(new Set(items.map(presentAICoachListItem).filter(Boolean)));
 }
 
+/** Keeps Overview to one sentence taken verbatim from the canonical report summary. */
+export function compactAICoachSummary(summary: string): string {
+  const trimmed = summary.trim();
+  const firstSentence = trimmed.match(/^[\s\S]*?[.!?](?=\s|$)/)?.[0];
+  return firstSentence?.trim() || trimmed;
+}
+
 /** Explains confidence from the stored coverage/limitation data, never from provider prose. */
 export function explainAICoachConfidence(report: Pick<AICoachReport, "confidence" | "dataCoverage" | "limitations">): string {
   const coverage = presentAICoachList(report.dataCoverage || []);

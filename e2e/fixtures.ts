@@ -78,7 +78,7 @@ export const establishedState = {
   doneSuccessCount: 1
 };
 
-const coachFixtureReport = {
+export const coachFixtureReport = {
   id: "e2e-coach-report",
   generatedAt: "2026-08-02T09:00:00.000Z",
   periodStart: "2026-07-27",

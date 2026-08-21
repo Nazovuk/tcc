@@ -37,7 +37,7 @@ import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { modelDefinition, modelsForFeature } from "@/lib/ai/model-registry";
 import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION } from "@/lib/ai/prompts/ai-coach";
 import { providerReadinessLabel, resolveAIProviderReadiness, type ProviderStatus } from "@/lib/ai-provider-readiness";
-import { explainAICoachConfidence, presentAICoachListItem } from "@/lib/ai-coach-presentation";
+import { compactAICoachSummary, explainAICoachConfidence, presentAICoachListItem } from "@/lib/ai-coach-presentation";
 
 type StateSetter = Dispatch<SetStateAction<AppState>>;
 type GeminiDiagnosticResult = {
@@ -166,9 +166,9 @@ function AIOverviewSurface({
     </div>
     {readiness === "checking" ? <p className="mt-3 rounded-md bg-night/60 p-3 text-sm text-white/65">Checking availability…</p> : null}
     {readiness !== "checking" && readiness !== "ready" ? <div className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember"><p className="font-semibold">AI Coach needs attention</p><p className="mt-1">{readiness === "not-configured" ? "Connect a provider in Settings to run an analysis." : readiness === "managed-unavailable" ? "Add a personal API key in Settings to use AI Coach." : "Review the AI provider connection in Settings."}</p><button type="button" onClick={onOpenSettings} className="tcc-focus mt-2 font-bold underline underline-offset-4">Review settings</button></div> : null}
-    {readiness === "ready" && canonicalLatest && !canonicalStale ? <div className="mt-3"><p className="font-semibold">{canonicalLatest.overallStatus}</p><p className="mt-1 text-xs text-white/55">Current analysis · {dateLabel}</p><p className="mt-3 text-sm text-white/80">{reportSummary(canonicalLatest)}</p><button type="button" onClick={onOpenReport} className="tcc-focus mt-3 font-bold text-aqua">Review analysis</button></div> : null}
-    {readiness === "ready" && canonicalLatest && canonicalStale ? <div className="mt-3"><p className="font-semibold">Analysis needs refreshing</p><p className="mt-1 text-sm text-white/65">The latest saved analysis no longer matches your current data.</p><button type="button" onClick={onOpenReport} className="tcc-focus mt-3 font-bold text-aqua">Review AI Coach</button></div> : null}
-    {readiness === "ready" && !canonicalLatest && preferences.enabled ? <div className="mt-3"><p className="font-semibold">{hasHistory ? "No current analysis" : "No analysis yet"}</p><p className="mt-1 text-sm text-white/65">{hasHistory ? "Saved local analysis remains available in the detail view, but is not current canonical advice." : "Run an analysis for a concise review of your recent training."}</p><div className="mt-3 flex">{hasHistory ? <button type="button" onClick={onOpenReport} className="tcc-btn tcc-btn-secondary min-h-11 flex-1">Review AI Coach</button> : actionButton}</div></div> : null}
+    {readiness === "ready" && canonicalLatest && !canonicalStale ? <div className="mt-3"><p className="font-semibold">{canonicalLatest.overallStatus}</p><p className="mt-1 text-xs text-white/55">Current analysis · {dateLabel}</p><p className="mt-3 text-sm text-white/80">{compactAICoachSummary(reportSummary(canonicalLatest))}</p><button type="button" onClick={onOpenReport} className="tcc-focus mt-3 font-bold text-aqua">Review analysis</button></div> : null}
+    {readiness === "ready" && canonicalLatest && canonicalStale ? <div className="mt-3"><p className="font-semibold">Analysis needs refreshing</p><p className="mt-1 text-sm text-white/65">The latest saved analysis no longer matches your current data.</p><button type="button" onClick={onOpenReport} className="tcc-focus mt-3 font-bold text-aqua">Review analysis</button></div> : null}
+    {readiness === "ready" && !canonicalLatest && preferences.enabled ? <div className="mt-3"><p className="font-semibold">{hasHistory ? "No current analysis" : "No analysis yet"}</p><p className="mt-1 text-sm text-white/65">{hasHistory ? "Saved local analysis remains available in the detail view, but is not current canonical advice." : "Run an analysis for a concise review of your recent training."}</p><div className="mt-3 flex">{hasHistory ? <button type="button" onClick={onOpenReport} className="tcc-btn tcc-btn-secondary min-h-11 flex-1">Review analysis</button> : actionButton}</div></div> : null}
     {error ? <p className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember">{error}</p> : null}
     {regenerationError ? <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember"><p>{regenerationError}</p><button type="button" onClick={onDismissRegenerationError} className="tcc-focus shrink-0 rounded px-2 py-1 text-xs font-bold text-ember">Dismiss</button></div> : null}
     {notice ? <p className="mt-3 rounded-md border border-moss/25 bg-moss/10 p-3 text-sm text-moss">{notice}</p> : null}
@@ -190,7 +190,7 @@ export function AICoachTodayCard({
       <button
         type="button"
         onClick={onOpen}
-        aria-label="Review AI Coach in Progress"
+        aria-label="Review analysis in Progress"
         className="min-h-11 w-full rounded-lg border border-white/10 bg-white/[0.04] p-3 text-left transition-colors hover:bg-white/[0.07]"
       >
         <div className="flex items-center justify-between gap-3">
@@ -201,7 +201,7 @@ export function AICoachTodayCard({
           <ChevronDown size={18} className="shrink-0 -rotate-90 text-aqua" />
         </div>
         <p className="mt-1 text-sm text-white/55">Your latest analysis is available in Progress, but no longer matches your current data.</p>
-        <span className="mt-2 inline-block text-sm font-bold text-aqua">Review AI Coach</span>
+        <span className="mt-2 inline-block text-sm font-bold text-aqua">Review analysis</span>
       </button>
     );
   }

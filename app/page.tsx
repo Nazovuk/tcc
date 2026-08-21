@@ -664,7 +664,12 @@ export default function Home() {
       <GoogleHealthAutoSync selectedDate={viewedDateIso} />
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab("today")}
+            aria-label="Go to Today"
+            className="tcc-focus -my-1 -ml-1 flex min-h-11 min-w-0 items-center gap-1.5 rounded-md px-1 text-left transition-colors hover:bg-white/[0.04]"
+          >
             <div role="img" className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-aqua/30 bg-aqua/10 text-aqua" aria-label={state.userProfile?.avatarDataUrl ? "Saved profile avatar" : "Profile avatar placeholder"}>
               {state.userProfile?.avatarDataUrl ? <img src={state.userProfile.avatarDataUrl} alt="" className="h-full w-full object-cover" /> : <UserRound size={17} aria-hidden="true" />}
             </div>
@@ -672,7 +677,7 @@ export default function Home() {
               <h1 className="text-base font-bold text-moss">TCC</h1>
               <p className="whitespace-nowrap text-[9px] text-white/60">by Nazov Ventures</p>
             </div>
-          </div>
+          </button>
           <div className="shrink-0 whitespace-nowrap rounded-lg border border-moss/40 bg-moss/10 px-2 py-1 text-right">
             <p className="text-[10px] text-white/60">Days left</p>
             <p className="text-sm font-bold text-moss">{daysUntil(state.settings.targetDate, today)}</p>
