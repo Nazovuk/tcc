@@ -3,6 +3,7 @@
 import {
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   DatabaseBackup,
   Download,
@@ -46,6 +47,7 @@ import { hasEstablishedTrainingHistory } from "@/lib/initial-assessment";
 import { bodyCheckIns, checkInsAsLegacyMetrics, normalizeBodyCheckIns, removeBodyCheckIn } from "@/lib/body-checkins";
 import {
   localDateKey,
+  addLocalDays,
   parseLocalDate,
   resultNeedsConfirmation,
   templateForDate,
@@ -285,7 +287,7 @@ export default function Home() {
   const viewedDate = useMemo(() => parseLocalDate(viewedDateIso), [viewedDateIso]);
   const viewedMode = viewingDateMode(viewedDateIso, today);
   const activeTemplates = activeProgrammeTemplates(state);
-  const weekStrip = useMemo(() => programmeHubData(state, todayIso).week, [state, todayIso]);
+  const weekStrip = useMemo(() => programmeHubData(state, todayIso, viewedDateIso).week, [state, todayIso, viewedDateIso]);
   const activeTrainingMode = programmeTrainingMode(activeProgramme(state));
   const viewedOccurrence = resolveEffectiveWorkoutForDate(state, viewedDateIso);
   const viewedTemplate = viewedOccurrence.kind === "authored" || viewedOccurrence.kind === "moved-in" || viewedOccurrence.kind === "moved-away" ? viewedOccurrence.template : undefined;
@@ -661,7 +663,7 @@ export default function Home() {
       {hasHydratedLocalState ? <AICoachReportHydrator setState={setState} /> : null}
       <GoogleHealthAutoSync selectedDate={viewedDateIso} />
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
-        <div className="app-header-grid grid items-center gap-2">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
             <div role="img" className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-aqua/30 bg-aqua/10 text-aqua" aria-label={state.userProfile?.avatarDataUrl ? "Saved profile avatar" : "Profile avatar placeholder"}>
               {state.userProfile?.avatarDataUrl ? <img src={state.userProfile.avatarDataUrl} alt="" className="h-full w-full object-cover" /> : <UserRound size={17} aria-hidden="true" />}
@@ -670,18 +672,6 @@ export default function Home() {
               <h1 className="text-base font-bold text-moss">TCC</h1>
               <p className="whitespace-nowrap text-[9px] text-white/60">by Nazov Ventures</p>
             </div>
-          </div>
-          <div className="app-header-date">
-            <label className="flex h-10 w-fit max-w-full items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-white/[0.06] px-2 text-xs text-white/75">
-              <CalendarDays size={15} className="shrink-0 text-aqua" />
-              <input
-                type="date"
-                value={viewedDateIso}
-                onChange={(event) => selectViewedDate(event.target.value)}
-                aria-label="View programme date"
-                className="w-[7rem] max-w-full bg-transparent font-semibold outline-none"
-              />
-            </label>
           </div>
           <div className="shrink-0 whitespace-nowrap rounded-lg border border-moss/40 bg-moss/10 px-2 py-1 text-right">
             <p className="text-[10px] text-white/60">Days left</p>
@@ -707,7 +697,7 @@ export default function Home() {
 
       {activeTab === "today" && (
         <section className="tcc-reading-width space-y-4 pt-4 pb-40">
-          {activeProgramme(state) ? <TodayWeekStrip days={weekStrip} /> : null}
+          {activeProgramme(state) ? <TodayWeekStrip days={weekStrip} selectedDate={viewedDateIso} onSelectDate={selectViewedDate} onShiftWeek={(amount) => selectViewedDate(addLocalDays(viewedDateIso, amount))} /> : null}
           <TodayHealthSummary state={state} date={viewedDateIso} isFuture={viewedMode === "future"} />
           <AICoachTodayCard
             report={coachProjection.kind === "current" ? coachProjection.report : undefined}
@@ -978,18 +968,53 @@ function MovedAwayCard({ sourceDate, targetDate, template }: { sourceDate: strin
   return <div className="rounded-lg border border-aqua/25 bg-aqua/10 p-5 shadow-glow"><p className="text-sm font-semibold text-aqua">Workout moved</p><h2 className="mt-2 text-2xl font-bold">{template.title}</h2><p className="mt-2 text-white/70">This occurrence was moved from {formatShortDate(sourceDate)} to {formatShortDate(targetDate)}.</p><p className="mt-3 text-sm text-white/55">The authored programme schedule is unchanged.</p></div>;
 }
 
-function TodayWeekStrip({ days }: { days: ReturnType<typeof programmeHubData>["week"] }) {
+function TodayWeekStrip({
+  days,
+  selectedDate,
+  onSelectDate,
+  onShiftWeek
+}: {
+  days: ReturnType<typeof programmeHubData>["week"];
+  selectedDate: string;
+  onSelectDate: (date: string) => void;
+  onShiftWeek: (amount: number) => void;
+}) {
+  const dateInputRef = useRef<HTMLInputElement>(null);
+  const weekLabel = formatWeekRange(days[0]?.date, days.at(-1)?.date);
+
+  function openDatePicker() {
+    const input = dateInputRef.current;
+    if (!input) return;
+    if (typeof input.showPicker === "function") input.showPicker();
+    else input.click();
+  }
+
   return (
     <section aria-label="Current training week" className="rounded-lg border border-white/10 bg-iron p-2">
+      <div className="mb-2 flex items-center justify-between gap-1">
+        <button type="button" onClick={() => onShiftWeek(-7)} aria-label="Previous week" className="tcc-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white/[0.05] text-white/70">
+          <ChevronLeft size={17} aria-hidden="true" />
+        </button>
+        <button type="button" onClick={openDatePicker} aria-label={`Choose date, week ${weekLabel}`} className="tcc-focus flex min-h-9 min-w-0 items-center justify-center gap-1 rounded-md px-2 text-xs font-semibold text-white/70">
+          <span className="truncate">{weekLabel}</span>
+          <CalendarDays size={14} className="shrink-0 text-aqua" aria-hidden="true" />
+        </button>
+        <input ref={dateInputRef} type="date" value={selectedDate} onChange={(event) => onSelectDate(event.target.value)} aria-label="Choose date" tabIndex={-1} className="pointer-events-none absolute h-px w-px opacity-0" />
+        <button type="button" onClick={() => onShiftWeek(7)} aria-label="Next week" className="tcc-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white/[0.05] text-white/70">
+          <ChevronRight size={17} aria-hidden="true" />
+        </button>
+      </div>
       <div className="grid grid-cols-7 gap-1">
         {days.map((day) => {
+          const selected = day.date === selectedDate;
           const stateLabel = day.completed ? "Completed" : day.kind === "moved-in" ? `Moved in from ${day.sourceDate}` : day.kind === "moved-away" ? `Moved to ${day.targetDate}` : day.template ? (day.template.optional ? "Optional" : "Scheduled") : "Rest";
+          const accessibleLabel = `${day.dayLabel} ${Number(day.date.slice(-2))} ${formatMonthYear(day.date)}, ${stateLabel}${day.isToday ? ", today" : ""}${selected ? ", selected" : ""}`;
           return (
-            <div key={day.date} className={`min-w-0 rounded-md px-1 py-2 text-center ${day.isToday ? "bg-moss text-night" : "bg-white/[0.04] text-white/70"}`}>
-              <p className="text-[10px] font-bold uppercase">{day.dayLabel}</p>
-              <p className="text-sm font-bold">{Number(day.date.slice(-2))}</p>
-              <p className="truncate text-[9px] font-semibold" title={stateLabel}>{day.isToday ? "Today" : day.completed ? "Done" : day.kind === "moved-in" || day.kind === "moved-away" ? "Moved" : day.template ? (day.template.optional ? "Optional" : "Planned") : "Rest"}</p>
-            </div>
+            <button key={day.date} type="button" onClick={() => onSelectDate(day.date)} aria-label={accessibleLabel} aria-pressed={selected} aria-current={day.isToday ? "date" : undefined} title={accessibleLabel} className={`tcc-focus min-w-0 rounded-md px-1 py-2 text-center ${selected ? "bg-moss text-night" : day.isToday ? "bg-aqua/10 text-white ring-1 ring-aqua/60" : "bg-white/[0.04] text-white/70"}`}>
+              <span className="block text-[10px] font-bold uppercase">{day.dayLabel}</span>
+              <span className="block text-sm font-bold">{Number(day.date.slice(-2))}</span>
+              <span className="block truncate text-[9px] font-semibold">{day.isToday ? "Today" : day.completed ? "Done" : day.kind === "moved-in" || day.kind === "moved-away" ? "Moved" : day.template ? (day.template.optional ? "Optional" : "Planned") : "Rest"}</span>
+            </button>
           );
         })}
       </div>
@@ -2244,6 +2269,20 @@ function formatShortDate(date: string): string {
     day: "numeric",
     month: "short"
   }).format(parseLocalDate(date));
+}
+
+function formatMonthYear(date: string): string {
+  return new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric" }).format(parseLocalDate(date));
+}
+
+function formatWeekRange(start: string | undefined, end: string | undefined): string {
+  if (!start || !end) return "Select a week";
+  const startDate = parseLocalDate(start);
+  const endDate = parseLocalDate(end);
+  const sameMonth = startDate.getFullYear() === endDate.getFullYear() && startDate.getMonth() === endDate.getMonth();
+  const startLabel = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: sameMonth ? undefined : "short" }).format(startDate);
+  const endLabel = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(endDate);
+  return `${startLabel}–${endLabel}`;
 }
 
 function normalizeState(state: Partial<AppState>): AppState {

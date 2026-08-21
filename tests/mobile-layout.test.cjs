@@ -12,12 +12,11 @@ assert.match(css, /min-height:\s*100dvh/, "shell uses dynamic mobile viewport he
 assert.match(css, /\.app-bottom-nav[\s\S]*safe-area-inset-left/, "bottom navigation protects horizontal insets");
 assert.match(css, /\.safe-bottom[\s\S]*safe-area-inset-bottom/, "bottom navigation clears the home indicator");
 assert.match(page, /app-shell/, "page uses the safe application shell");
-assert.match(css, /grid-template-columns:\s*auto minmax\(0, 1fr\) auto/, "normal mobile headers use one deliberate grid row");
-assert.match(css, /\.app-header-date[\s\S]*justify-content:\s*center/, "date wrapper centres its compact control in the middle grid column");
-assert.match(css, /@media \(max-width: 359px\)/, "only genuinely narrow widths move the date control to row two");
-assert.match(page, /app-header-date/, "date control participates in the responsive header grid");
-assert.match(page, /w-fit max-w-full/, "date control is content-sized with a responsive width guard");
-assert.match(page, /w-\[7rem\] max-w-full/, "date field keeps a readable intrinsic width without stretching");
+assert.match(page, /flex items-center justify-between gap-2/, "header keeps identity and Days left in one compact row");
+assert.doesNotMatch(page, /app-header-date|View programme date/, "permanent standalone header date control is removed");
+assert.match(page, /aria-label=\"Previous week\"/, "week navigator exposes previous-week control");
+assert.match(page, /aria-label=\"Next week\"/, "week navigator exposes next-week control");
+assert.match(page, /aria-label=\{`Choose date, week/, "week navigator retains compact arbitrary-date access");
 assert.match(page, /whitespace-nowrap rounded-lg border border-moss/, "days-left counter cannot wrap");
 assert.doesNotMatch(page, /min-h-screen/, "page does not rely on legacy 100vh utility");
 assert.match(css, /\.tcc-reading-width/, "reading layouts have a stable readable width");

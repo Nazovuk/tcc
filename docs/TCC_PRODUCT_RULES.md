@@ -41,6 +41,9 @@ This document is the canonical source of truth for stable TCC product semantics.
 - Occupied target dates are blocked. Forward cross-week moves are allowed when both dates remain inside the programme period.
 - The target physical week owns a moved required occurrence for Consistency. Optional occurrences remain optional after a move.
 - Cancelling an unstarted move restores the authored source date and target state without creating history or progression changes.
+- Today’s seven-day week strip is the primary date navigator. Selecting a day changes only the canonical viewed date; it never reschedules, starts or records a workout.
+- The actual current day and selected viewed date are distinct: the selected day is primary, while the actual current day remains secondarily identifiable.
+- The permanent standalone header date picker is removed. Arbitrary-date selection remains available through the compact week navigator action, and `Move workout` remains the only rescheduling interaction.
 
 ## Equipment and Load Display
 
