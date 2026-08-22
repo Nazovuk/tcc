@@ -74,9 +74,51 @@ function state() {
   assert.match(exportText, /Report period: 2026-07-27 to 2026-07-29/);
   assert.match(exportText, /Weekly Volume Audit/);
   assert.match(exportText, /Bench Press: attempted 70 kg, completed 70 kg, Done/);
+  assert.match(exportText, /2026-07-28 \(Upper Strength\)/);
   assert.match(exportText, /Progression and deloads/);
+  assert.match(exportText, /Bench Press: target 70 kg; confirmed 70 kg; Current Done streak 1; Current Fail streak 0/);
+  assert.doesNotMatch(exportText, /upper-strength|bench-press|arms-delts-pump/);
   assert.doesNotMatch(exportText, /Private note/, "unselected notes must not be exported");
   assert.doesNotMatch(exportText, /data:image/, "raw photo data must never enter the text export");
+}
+
+{
+  const migrated = migratePackage2State(state());
+  const archivedExercise = { ...migrated.programmes[0].templates[0].exercises[0], id: "historical-press", name: "Historical Press" };
+  const archivedTemplate = { ...migrated.programmes[0].templates[0], id: "historical-strength", title: "Historical Strength", exercises: [archivedExercise] };
+  const archivedProgramme = {
+    ...migrated.programmes[0],
+    id: "archived-programme",
+    name: "Archived Programme",
+    archived: true,
+    templates: [archivedTemplate]
+  };
+  const historicalState = {
+    ...migrated,
+    programmes: [migrated.programmes[0], archivedProgramme],
+    sessions: [{
+      ...migrated.sessions[0],
+      id: "historical-workout",
+      templateId: "historical-strength",
+      results: [{ ...migrated.sessions[0].results[0], exerciseId: "historical-press", exerciseName: "Historical Press" }]
+    }],
+    progression: {
+      "historical-press": {
+        ...initialProgressionState(archivedExercise),
+        lastProgressionDate: "2026-07-20",
+        outcomeHistory: [{ date: "2026-07-20", status: "done", attemptedLoadKg: 70, nextLoadKg: 72.5, note: "Recorded" }]
+      }
+    }
+  };
+  const exportText = buildExternalCoachExport(
+    historicalState,
+    defaultExternalCoachExportOptions,
+    new Date(2026, 6, 29)
+  );
+  assert.match(exportText, /2026-07-28 \(Historical Strength\)/);
+  assert.match(exportText, /Historical Press: attempted 70 kg/);
+  assert.match(exportText, /Historical Press: target 70 kg; confirmed 70 kg; Current Done streak 0; Current Fail streak 0/);
+  assert.doesNotMatch(exportText, /historical-strength|historical-press/);
 }
 
 {

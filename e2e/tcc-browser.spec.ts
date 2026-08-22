@@ -217,6 +217,22 @@ test.describe("TCC browser smoke and responsive quality", () => {
     expect(fs.existsSync(renamedPath)).toBe(true);
   });
 
+  test("External Coach export keeps canonical labels and hides implementation IDs", async ({ page }) => {
+    await installBrowserFixture(page, establishedState);
+    await page.goto("/");
+
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: /Data Export/ }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Data Export" });
+    const exportText = await dialog.locator("textarea").inputValue();
+    expect(exportText).toContain("Monday Strength");
+    expect(exportText).toContain("Bench Press: attempted 70 kg, completed 70 kg, Done");
+    expect(exportText).not.toContain("e2e-monday");
+    expect(exportText).not.toContain("e2e-bench-press-monday");
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("Today week navigator changes only the viewed date across mobile and desktop", async ({ page }) => {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(viewport);
