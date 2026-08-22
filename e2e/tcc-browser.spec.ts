@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import * as fs from "node:fs";
 import { expect, test } from "@playwright/test";
+import type { AppState } from "@/lib/types";
 import { appStateStorageKey, assertNoHorizontalOverflow, coachFixtureReport, establishedState, establishedStateWithCoachReport, installBrowserFixture, localTccAvatarDataUrl, stateWithPrivateProgressPhotos, stateWithThreePrivateProgressPhotos, stateWithTwoPrivateProgressPhotos, syntheticSupabaseAuthCookieValueFor, syntheticSupabaseAuthStorageKey } from "./fixtures";
 
 const viewports = [
@@ -149,6 +150,50 @@ test.describe("TCC browser smoke and responsive quality", () => {
     expect(after.programmes).toEqual(before.programmes);
     expect(after.workoutReschedules).toEqual(before.workoutReschedules);
     await assertNoHorizontalOverflow(page);
+  });
+
+  test("completed workout recap separates Done and Fail with truthful lb and non-load details", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.install({ time: new Date("2026-08-03T08:00:00.000Z") });
+    const recapState = structuredClone(establishedState) as unknown as AppState;
+    if (!recapState.userProfile || !recapState.templates) throw new Error("The recap fixture needs profile and templates.");
+    recapState.userProfile.preferredWeightUnit = "lb";
+    const monday = recapState.templates.find((template) => template.day === "monday");
+    if (!monday) throw new Error("The recap fixture needs a Monday template.");
+    const loadedExercise = monday.exercises[0];
+    const failedExercise = { ...loadedExercise, id: "e2e-row-monday", name: "Row" };
+    const nonLoadExercise = { ...loadedExercise, id: "e2e-mobility-monday", name: "Mobility", type: "core" as const, muscleGroup: "recovery" as const, targetWeightKg: 0, loadProgression: false, progressionRule: { kind: "reps-first" as const, incrementKg: 0 } };
+    monday.exercises = [loadedExercise, failedExercise, nonLoadExercise];
+    recapState.sessions = [{
+      id: "e2e-completed-recap",
+      templateId: monday.id,
+      date: "2026-08-03",
+      readiness: { sleep: "good", energy: "normal", jointPain: false },
+      completed: true,
+      results: [
+        { exerciseId: loadedExercise.id, exerciseName: loadedExercise.name, status: "done" as const, completedAt: "2026-08-03T08:00:00.000Z", targetWeightKg: 70, attemptedWeightKg: 70, completedWeightKg: 70, nextWeightKg: 75, calories: 120, progressionReason: "progress_success_threshold" as const },
+        { exerciseId: failedExercise.id, exerciseName: failedExercise.name, status: "failed" as const, completedAt: "2026-08-03T08:01:00.000Z", targetWeightKg: 72.5, attemptedWeightKg: 72.5, completedWeightKg: 70, nextWeightKg: 70, calories: 120, progressionReason: "reduce_repeated_failures" as const },
+        { exerciseId: nonLoadExercise.id, exerciseName: nonLoadExercise.name, status: "failed" as const, completedAt: "2026-08-03T08:02:00.000Z", targetWeightKg: 0, attemptedWeightKg: 0, completedWeightKg: 0, nextWeightKg: 0, calories: 20, progressionReason: "not_load_eligible" as const }
+      ]
+    }];
+    await installBrowserFixture(page, recapState);
+    await page.goto("/");
+
+    const recap = page.getByRole("heading", { name: "Workout complete" });
+    await recap.scrollIntoViewIfNeeded();
+    await expect(recap).toBeVisible();
+    await expect(page.getByText("1 Done · 2 Fail", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Bench Press.*154\.3 lb.*Done/)).toBeVisible();
+    await expect(page.getByText(/Attempted 159\.8 lb.*completed 154\.3 lb.*Fail/)).toBeVisible();
+    await expect(page.getByText("Next: 165.3 lb · increased", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Mobility.*Fail/)).toBeVisible();
+    await expect(page.getByText(/items completed/)).toHaveCount(0);
+    await expect(page.getByText("0 kg", { exact: true })).toHaveCount(0);
+    for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await expect(recap).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+    }
   });
 
   test("Backup export suggests a local date-stamped filename and remains manually renameable", async ({ page }, testInfo) => {

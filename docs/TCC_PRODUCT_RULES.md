@@ -121,3 +121,12 @@ TCC does not currently provide a deterministic recovery/readiness score. Sleep a
 - It is started manually by the user after a set; Done and Fail remain exercise-level results and never start the timer automatically.
 - Exactly one timer may run in the Today workout experience. It is ephemeral React presentation state, is derived from a start timestamp, and is not set logging, workout data, progression input, AI evidence, Health evidence or Cloud Sync state.
 - The timer is not persisted and clears when the exercise, viewed date, workout, or top-level surface changes, when Done or Fail is recorded, or when the workout completes.
+
+## Truthful Workout Completion Recap
+
+- The completion recap distinguishes Done from Fail and never describes a failed target as successfully completed.
+- Selected kg/lb preferences apply to recap load and volume presentation; stored canonical loads remain kilograms.
+- Failed attempted and performed loads remain distinct where both are recorded. A failed result is not treated as zero work.
+- Non-load exercises show recorded status without fabricated weight values.
+- A displayed next target comes only from the result's existing canonical next-target/progression evidence; the recap never reruns progression.
+- The recap is read-only derived presentation. Manual mode must never be described as automatic progression.
