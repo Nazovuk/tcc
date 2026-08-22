@@ -10,29 +10,40 @@ function initialsForDisplayName(displayName: string | null | undefined) {
   return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
 }
 
-export function AccountAvatar({ avatarUrl, displayName, className = "h-10 w-10" }: { avatarUrl?: string | null; displayName?: string | null; className?: string }) {
+export function AccountAvatar({ avatarUrl, fallbackImageSrc, displayName, className = "h-10 w-10" }: { avatarUrl?: string | null; fallbackImageSrc?: string | null; displayName?: string | null; className?: string }) {
   const candidateUrl = typeof avatarUrl === "string" ? avatarUrl.trim() : "";
+  const fallbackUrl = typeof fallbackImageSrc === "string" ? fallbackImageSrc.trim() : "";
+  const [failedRemoteUrl, setFailedRemoteUrl] = useState<string | null>(null);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const localFallbackUrl = fallbackUrl && fallbackUrl !== candidateUrl ? fallbackUrl : "";
+  const imageUrl = candidateUrl && failedRemoteUrl !== candidateUrl ? candidateUrl : localFallbackUrl;
 
   useEffect(() => {
     setLoadedUrl(null);
-    if (!candidateUrl) return;
+    if (!imageUrl) return;
 
     let active = true;
     const image = new window.Image();
-    image.onload = () => { if (active) setLoadedUrl(candidateUrl); };
-    image.onerror = () => { if (active) setLoadedUrl(null); };
-    image.src = candidateUrl;
+    image.onload = () => { if (active) setLoadedUrl(imageUrl); };
+    image.onerror = () => {
+      if (!active) return;
+      if (imageUrl === candidateUrl) setFailedRemoteUrl(candidateUrl);
+      else setLoadedUrl(null);
+    };
+    image.src = imageUrl;
 
     return () => {
       active = false;
       image.onload = null;
       image.onerror = null;
     };
-  }, [candidateUrl]);
+  }, [candidateUrl, imageUrl]);
 
-  if (candidateUrl && loadedUrl === candidateUrl) {
-    return <img src={candidateUrl} alt="" onError={() => setLoadedUrl(null)} className={`${className} rounded-full object-cover`} />;
+  if (imageUrl && loadedUrl === imageUrl) {
+    return <img src={imageUrl} alt="" onError={() => {
+      if (imageUrl === candidateUrl) setFailedRemoteUrl(candidateUrl);
+      else setLoadedUrl(null);
+    }} className={`${className} rounded-full object-cover`} />;
   }
 
   const initials = initialsForDisplayName(displayName);

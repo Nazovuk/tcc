@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { appStateStorageKey, assertNoHorizontalOverflow, coachFixtureReport, establishedState, establishedStateWithCoachReport, installBrowserFixture, stateWithPrivateProgressPhotos, stateWithThreePrivateProgressPhotos, stateWithTwoPrivateProgressPhotos, syntheticSupabaseAuthCookieValue, syntheticSupabaseAuthStorageKey } from "./fixtures";
+import { appStateStorageKey, assertNoHorizontalOverflow, coachFixtureReport, establishedState, establishedStateWithCoachReport, installBrowserFixture, localTccAvatarDataUrl, stateWithPrivateProgressPhotos, stateWithThreePrivateProgressPhotos, stateWithTwoPrivateProgressPhotos, syntheticSupabaseAuthCookieValueFor, syntheticSupabaseAuthStorageKey } from "./fixtures";
 
 const viewports = [
   { name: "small mobile", width: 320, height: 568 },
@@ -1073,21 +1073,32 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(dialog).toBeHidden();
   });
 
-  test("TCC Account replaces an invalid remote avatar with a local fallback", async ({ page }) => {
-    await page.context().addCookies([{
-      name: syntheticSupabaseAuthStorageKey,
-      value: syntheticSupabaseAuthCookieValue,
-      domain: "127.0.0.1",
-      path: "/",
-    }]);
+  test("TCC Account resolves remote, local, initials, and generic avatar fallbacks", async ({ page }) => {
     await page.route("https://synthetic.supabase.test/**", (route) => route.fulfill({ contentType: "application/json", body: "{}" }));
     await page.route("https://invalid-avatar.example/avatar.png", (route) => route.abort());
-    await installBrowserFixture(page);
-    for (const viewport of [
+    await page.route("https://valid-avatar.example/avatar.png", (route) => route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") }));
+    const cases = [
+      { name: "valid remote avatar", remote: "https://valid-avatar.example/avatar.png", local: localTccAvatarDataUrl, expected: "remote" },
+      { name: "invalid remote avatar uses local TCC avatar", remote: "https://invalid-avatar.example/avatar.png", local: localTccAvatarDataUrl, expected: "local" },
+      { name: "missing remote avatar uses local TCC avatar", remote: undefined, local: localTccAvatarDataUrl, expected: "local" },
+      { name: "failed local avatar uses initials", remote: undefined, local: "data:image/png;base64,invalid", expected: "initials" }
+    ] as const;
+    for (const avatarCase of cases) {
+      await page.context().clearCookies();
+      await page.context().addCookies([{
+        name: syntheticSupabaseAuthStorageKey,
+        value: syntheticSupabaseAuthCookieValueFor(avatarCase.remote),
+        domain: "127.0.0.1",
+        path: "/",
+      }]);
+      const state = structuredClone(establishedState) as typeof establishedState & { userProfile: typeof establishedState.userProfile & { avatarDataUrl?: string } };
+      state.userProfile.avatarDataUrl = avatarCase.local;
+      await installBrowserFixture(page, state);
+      for (const viewport of [
       { width: 390, height: 844 },
       { width: 768, height: 1024 },
       { width: 1440, height: 900 },
-    ]) {
+      ]) {
       await page.setViewportSize(viewport);
       await page.goto("/");
       await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -1097,9 +1108,16 @@ test.describe("TCC browser smoke and responsive quality", () => {
       await expect(dialog).toBeVisible();
       await expect(dialog.getByText("Synthetic Account", { exact: true })).toBeVisible();
       await expect(dialog.getByText("qa-account@example.test", { exact: true })).toBeVisible();
-      await expect(dialog.getByTestId("account-avatar-fallback")).toHaveText("SA");
-      await expect(dialog.locator("img")).toHaveCount(0);
+      if (avatarCase.expected === "initials") {
+        await expect(dialog.getByTestId("account-avatar-fallback")).toHaveText("SA");
+        await expect(dialog.locator("img")).toHaveCount(0);
+      } else {
+        await expect(dialog.locator("img")).toHaveCount(1);
+        await expect(dialog.getByTestId("account-avatar-fallback")).toHaveCount(0);
+        if (avatarCase.expected === "remote") await expect(dialog.locator("img")).toHaveAttribute("src", avatarCase.remote);
+      }
       await assertNoHorizontalOverflow(page);
+      }
     }
   });
 
