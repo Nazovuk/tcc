@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import * as fs from "node:fs";
 import { expect, test } from "@playwright/test";
 import { appStateStorageKey, assertNoHorizontalOverflow, coachFixtureReport, establishedState, establishedStateWithCoachReport, installBrowserFixture, localTccAvatarDataUrl, stateWithPrivateProgressPhotos, stateWithThreePrivateProgressPhotos, stateWithTwoPrivateProgressPhotos, syntheticSupabaseAuthCookieValueFor, syntheticSupabaseAuthStorageKey } from "./fixtures";
 
@@ -104,6 +105,27 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.getByText(/Last synced/).click();
     await expect(page.getByText(/87\.6 kg/)).toBeVisible();
     await expect(page.getByText("Data source")).toBeVisible();
+  });
+
+  test("Backup export suggests a local date-stamped filename and remains manually renameable", async ({ page }, testInfo) => {
+    await installBrowserFixture(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: /^Backup & Restore/ }).click();
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export JSON", exact: true }).click();
+    const download = await downloadPromise;
+    const expectedFilename = await page.evaluate(() => {
+      const now = new Date();
+      const pad = (value: number) => String(value).padStart(2, "0");
+      return `TCC-backup-${pad(now.getDate())}${pad(now.getMonth() + 1)}${pad(now.getFullYear() % 100)}.json`;
+    });
+    expect(download.suggestedFilename()).toBe(expectedFilename);
+
+    const renamedPath = testInfo.outputPath("manually-renamed-backup.json");
+    await download.saveAs(renamedPath);
+    expect(fs.existsSync(renamedPath)).toBe(true);
   });
 
   test("Today week navigator changes only the viewed date across mobile and desktop", async ({ page }) => {

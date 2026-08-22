@@ -55,7 +55,7 @@ import {
 } from "@/lib/date-context";
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
-import { canonicalBackupExport } from "@/lib/backup-restore";
+import { backupExportFilename, canonicalBackupExport } from "@/lib/backup-restore";
 import { reconcileAllProgrammeProgression } from "@/lib/history-continuity";
 import { activeProgramme, activeProgrammeTemplates, allProgrammeTemplates, programmeTrainingMode } from "@/lib/programme";
 import { programmeHubData } from "@/lib/programme-hub";
@@ -622,7 +622,7 @@ export default function Home() {
   function exportBackup() {
     const exportedAt = new Date().toISOString();
     const backupState = { ...state, lastBackupAt: exportedAt, backup: recordBackupExport(state.backup, exportedAt) };
-    download("transformation-backup.json", JSON.stringify(canonicalBackupExport(backupState, exportedAt), null, 2), "application/json");
+    download(backupExportFilename(), JSON.stringify(canonicalBackupExport(backupState, exportedAt), null, 2), "application/json");
     setState(backupState);
     setBackupReminderOpen(false);
   }

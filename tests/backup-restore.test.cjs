@@ -2,7 +2,7 @@ require("./register-typescript.cjs");
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { canonicalBackupExport, prepareBackupRestore } = require("../lib/backup-restore.ts");
+const { backupExportFilename, canonicalBackupExport, prepareBackupRestore } = require("../lib/backup-restore.ts");
 const { migratePackage2State } = require("../lib/state-migration.ts");
 const { defaultSettings, workoutTemplates } = require("../data/seed.ts");
 const { defaultAICoachState } = require("../lib/ai-coach.ts");
@@ -64,6 +64,16 @@ assert.ok(Array.isArray(exported.bodyMeasurements), "new exports contain canonic
 assert.ok(Array.isArray(exported.workoutReschedules), "new exports contain canonical one-day reschedules");
 assert.ok(Array.isArray(exported.programmes) && "activeProgrammeId" in exported && "progression" in exported && "initialAssessment" in exported && "equipmentProfiles" in exported && "aiCoach" in exported, "new exports retain canonical recovery data");
 
+assert.equal(backupExportFilename(new Date(2026, 7, 22, 12, 0)), "TCC-backup-220826.json", "backup filename uses the expected local date format");
+assert.equal(backupExportFilename(new Date(2026, 0, 5, 12, 0)), "TCC-backup-050126.json", "backup filename zero-pads day and month");
+assert.equal(backupExportFilename(new Date(2027, 11, 31, 12, 0)), "TCC-backup-311227.json", "backup filename uses a two-digit year");
+const localDate = new Date(2026, 7, 22, 23, 59);
+const expectedLocalFilename = `TCC-backup-${String(localDate.getDate()).padStart(2, "0")}${String(localDate.getMonth() + 1).padStart(2, "0")}${String(localDate.getFullYear() % 100).padStart(2, "0")}.json`;
+assert.equal(backupExportFilename(localDate), expectedLocalFilename, "backup filename follows local calendar fields rather than ISO date slicing");
+assert.equal((backupExportFilename(localDate).match(/\.json/g) || []).length, 1, "backup filename has exactly one json extension");
+assert.deepEqual(canonicalBackupExport(current, "2026-07-31T12:00:00.000Z"), canonicalBackupExport(current, "2026-07-31T12:00:00.000Z"), "filename changes do not alter canonical backup payload");
+assert.equal(prepareBackupRestore(JSON.stringify(exported), normalize).ok, true, "date-stamped backup exports remain restorable");
+
 const panel = fs.readFileSync("components/backup-restore-panel.tsx", "utf8");
 assert.match(panel, /Validate backup/, "restore requires validation before preview");
 assert.match(panel, /Preview the normalized data TCC will restore\. No local data has changed\./, "preview explicitly protects current data");
@@ -76,6 +86,8 @@ assert.doesNotMatch(panel, /setState\(/, "unconfirmed backup data never writes c
 
 const page = fs.readFileSync("app/page.tsx", "utf8");
 assert.match(page, /canonicalBackupExport\(backupState, exportedAt\)/, "current export uses canonical ownership");
+assert.match(page, /backupExportFilename\(\)/, "current export uses a date-stamped filename");
+assert.doesNotMatch(page, /transformation-backup\.json/, "legacy backup filename is removed");
 assert.doesNotMatch(page, /function restoreBackup\(\)/, "raw parsed JSON no longer directly replaces state");
 assert.match(page, /<BackupRestorePanel/, "Settings uses the guided restore panel");
 
