@@ -21,6 +21,11 @@ export type BackupPreview = {
 
 export type BackupPreparation = { ok: true; normalized: AppState; preview: BackupPreview; warnings: string[] } | { ok: false; errors: string[]; warnings: string[] };
 
+export function backupExportFilename(date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `TCC-backup-${pad(date.getDate())}${pad(date.getMonth() + 1)}${pad(date.getFullYear() % 100)}.json`;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
 function isArrayOrMissing(value: unknown): boolean { return value === undefined || Array.isArray(value); }
 
