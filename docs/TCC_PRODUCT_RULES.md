@@ -107,6 +107,7 @@ TCC does not currently provide a deterministic recovery/readiness score. Sleep a
 - Progress Overview AI Coach is a compact projection only: a current canonical report may show its status, date and one sentence taken from its existing executive summary; a stale canonical report may show only a refresh prompt and never stale advice; local-only, mock, fallback and rejected output must not appear as current overview advice.
 - Full AI Coach detail remains available from the compact overview action. Findings, actions, report history, Data coverage and Limitations remain in that detail surface, with secondary disclosures closed by default. Overview must not expose provider model or configuration details.
 - Existing report inspection is labelled `Review analysis`, first generation is `Run analysis`, and explicit regeneration is `Analyse again`.
+- External Coach Export is a user-selected factual summary only. Stable template and exercise IDs resolve to canonical human-readable labels across active, inactive and archived programmes; a human-readable fallback is used only when no label provenance exists. Progression Done/Fail values in the export are current consecutive streaks, not lifetime outcome totals.
 
 ## Cloud and Product Philosophy
 

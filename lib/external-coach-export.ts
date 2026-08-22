@@ -24,6 +24,38 @@ function displayStatus(status: string): string {
   return status === "done" ? "Done" : "Fail";
 }
 
+function fallbackLabel(identifier: string, kind: "workout" | "exercise"): string {
+  const readable = identifier.replace(/[-_]+/g, " ").trim();
+  if (!readable) return kind === "workout" ? "Unlabelled workout" : "Unlabelled exercise";
+  return readable.replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+function exerciseLabel(
+  labels: Map<string, string>,
+  exerciseId: string,
+  storedName?: string
+): string {
+  if (labels.has(exerciseId)) return labels.get(exerciseId)!;
+  if (storedName && storedName.trim() && storedName.trim() !== exerciseId) return storedName.trim();
+  return fallbackLabel(exerciseId, "exercise");
+}
+
+function labelIndex(state: AppState): { templates: Map<string, string>; exercises: Map<string, string> } {
+  const templates = new Map<string, string>();
+  const exercises = new Map<string, string>();
+  const programmeTemplates = [
+    ...(state.programmes || []).flatMap((programme) => programme.templates),
+    ...(state.templates || [])
+  ];
+  programmeTemplates.forEach((template) => {
+    if (!templates.has(template.id)) templates.set(template.id, template.title);
+    template.exercises.forEach((exercise) => {
+      if (!exercises.has(exercise.id)) exercises.set(exercise.id, exercise.name);
+    });
+  });
+  return { templates, exercises };
+}
+
 function photoViews(metric: AppState["metrics"][number]): string[] {
   return [
     metric.photoFront ? "front" : "",
@@ -46,6 +78,7 @@ export function buildExternalCoachExport(
     includeProgressPhotos: false
   };
   const snapshot = buildAICoachSnapshot(state, preferences, today);
+  const labels = labelIndex(state);
   const lines = [
     "# TCC Export for External Coach",
     "",
@@ -100,10 +133,11 @@ export function buildExternalCoachExport(
         const results = session.results
           .map(
             (result) =>
-              `${result.exerciseName}: attempted ${result.attemptedWeightKg} kg, completed ${result.completedWeightKg} kg, ${displayStatus(result.status)}, next ${result.nextWeightKg} kg`
+              `${exerciseLabel(labels.exercises, result.exerciseId, result.exerciseName)}: attempted ${result.attemptedWeightKg} kg, completed ${result.completedWeightKg} kg, ${displayStatus(result.status)}, next ${result.nextWeightKg} kg`
           )
           .join("; ");
-        lines.push(`- ${session.date} (${session.templateId}): ${results || "no results"}`);
+        const templateLabel = labels.templates.get(session.templateId) || fallbackLabel(session.templateId, "workout");
+        lines.push(`- ${session.date} (${templateLabel}): ${results || "no results"}`);
       });
     } else {
       lines.push("- No selected workout history.");
@@ -112,8 +146,9 @@ export function buildExternalCoachExport(
     lines.push("", "### Progression and deloads", "");
     if (snapshot.progression?.length) {
       snapshot.progression.forEach((progress) => {
+        const progressExerciseLabel = exerciseLabel(labels.exercises, progress.exerciseId);
         lines.push(
-          `- ${progress.exerciseId}: target ${progress.currentTargetWeightKg} kg; confirmed ${progress.lastConfirmedLoadKg} kg; Done count ${progress.consecutiveDoneCount}; Fail count ${progress.consecutiveFailCount}; last progression ${progress.lastProgressionDate || "none"}; last deload ${progress.lastDeloadDate || "none"}`
+          `- ${progressExerciseLabel}: target ${progress.currentTargetWeightKg} kg; confirmed ${progress.lastConfirmedLoadKg} kg; Current Done streak ${progress.consecutiveDoneCount}; Current Fail streak ${progress.consecutiveFailCount}; last progression ${progress.lastProgressionDate || "none"}; last deload ${progress.lastDeloadDate || "none"}`
         );
       });
     } else {
