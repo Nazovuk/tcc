@@ -20,7 +20,14 @@ export const syntheticSupabaseSession = {
     updated_at: "2026-08-01T00:00:00.000Z"
   }
 };
-export const syntheticSupabaseAuthCookieValue = `base64-${Buffer.from(JSON.stringify(syntheticSupabaseSession)).toString("base64url")}`;
+export function syntheticSupabaseAuthCookieValueFor(avatarUrl?: string) {
+  const session = JSON.parse(JSON.stringify(syntheticSupabaseSession)) as { user: { user_metadata: { full_name: string; avatar_url?: string } } };
+  if (avatarUrl) session.user.user_metadata.avatar_url = avatarUrl;
+  else delete session.user.user_metadata.avatar_url;
+  return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+}
+export const syntheticSupabaseAuthCookieValue = syntheticSupabaseAuthCookieValueFor("https://invalid-avatar.example/avatar.png");
+export const localTccAvatarDataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
 const exercise = {
   id: "e2e-bench-press",
