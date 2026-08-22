@@ -13,5 +13,9 @@ assert.match(page, /completedWeightKg = normalizedStatus === "done"/, "Fail uses
 assert.match(page, /completed \{completedWorkingWeight\(result\)\} kg/, "workout history distinguishes completed load from attempted load");
 assert.match(page, /workingVolumeKg\(exercise, result\)/, "workout workload uses the completed working load");
 assert.match(page, /results\.length >= viewedTemplate\.exercises\.length/, "the final logged exercise alone controls workout completion");
+assert.match(page, /function recordResult\(status: ResultStatus\) \{\s+setRestTimer\(null\);/, "Done and Fail clear the ephemeral timer before recording the normal result");
+assert.match(page, /function requestResult\(status: ResultStatus\) \{\s+setRestTimer\(null\);/, "confirmation paths also clear the timer before Done or Fail proceeds");
+assert.match(page, /function selectViewedDate\(date: string\) \{\s+if \(!date\) return;\s+setRestTimer\(null\);/, "viewed-date changes clear the ephemeral timer");
+assert.match(page, /restTimerEnabled=\{viewedMode === "today" && !viewedSession\?\.completed\}/, "timer controls are limited to an active current Today workout");
 
 console.log("workout flow tests passed");

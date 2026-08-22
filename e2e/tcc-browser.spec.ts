@@ -107,6 +107,50 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByText("Data source")).toBeVisible();
   });
 
+  test("Today rest timer is manual, ephemeral, timestamp-based and keyboard accessible", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.install({ time: new Date("2026-08-22T08:00:00.000Z") });
+    await installBrowserFixture(page);
+    await page.goto("/");
+
+    const start = page.getByRole("button", { name: /^Start rest/ });
+    await expect(start).toBeVisible();
+    const before = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
+    await start.focus();
+    await page.keyboard.press("Enter");
+
+    const timer = page.locator('[aria-label="Rest timer"]');
+    await expect(timer.getByText("Rest 02:00", { exact: true })).toBeVisible();
+    await expect(page.locator('[role="status"]').filter({ hasText: "Rest started" })).toHaveCount(1);
+    await page.clock.fastForward("00:02:00");
+    await expect(timer.locator("p").filter({ hasText: "Rest complete" })).toBeVisible();
+    await expect(page.locator('[role="status"]').filter({ hasText: "Rest complete" })).toHaveCount(1);
+
+    await timer.getByRole("button", { name: "Restart" }).click();
+    await expect(timer.getByText("Rest 02:00", { exact: true })).toBeVisible();
+    await timer.getByRole("button", { name: "End" }).click();
+    await expect(page.getByRole("button", { name: /^Start rest/ })).toBeVisible();
+
+    for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await start.focus();
+      await page.keyboard.press("Enter");
+      await expect(timer.locator("p").filter({ hasText: "Rest 02:00" })).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+      await timer.getByRole("button", { name: "End" }).click();
+    }
+
+    await page.getByRole("button", { name: "Plan", exact: true }).click();
+    await page.getByRole("button", { name: "Today", exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Start rest/ })).toBeVisible();
+    const after = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
+    expect(after.sessions).toEqual(before.sessions);
+    expect(after.progression).toEqual(before.progression);
+    expect(after.programmes).toEqual(before.programmes);
+    expect(after.workoutReschedules).toEqual(before.workoutReschedules);
+    await assertNoHorizontalOverflow(page);
+  });
+
   test("Backup export suggests a local date-stamped filename and remains manually renameable", async ({ page }, testInfo) => {
     await installBrowserFixture(page);
     await page.goto("/");

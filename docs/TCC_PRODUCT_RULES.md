@@ -114,3 +114,10 @@ TCC does not currently provide a deterministic recovery/readiness score. Sleep a
 - Initial Assessment and Equipment Profiles are independent canonical Cloud Sync domains. Neither may be hidden inside profile, programme, Body check-in or generic settings ownership.
 - AI remains BYOK where configured.
 - Prefer smart defaults, deterministic CORE algorithms, low configuration burden, data integrity, progressive disclosure, optional AI and minimum operating cost.
+
+## Guided Rest Timer
+
+- The V1.3A rest timer uses only the authored positive `Exercise.restSeconds` value.
+- It is started manually by the user after a set; Done and Fail remain exercise-level results and never start the timer automatically.
+- Exactly one timer may run in the Today workout experience. It is ephemeral React presentation state, is derived from a start timestamp, and is not set logging, workout data, progression input, AI evidence, Health evidence or Cloud Sync state.
+- The timer is not persisted and clears when the exercise, viewed date, workout, or top-level surface changes, when Done or Fail is recorded, or when the workout completes.

@@ -61,6 +61,7 @@ import { activeProgramme, activeProgrammeTemplates, allProgrammeTemplates, progr
 import { programmeHubData } from "@/lib/programme-hub";
 import { lastHistoricalPerformance, lastWorkoutContext, whyTargetText } from "@/lib/workout-context";
 import { startScreenWakeLock } from "@/lib/screen-wake-lock";
+import { formatRestCountdown, formatRestDuration, isRestTimerComplete, normalizeRestDuration, remainingRestSeconds, type RestTimerState } from "@/lib/rest-timer";
 import { migratePackage2State } from "@/lib/state-migration";
 import { getManualOverrideLoad } from "@/lib/equipment-intelligence";
 import { cancelWorkoutReschedule, effectiveWeekSummary, effectiveWorkoutConsistency, nextEffectiveWorkout, resolveEffectiveWorkoutForDate, upsertWorkoutReschedule } from "@/lib/workout-reschedule";
@@ -203,6 +204,8 @@ export default function Home() {
   const [initialAssessmentDialogOpen, setInitialAssessmentDialogOpen] = useState(false);
   const [aiProviderRequest, setAiProviderRequest] = useState<number>();
   const [activeIndex, setActiveIndex] = useState(0);
+  const [restTimer, setRestTimer] = useState<RestTimerState | null>(null);
+  const [restTimerNow, setRestTimerNow] = useState(() => Date.now());
   const [mediaExercise, setMediaExercise] = useState<Exercise | null>(null);
   const [rescheduleRequest, setRescheduleRequest] = useState<{ sourceDate: string; template: WorkoutTemplate }>();
   const initialDate = useSyncExternalStore(subscribeToLocalDate, localDateKey, serverRenderDate);
@@ -326,6 +329,39 @@ export default function Home() {
   );
 
   useEffect(() => {
+    if (!restTimer) return;
+    let interval: number | undefined;
+    const tick = () => {
+      const now = Date.now();
+      setRestTimerNow(now);
+      if (interval !== undefined && isRestTimerComplete(restTimer, now)) window.clearInterval(interval);
+    };
+    interval = window.setInterval(tick, 500);
+    const onVisibilityChange = () => tick();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    tick();
+    return () => {
+      if (interval !== undefined) window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [restTimer?.durationSeconds, restTimer?.exerciseId, restTimer?.startedAt]);
+
+  useEffect(() => {
+    if (!restTimer) return;
+    if (!activeExercise) {
+      setRestTimer(null);
+      return;
+    }
+    const timerStillBelongsToWorkout = activeTab === "today"
+      && viewedMode === "today"
+      && viewedOccurrence.kind !== "moved-away"
+      && Boolean(viewedTemplate)
+      && restTimer.exerciseId === activeExercise.id
+      && !viewedSession?.completed;
+    if (!timerStillBelongsToWorkout) setRestTimer(null);
+  }, [activeExercise, activeTab, restTimer?.exerciseId, viewedMode, viewedOccurrence.kind, viewedSession?.completed, viewedTemplate]);
+
+  useEffect(() => {
     const shouldKeepAwake = activeTab === "today" && viewedMode === "today" && Boolean(viewedTemplate) && viewedOccurrence.kind !== "moved-away" && !viewedSession?.completed && state.settings.keepScreenAwake !== false;
     if (!shouldKeepAwake || typeof navigator === "undefined") return;
     return startScreenWakeLock(navigator, document, true);
@@ -361,6 +397,7 @@ export default function Home() {
   }
 
   function recordResult(status: ResultStatus) {
+    setRestTimer(null);
     if (!viewedTemplate || !activeExercise || resultInFlightRef.current) return;
     resultInFlightRef.current = true;
     const normalizedStatus: ResultStatus = status === "done" ? "done" : "failed";
@@ -460,6 +497,7 @@ export default function Home() {
   }
 
   function requestResult(status: ResultStatus) {
+    setRestTimer(null);
     if (resultNeedsConfirmation(viewedDateIso, today)) {
       setPendingResult(status);
       return;
@@ -468,6 +506,7 @@ export default function Home() {
   }
 
   function undoLastAction() {
+    setRestTimer(null);
     if (!viewedTemplate || !viewedSession?.results.length || !canUndoLastAction) return;
     const last = viewedSession.results.at(-1);
     if (!last) return;
@@ -651,10 +690,19 @@ export default function Home() {
 
   function selectViewedDate(date: string) {
     if (!date) return;
+    setRestTimer(null);
     setViewedDateIso(date);
     setActiveIndex(0);
     setPendingResult(null);
     setLastRecordedContext(undefined);
+  }
+
+  function startRestTimer(exercise: Exercise) {
+    const durationSeconds = normalizeRestDuration(exercise.restSeconds);
+    if (!durationSeconds || activeTab !== "today" || viewedMode !== "today" || viewedOccurrence.kind === "moved-away" || viewedSession?.completed) return;
+    const startedAt = Date.now();
+    setRestTimer({ exerciseId: exercise.id, startedAt, durationSeconds });
+    setRestTimerNow(startedAt);
   }
 
   return (
@@ -742,7 +790,7 @@ export default function Home() {
                   {workoutResultNotice.exerciseName}: {workoutResultNotice.status === "done" ? "Done" : "Fail"} logged.{workoutResultNotice.advanced ? " Moving to the next exercise." : " Workout complete."}
                 </p>
               )}
-              <ProgressPills template={viewedTemplate} completedIds={completedIds} activeIndex={activeIndex} setActiveIndex={setActiveIndex} />
+              <ProgressPills template={viewedTemplate} completedIds={completedIds} activeIndex={activeIndex} setActiveIndex={(index) => { setRestTimer(null); setActiveIndex(index); }} />
               {activeExercise ? (
                 <ExerciseCard
                   exercise={activeExercise}
@@ -756,6 +804,11 @@ export default function Home() {
                   onOpenMedia={() => setMediaExercise(activeExercise)}
                   onAdjustTarget={adjustManualTarget}
                   onResult={requestResult}
+                  restTimer={restTimer?.exerciseId === activeExercise.id ? restTimer : null}
+                  restTimerNow={restTimerNow}
+                  restTimerEnabled={viewedMode === "today" && !viewedSession?.completed}
+                  onStartRest={() => startRestTimer(activeExercise)}
+                  onEndRest={() => setRestTimer(null)}
                   showDoneHelp={!state.doneHelpDismissed && (state.doneSuccessCount || 0) < 3}
                   onDismissDoneHelp={() => setState((current) => ({ ...current, doneHelpDismissed: true }))}
                   unit={state.userProfile?.preferredWeightUnit || "kg"}
@@ -1141,6 +1194,11 @@ function ExerciseCard({
   onOpenMedia,
   onAdjustTarget,
   onResult,
+  restTimer,
+  restTimerNow,
+  restTimerEnabled,
+  onStartRest,
+  onEndRest,
   showDoneHelp,
   onDismissDoneHelp,
   unit
@@ -1156,6 +1214,11 @@ function ExerciseCard({
   onOpenMedia: () => void;
   onAdjustTarget: (direction: "increase" | "decrease") => void;
   onResult: (status: ResultStatus) => void;
+  restTimer: RestTimerState | null;
+  restTimerNow: number;
+  restTimerEnabled: boolean;
+  onStartRest: () => void;
+  onEndRest: () => void;
   showDoneHelp: boolean;
   onDismissDoneHelp: () => void;
   unit: "kg" | "lb";
@@ -1169,6 +1232,9 @@ function ExerciseCard({
     : progressionStatusText(exercise, progress, viewedDate);
   const targetLabel = exercise.type === "cardio" || targetWeight <= 0 ? "Bodyweight" : `${targetWeight} kg`;
   const targetReason = whyTargetText(exercise, progress, trainingMode, viewedDate);
+  const restDuration = normalizeRestDuration(exercise.restSeconds);
+  const restRemaining = restTimer ? remainingRestSeconds(restTimer, restTimerNow) : 0;
+  const restComplete = Boolean(restTimer && isRestTimerComplete(restTimer, restTimerNow));
 
   return (
     <div className={`rounded-lg border bg-graphite p-4 ${completed ? "border-moss/50" : "border-white/10"}`}>
@@ -1227,6 +1293,30 @@ function ExerciseCard({
       {targetReason && (
         <p className="mt-2 text-xs text-white/60"><span className="font-semibold text-aqua">Why this target:</span> {targetReason}</p>
       )}
+
+      {restDuration && restTimerEnabled ? (
+        <div className={`mt-3 rounded-lg border p-3 ${restComplete ? "border-moss/40 bg-moss/10" : restTimer ? "border-aqua/40 bg-aqua/10" : "border-white/10 bg-night/35"}`} aria-label="Rest timer">
+          {restTimer ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={`font-bold tabular-nums ${restComplete ? "text-moss" : "text-aqua"}`} aria-label={restComplete ? "Rest complete" : `Rest ${formatRestCountdown(restRemaining)}`}>
+                  {restComplete ? "Rest complete" : `Rest ${formatRestCountdown(restRemaining)}`}
+                </p>
+                <div className="flex gap-2">
+                  <button type="button" onClick={onStartRest} className="tcc-focus min-h-11 rounded-md bg-white/[0.09] px-3 text-xs font-bold text-white">Restart</button>
+                  <button type="button" onClick={onEndRest} className="tcc-focus min-h-11 rounded-md border border-white/15 px-3 text-xs font-bold text-white/75">End</button>
+                </div>
+              </div>
+              <span className="sr-only" role="status" aria-live="polite">{restComplete ? "Rest complete" : "Rest started"}</span>
+            </>
+          ) : (
+            <button type="button" onClick={onStartRest} className="tcc-focus flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm font-bold text-white/80">
+              <span>Start rest</span>
+              <span className="text-aqua">{formatRestDuration(restDuration)}</span>
+            </button>
+          )}
+        </div>
+      ) : null}
 
       <div className="mt-4 grid grid-cols-2 gap-2">
         <ActionButton label="Done" tone="moss" disabled={completed} onClick={() => onResult("done")} />
