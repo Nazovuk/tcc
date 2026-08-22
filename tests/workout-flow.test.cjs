@@ -10,8 +10,9 @@ assert.match(page, /setActiveIndex\(nextIndex\)/, "the next incomplete exercise 
 assert.match(page, /onClick=\{\(\) => setActiveIndex\(index\)\}/, "manual exercise navigation remains available");
 assert.doesNotMatch(page, />\s*Next exercise\s*</, "the redundant manual next-exercise step is removed");
 assert.match(page, /completedWeightKg = normalizedStatus === "done"/, "Fail uses a distinct completed working weight");
-assert.match(page, /completed \{completedWorkingWeight\(result\)\} kg/, "workout history distinguishes completed load from attempted load");
-assert.match(page, /workingVolumeKg\(exercise, result\)/, "workout workload uses the completed working load");
+assert.match(page, /deriveWorkoutRecap\(template, session, unit, trainingMode\)/, "completed recap delegates load/status truth to the pure recap derivation");
+assert.doesNotMatch(page, /items completed/, "completed recap does not use the misleading completed-items wording");
+assert.match(page, /recap\.workingVolume/, "workout recap preserves the completed working-volume presentation");
 assert.match(page, /results\.length >= viewedTemplate\.exercises\.length/, "the final logged exercise alone controls workout completion");
 assert.match(page, /function recordResult\(status: ResultStatus\) \{\s+setRestTimer\(null\);/, "Done and Fail clear the ephemeral timer before recording the normal result");
 assert.match(page, /function requestResult\(status: ResultStatus\) \{\s+setRestTimer\(null\);/, "confirmation paths also clear the timer before Done or Fail proceeds");

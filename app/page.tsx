@@ -62,6 +62,7 @@ import { programmeHubData } from "@/lib/programme-hub";
 import { lastHistoricalPerformance, lastWorkoutContext, whyTargetText } from "@/lib/workout-context";
 import { startScreenWakeLock } from "@/lib/screen-wake-lock";
 import { formatRestCountdown, formatRestDuration, isRestTimerComplete, normalizeRestDuration, remainingRestSeconds, type RestTimerState } from "@/lib/rest-timer";
+import { deriveWorkoutRecap } from "@/lib/workout-recap";
 import { migratePackage2State } from "@/lib/state-migration";
 import { getManualOverrideLoad } from "@/lib/equipment-intelligence";
 import { cancelWorkoutReschedule, effectiveWeekSummary, effectiveWorkoutConsistency, nextEffectiveWorkout, resolveEffectiveWorkoutForDate, upsertWorkoutReschedule } from "@/lib/workout-reschedule";
@@ -814,7 +815,7 @@ export default function Home() {
                   unit={state.userProfile?.preferredWeightUnit || "kg"}
                 />
               ) : null}
-              {viewedSession?.completed && <WorkoutSummary template={viewedTemplate} session={viewedSession} />}
+              {viewedSession?.completed && <WorkoutSummary template={viewedTemplate} session={viewedSession} unit={state.userProfile?.preferredWeightUnit || "kg"} trainingMode={activeTrainingMode} />}
             </>
           )}
         </section>
@@ -1649,22 +1650,20 @@ function ActionButton({
   );
 }
 
-function WorkoutSummary({ template, session }: { template: WorkoutTemplate; session: WorkoutSession }) {
-  const total = session.results.reduce((sum, result) => sum + result.calories, 0);
-  const workingVolume = session.results.reduce((sum, result) => {
-    const exercise = template.exercises.find((item) => item.id === result.exerciseId);
-    return sum + (exercise ? workingVolumeKg(exercise, result) : 0);
-  }, 0);
+function WorkoutSummary({ template, session, unit, trainingMode }: { template: WorkoutTemplate; session: WorkoutSession; unit: "kg" | "lb"; trainingMode: TrainingMode }) {
+  const recap = deriveWorkoutRecap(template, session, unit, trainingMode);
   return (
     <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
       <h3 className="text-xl font-bold text-moss">Workout complete</h3>
-      <p className="mt-1 text-sm text-white/70">{template.title} logged with {session.results.length} items completed.</p>
-      <p className="mt-3 text-sm text-white/70">Estimated calories: <span className="font-bold text-white">{total}</span></p>
-      {workingVolume > 0 && <p className="mt-1 text-sm text-white/70">Completed working volume: <span className="font-bold text-white">{workingVolume.toLocaleString()} kg</span></p>}
+      <p className="mt-1 text-sm text-white/70">{template.title} · {formatLongDate(session.date)}</p>
+      <p className="mt-3 text-base font-bold text-white" aria-label="Workout result summary">{recap.summary}</p>
+      <p className="mt-2 text-sm text-white/70">Estimated calories: <span className="font-bold text-white">{recap.calories}</span></p>
+      {recap.workingVolume && <p className="mt-1 text-sm text-white/70">Completed working volume: <span className="font-bold text-white">{recap.workingVolume}</span></p>}
       <div className="mt-3 space-y-2">
-        {session.results.map((result) => (
-          <p key={`${result.exerciseId}:${result.completedAt}`} className="rounded-md bg-night/40 p-2 text-sm text-white/70">
-            <span className="font-semibold text-white">{result.exerciseName}</span> · attempted {attemptedWorkingWeight(result)} kg · completed {completedWorkingWeight(result)} kg · {labelStatus(result.status)}
+        {recap.rows.map((row) => (
+          <p key={`${row.exerciseId}:${row.detail}`} className="rounded-md bg-night/40 p-2 text-sm text-white/70">
+            <span className="font-semibold text-white">{row.exerciseName}</span> · {row.detail}
+            {row.nextTarget ? <><br /><span className="text-aqua">Next: {row.nextTarget}{row.nextTargetReason ? ` · ${row.nextTargetReason}` : ""}</span></> : null}
           </p>
         ))}
       </div>
