@@ -117,6 +117,7 @@ test.describe("TCC WebKit CORE compatibility", () => {
 
     const navigator = page.getByRole("region", { name: "Current training week" });
     await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate((key) => Object.keys(JSON.parse(window.localStorage.getItem(key) || "{}").progression || {}).length, appStateStorageKey)).toBeGreaterThan(0);
     const before = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
     await navigator.getByRole("button", { name: "Next week" }).click();
     await expect(navigator.locator("button[aria-pressed=true]")).toHaveCount(1);
