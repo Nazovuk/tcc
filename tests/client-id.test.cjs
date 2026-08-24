@@ -21,6 +21,9 @@ try {
   assert.match(first, uuidPattern, "final fallback remains UUID-compatible");
   assert.match(second, uuidPattern, "final fallback remains UUID-compatible");
   assert.notEqual(first, second, "fallback client IDs remain unique across consecutive calls");
+
+  Object.defineProperty(globalThis, "crypto", { configurable: true, value: undefined });
+  assert.match(createClientId(), uuidPattern, "client ID generation remains safe when the crypto object is unavailable");
 } finally {
   Object.defineProperty(globalThis, "crypto", { configurable: true, value: originalCrypto });
 }
