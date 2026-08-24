@@ -33,6 +33,19 @@ export type CloudStateDomain =
   | `settings:${string}`;
 export type CloudStateRevisions = Record<string, number>;
 export type CloudStatePatch = Record<string, unknown>;
+export type CloudStateDomainFingerprints = Record<string, string>;
+export type CloudMutationFingerprints = {
+  stateDomains: CloudStateDomainFingerprints;
+  workoutHistory: string;
+  bodyMeasurements: string;
+  tombstones: string;
+};
+export type CloudMutationChanges = {
+  stateDomains: string[];
+  workoutHistory: boolean;
+  bodyMeasurements: boolean;
+  tombstones: boolean;
+};
 
 export type CloudConflict = {
   category: "cloud-state" | "body-measurement" | "tombstone";
@@ -243,43 +256,81 @@ function cloudStatePayload(state: AppState) {
 }
 
 /**
+ * The one canonical ownership map for mutable cloud state. Patch generation
+ * and browser-side mutation detection must both derive from this shape.
+ */
+function cloudStateDomainValues(state: AppState, includeEmptyDomains = false): CloudStatePatch {
+  const payload = cloudStatePayload(state);
+  const domains: CloudStatePatch = {
+    schema: payload.schemaVersion,
+    programme: { programmes: payload.programmes, activeProgrammeId: payload.activeProgrammeId },
+    progression: payload.progression,
+    "exercise-notes": payload.exerciseNotes,
+    "deload-dates": payload.deloadDates,
+    "body-goal": payload.bodyGoal,
+    "user-profile": payload.userProfile,
+    "visual-progress": payload.visualProgress,
+    "ai-coach-preferences": payload.aiCoachPreferences,
+    schedule: payload.workoutReschedules
+  };
+
+  if (payload.initialAssessment || includeEmptyDomains) domains["initial-assessment"] = payload.initialAssessment;
+  if (payload.equipmentProfiles.length || includeEmptyDomains) domains["equipment-profiles"] = payload.equipmentProfiles;
+
+  for (const key of Object.keys(payload.settings).sort()) {
+    const value = (payload.settings as unknown as Record<string, unknown>)[key];
+    if (typeof value !== "undefined") domains[`settings:${key}`] = value;
+  }
+  return domains;
+}
+
+export function cloudStateDomainFingerprints(state: AppState): CloudStateDomainFingerprints {
+  return Object.fromEntries(
+    Object.entries(cloudStateDomainValues(state, true)).map(([domain, value]) => [domain, JSON.stringify(value)])
+  );
+}
+
+export function cloudStateDomainChanges(previous: CloudStateDomainFingerprints, next: CloudStateDomainFingerprints): string[] {
+  return Array.from(new Set([...Object.keys(previous), ...Object.keys(next)])).filter((domain) => previous[domain] !== next[domain]);
+}
+
+/**
+ * Cloud history, check-ins and tombstones are delivered through their own
+ * tables. They trigger delivery, while mutable cloud state remains scoped by
+ * the canonical domain ownership map above.
+ */
+export function cloudMutationFingerprints(state: AppState): CloudMutationFingerprints {
+  const bodyMeasurements = bodyCheckIns(state).map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...checkIn }) => checkIn);
+  return {
+    stateDomains: cloudStateDomainFingerprints(state),
+    workoutHistory: JSON.stringify(state.sessions),
+    bodyMeasurements: JSON.stringify(bodyMeasurements),
+    tombstones: JSON.stringify(state.tombstones || [])
+  };
+}
+
+export function cloudMutationChanges(previous: CloudMutationFingerprints, next: CloudMutationFingerprints): CloudMutationChanges {
+  return {
+    stateDomains: cloudStateDomainChanges(previous.stateDomains, next.stateDomains),
+    workoutHistory: previous.workoutHistory !== next.workoutHistory,
+    bodyMeasurements: previous.bodyMeasurements !== next.bodyMeasurements,
+    tombstones: previous.tombstones !== next.tombstones
+  };
+}
+
+/**
  * Generates only semantically bounded patches. Programme configuration remains
  * one domain because an active-programme reference cannot be merged separately
  * from its programme set. Settings are intentionally field-scoped.
  */
 export function createCloudStatePatch(previous: AppState | undefined, next: AppState, includeEmptyDomains = false): CloudStatePatch {
-  const before = previous ? cloudStatePayload(previous) : undefined;
-  const after = cloudStatePayload(next);
+  const before = previous ? cloudStateDomainValues(previous, true) : undefined;
+  const after = cloudStateDomainValues(next, includeEmptyDomains || Boolean(previous));
   const patch: CloudStatePatch = {};
-  const assignWhenChanged = (domain: CloudStateDomain, beforeValue: unknown, afterValue: unknown) => {
+  const assignWhenChanged = (domain: string, beforeValue: unknown, afterValue: unknown) => {
     if (!before || !jsonValueEquals(beforeValue, afterValue)) patch[domain] = cloneJson(afterValue);
   };
-
-  assignWhenChanged("schema", before?.schemaVersion, after.schemaVersion);
-  assignWhenChanged("programme", before ? { programmes: before.programmes, activeProgrammeId: before.activeProgrammeId } : undefined, {
-    programmes: after.programmes,
-    activeProgrammeId: after.activeProgrammeId
-  });
-  assignWhenChanged("progression", before?.progression, after.progression);
-  assignWhenChanged("exercise-notes", before?.exerciseNotes, after.exerciseNotes);
-  assignWhenChanged("deload-dates", before?.deloadDates, after.deloadDates);
-  assignWhenChanged("body-goal", before?.bodyGoal, after.bodyGoal);
-  assignWhenChanged("user-profile", before?.userProfile, after.userProfile);
-  if (before || after.initialAssessment || includeEmptyDomains) assignWhenChanged("initial-assessment", before?.initialAssessment, after.initialAssessment);
-  if (before || after.equipmentProfiles.length || includeEmptyDomains) assignWhenChanged("equipment-profiles", before?.equipmentProfiles, after.equipmentProfiles);
-  assignWhenChanged("visual-progress", before?.visualProgress, after.visualProgress);
-  assignWhenChanged("ai-coach-preferences", before?.aiCoachPreferences, after.aiCoachPreferences);
-  assignWhenChanged("schedule", before?.workoutReschedules, after.workoutReschedules);
-
-  const settingKeys = new Set([
-    ...Object.keys(before?.settings || {}),
-    ...Object.keys(after.settings || {})
-  ]);
-  for (const key of Array.from(settingKeys)) {
-    const nextValue = (after.settings as unknown as Record<string, unknown>)[key];
-    if (typeof nextValue === "undefined") continue;
-    assignWhenChanged(`settings:${key}`, before ? (before.settings as unknown as Record<string, unknown>)[key] : undefined, nextValue);
-  }
+  for (const [domain, afterValue] of Object.entries(after)) assignWhenChanged(domain, before?.[domain], afterValue);
   return patch;
 }
 
@@ -884,6 +935,7 @@ export async function enqueueCloudMutation(
     nextRetryAt: new Date().toISOString(),
     schemaVersion: CLOUD_SCHEMA_VERSION
   };
+  const hasStateIntent = Object.hasOwn(mutation, "stateDomains") || Object.hasOwn(input, "stateDomains");
   const stateDomains = Array.from(new Set([...(mutation.stateDomains || []), ...(input.stateDomains || [])]));
   const expectedRevisions = { ...(mutation.expectedRevisions || {}) };
   for (const domain of input.stateDomains || []) {
@@ -892,7 +944,7 @@ export async function enqueueCloudMutation(
   const nextMutation = {
     ...mutation,
     operation,
-    ...(stateDomains.length ? { stateDomains, expectedRevisions } : {}),
+    ...(hasStateIntent ? { stateDomains, expectedRevisions } : {}),
     lastError: undefined,
     nextRetryAt: new Date().toISOString()
   };

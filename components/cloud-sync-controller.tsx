@@ -6,6 +6,8 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   cloudPendingStateDomains,
   cloudQueueTelemetry,
+  cloudMutationChanges,
+  cloudMutationFingerprints,
   cloudStateRevisions,
   cloudSchemaIsReady,
   createCloudStateBackfillIntent,
@@ -35,24 +37,6 @@ function emit(telemetry: CloudSyncTelemetry) {
   window.dispatchEvent(new CustomEvent<CloudSyncTelemetry>(TELEMETRY_EVENT, { detail: telemetry }));
 }
 
-function durableFingerprint(state: AppState) {
-  return JSON.stringify({
-    programmes: state.programmes,
-    activeProgrammeId: state.activeProgrammeId,
-    sessions: state.sessions,
-    bodyMeasurements: bodyCheckIns(state).map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...checkIn }) => checkIn),
-    tombstones: state.tombstones || [],
-    settings: state.settings,
-    exerciseNotes: state.exerciseNotes,
-    deloadDates: state.deloadDates,
-    progression: state.progression,
-    userProfile: state.userProfile || null,
-    initialAssessment: state.initialAssessment || null,
-    equipmentProfiles: state.equipmentProfiles || [],
-    aiCoachPreferences: state.aiCoach.preferences
-  });
-}
-
 function mutationSummary(state: AppState) {
   return {
     completedSessions: state.sessions.filter((session) => session.completed).length,
@@ -69,7 +53,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
   const latestState = useRef(state);
   const userId = useRef<string>();
   const ready = useRef(false);
-  const initialFingerprint = useRef<string>();
+  const initialFingerprints = useRef<ReturnType<typeof cloudMutationFingerprints>>();
   const cloudBaseline = useRef<AppState>();
   const revisions = useRef<CloudStateRevisions>({});
   const previousSummary = useRef(mutationSummary(state));
@@ -94,7 +78,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     const hydrated = hydrateCloudState(latestState.current, snapshot);
     cloudBaseline.current = hydrated;
     revisions.current = cloudStateRevisions(snapshot.state);
-    initialFingerprint.current = durableFingerprint(hydrated);
+    initialFingerprints.current = cloudMutationFingerprints(hydrated);
     previousSummary.current = mutationSummary(hydrated);
     latestState.current = hydrated;
     onHydrate(hydrated);
@@ -152,11 +136,11 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     }
   }, [refresh, telemetry]);
 
-  const queueCurrentState = useCallback(async (important = false, mutation: { entityType?: "tombstone"; entityId?: string; operation?: "delete" } = {}) => {
+  const queueCurrentState = useCallback(async (important = false, mutation: { entityType?: "tombstone"; entityId?: string; operation?: "delete" } = {}, deliveryOnly = false) => {
     const id = userId.current;
     if (!id || !ready.current) return;
     const intent = createCloudStateSyncIntent(cloudBaseline.current, latestState.current, revisions.current);
-    if (!mutation.entityType && !intent.domains.length) return;
+    if (!mutation.entityType && !intent.domains.length && !deliveryOnly) return;
     await enqueueCloudMutation(id, {
       ...(mutation.entityType ? mutation : { entityType: "cloud-state", entityId: "current", operation: "upsert" }),
       stateDomains: intent.domains,
@@ -186,7 +170,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
         if (!active || snapshot.state?.migration_status !== "complete") return;
         ready.current = true;
         await runLegacyCloudQueueMaintenanceFromUrl(id);
-        initialFingerprint.current = durableFingerprint(latestState.current);
+        initialFingerprints.current = cloudMutationFingerprints(latestState.current);
         previousSummary.current = mutationSummary(latestState.current);
         const owner = window.localStorage.getItem(OWNER_KEY);
         const queue = await cloudQueueTelemetry(id);
@@ -241,18 +225,20 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
 
   useEffect(() => {
     if (!ready.current || !userId.current) return;
-    const next = durableFingerprint(state);
-    if (!initialFingerprint.current) {
-      initialFingerprint.current = next;
+    const nextFingerprints = cloudMutationFingerprints(state);
+    if (!initialFingerprints.current) {
+      initialFingerprints.current = nextFingerprints;
       return;
     }
-    if (next === initialFingerprint.current) return;
+    const changes = cloudMutationChanges(initialFingerprints.current, nextFingerprints);
+    const deliveryOnly = changes.workoutHistory || changes.bodyMeasurements || changes.tombstones;
+    if (!changes.stateDomains.length && !deliveryOnly) return;
     const nextSummary = mutationSummary(state);
     const important = nextSummary.completedSessions > previousSummary.current.completedSessions || nextSummary.metrics !== previousSummary.current.metrics || nextSummary.tombstones > previousSummary.current.tombstones;
     const newestTombstone = nextSummary.tombstones > previousSummary.current.tombstones ? state.tombstones?.at(-1) : undefined;
     previousSummary.current = nextSummary;
-    initialFingerprint.current = next;
-    void queueCurrentState(important, newestTombstone ? { entityType: "tombstone", entityId: newestTombstone.clientEntityId, operation: "delete" } : undefined);
+    initialFingerprints.current = nextFingerprints;
+    void queueCurrentState(important, newestTombstone ? { entityType: "tombstone", entityId: newestTombstone.clientEntityId, operation: "delete" } : undefined, deliveryOnly);
   }, [queueCurrentState, state]);
 
   useEffect(() => {
