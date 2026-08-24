@@ -1,5 +1,6 @@
 "use client";
 
+import { createClientId } from "@/lib/client-id";
 import { GOOGLE_HEALTH_FRESH_MS, isGoogleHealthFresh } from "./freshness";
 
 export { GOOGLE_HEALTH_FRESH_MS };
@@ -33,7 +34,7 @@ function acquireLock() {
   try {
     const existing = JSON.parse(store.getItem(LOCK_KEY) || "null") as { expiresAt?: number } | null;
     if (existing?.expiresAt && existing.expiresAt > now) return false;
-    store.setItem(LOCK_KEY, JSON.stringify({ expiresAt: now + LOCK_TTL_MS, owner: crypto.randomUUID() }));
+    store.setItem(LOCK_KEY, JSON.stringify({ expiresAt: now + LOCK_TTL_MS, owner: createClientId() }));
     const confirmed = JSON.parse(store.getItem(LOCK_KEY) || "null") as { expiresAt?: number } | null;
     return Boolean(confirmed?.expiresAt && confirmed.expiresAt > now);
   } catch { return true; }

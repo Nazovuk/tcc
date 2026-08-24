@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { equipmentCatalogue, EquipmentProfile } from "@/lib/types";
+import { createClientId } from "@/lib/client-id";
 
 type ConfiguredLoad = "maxDumbbellWeightKg" | "maxBarbellLoadKg" | "totalPlateWeightKg";
 
@@ -58,7 +59,7 @@ export function EquipmentProfileEditor({
 
     const now = new Date().toISOString();
     onSave({
-      id: profile?.id || crypto.randomUUID(),
+      id: profile?.id || createClientId(),
       name: name.trim(),
       description: description || undefined,
       active,

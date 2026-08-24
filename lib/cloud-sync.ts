@@ -3,6 +3,7 @@ import { reconcileAllProgrammeProgression } from "@/lib/history-continuity";
 import { bodyCheckIns, normalizeBodyCheckIns } from "@/lib/body-checkins";
 import { migratePackage2State } from "@/lib/state-migration";
 import { normaliseWorkoutReschedules } from "@/lib/workout-reschedule";
+import { createClientId } from "@/lib/client-id";
 import type { AppState, BodyMeasurement, ExerciseSessionResult, TccTombstone, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 import { visualPhotoCount } from "@/lib/visual-progress";
 
@@ -873,7 +874,7 @@ export async function enqueueCloudMutation(
   const operation = input.operation || "upsert";
   const existing = (await queueEntries(userId)).find((item) => item.entityType === entityType && item.entityId === entityId);
   const mutation: QueuedCloudMutation = existing || {
-    id: crypto.randomUUID(),
+    id: createClientId(),
     userId,
     entityType,
     entityId,

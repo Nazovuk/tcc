@@ -18,5 +18,6 @@ assert.match(page, /function recordResult\(status: ResultStatus\) \{\s+setRestTi
 assert.match(page, /function requestResult\(status: ResultStatus\) \{\s+setRestTimer\(null\);/, "confirmation paths also clear the timer before Done or Fail proceeds");
 assert.match(page, /function selectViewedDate\(date: string\) \{\s+if \(!date\) return;\s+setRestTimer\(null\);/, "viewed-date changes clear the ephemeral timer");
 assert.match(page, /restTimerEnabled=\{viewedMode === "today" && !viewedSession\?\.completed\}/, "timer controls are limited to an active current Today workout");
+assert.match(page, /id: createClientId\(\)/, "new workout sessions use a browser-compatible client ID fallback");
 
 console.log("workout flow tests passed");

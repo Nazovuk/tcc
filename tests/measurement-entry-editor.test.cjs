@@ -7,7 +7,7 @@ const page = fs.readFileSync("app/page.tsx", "utf8");
 
 assert.match(types, /interface BodyMeasurement \{[\s\S]*bodyWeightKg: number;[\s\S]*waistCm: number;/, "body measurements have a canonical typed record");
 assert.match(types, /bodyMeasurements\?: BodyMeasurement\[\];/, "AppState owns the canonical body measurement collection");
-assert.match(editor, /const id = measurement\?\.id \|\| crypto\.randomUUID\(\)/, "new measurements get IDs while edits preserve their stable ID");
+assert.match(editor, /const id = measurement\?\.id \|\| createClientId\(\)/, "new measurements get IDs while edits preserve their stable ID");
 assert.match(editor, /parseRequired\("bodyWeight", "Body weight"\)/, "body weight is required and positive");
 assert.match(editor, /parseRequired\("waist", "Waist circumference"\)/, "waist is required and positive");
 assert.match(editor, /Enter a valid measurement date\./, "date validation is explicit");

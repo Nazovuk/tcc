@@ -56,6 +56,7 @@ import {
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
 import { backupExportFilename, canonicalBackupExport } from "@/lib/backup-restore";
+import { createClientId } from "@/lib/client-id";
 import { reconcileAllProgrammeProgression } from "@/lib/history-continuity";
 import { activeProgramme, activeProgrammeTemplates, allProgrammeTemplates, programmeTrainingMode } from "@/lib/programme";
 import { programmeHubData } from "@/lib/programme-hub";
@@ -462,7 +463,7 @@ export default function Home() {
       const session: WorkoutSession =
         existing ||
         {
-          id: crypto.randomUUID(),
+          id: createClientId(),
           templateId: viewedTemplate.id,
           date: viewedDateIso,
           readiness: defaultReadiness,
@@ -578,7 +579,7 @@ export default function Home() {
         postureConsistency: metricDraft.postureConsistency
       };
     });
-    const metricId = existing?.id || crypto.randomUUID();
+    const metricId = existing?.id || createClientId();
     bodySubmitDiagnostic("submit-entered", metricId, Boolean(metricDraft.id));
     Object.values(photoMetadata).forEach((metadata) => {
       if (metadata) metadata.checkInId = metricId;
@@ -643,7 +644,7 @@ export default function Home() {
       ...current,
       metrics: [],
       bodyMeasurements: (current.bodyMeasurements || []).filter((item) => item.id !== metric.id),
-      tombstones: [...(current.tombstones || []).filter((item) => item.clientEntityId !== metric.id), { id: crypto.randomUUID(), entityType: "body_measurement", clientEntityId: metric.id, deletedAt }],
+      tombstones: [...(current.tombstones || []).filter((item) => item.clientEntityId !== metric.id), { id: createClientId(), entityType: "body_measurement", clientEntityId: metric.id, deletedAt }],
       backup: recordMeaningfulChange(current.backup, deletedAt)
     }));
     setCheckInNotice({ date: metric.date, kind: "deleted" });
@@ -838,7 +839,7 @@ export default function Home() {
           onSaveBodyMeasurement={(measurement) => setState((current) => ({ ...current, bodyMeasurements: [...(Array.isArray(current.bodyMeasurements) ? current.bodyMeasurements : []).filter((item) => item.id !== measurement.id), measurement], metrics: [] }))}
           onDeleteBodyMeasurement={(measurement) => setState((current) => {
             const deletedAt = new Date().toISOString();
-            return { ...removeBodyCheckIn(current, measurement.id, deletedAt, crypto.randomUUID()), backup: recordMeaningfulChange(current.backup, deletedAt) };
+            return { ...removeBodyCheckIn(current, measurement.id, deletedAt, createClientId()), backup: recordMeaningfulChange(current.backup, deletedAt) };
           })}
           onSetPhotoGuidance={(dismissed) => setState((current) => ({ ...current, settings: { ...current.settings, photoGuidanceDismissed: dismissed } }))}
           onSetVisualBaseline={(checkInId) => setState((current) => ({ ...current, visualProgress: { baselineCheckInId: checkInId }, backup: recordMeaningfulChange(current.backup, new Date().toISOString()) }))}
