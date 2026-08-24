@@ -35,8 +35,8 @@ assert.match(controller, /onAccountIsolation\(\)/, "a second account cannot reta
 assert.match(controller, /decideCloudBootstrap/, "bootstrap explicitly decides between cloud hydration, pending-local preservation and account isolation");
 assert.match(controller, /decision === "hydrate-cloud"/, "existing sessions hydrate the authoritative cloud snapshot");
 assert.match(controller, /decision === "preserve-local"/, "pending local mutations are not overwritten during bootstrap");
-assert.match(controller, /initialAssessment: state\.initialAssessment \|\| null/, "initial assessment changes participate in durable cloud mutation detection");
-assert.match(controller, /equipmentProfiles: state\.equipmentProfiles \|\| \[\]/, "equipment profile changes participate in durable cloud mutation detection");
+assert.match(controller, /cloudMutationFingerprints/, "all canonical Cloud-owned state changes participate through the shared mutation fingerprint helper");
+assert.match(controller, /cloudMutationChanges\(initialFingerprints\.current, nextFingerprints\)/, "controller change detection cannot drift from the canonical Cloud mutation fingerprint contract");
 assert.match(cloudSync, /cloud_user_state.*workout_sessions.*exercise_results.*body_measurements.*tcc_tombstones/s, "server capability checks the canonical cloud resources");
 assert.match(cloudSync, /indexedDbIsAvailable/, "IndexedDB readiness is separate from server capability");
 assert.doesNotMatch(cloudSync, /cloud_sync_queue|cloud_sync_conflicts/, "IndexedDB queue handling does not require PostgreSQL queue or conflict tables");

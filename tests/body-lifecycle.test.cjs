@@ -56,6 +56,6 @@ assert.doesNotMatch(cloud, /Google Health|fitness\.activity|fitness\.body/i, "bo
 const controller = fs.readFileSync("components/cloud-sync-controller.tsx", "utf8");
 assert.match(controller, /hydrateWithoutQueue/, "cloud hydration updates the local fingerprint baseline before React state");
 assert.match(controller, /entityType: "tombstone"/, "body deletion gets a deterministic tombstone queue mutation");
-assert.match(controller, /tombstones: state\.tombstones \|\| \[\]/, "hydration state participates in the fingerprint without being re-enqueued");
+assert.match(controller, /cloudMutationFingerprints/, "tombstone delivery participates through the canonical Cloud mutation fingerprint helper");
 
 console.log("body lifecycle tests passed");
