@@ -70,8 +70,12 @@ export function useAppStatePersistence({
     if (!hasHydratedLocalState || cloudIsolated) return;
     const serialised = serialisePersistedAppState(state);
     if (!shouldPersistAppState(lastPersisted.current, serialised)) return;
-    window.localStorage.setItem(appStateStorageKeys.state, serialised);
-    lastPersisted.current = serialised;
+    try {
+      window.localStorage.setItem(appStateStorageKeys.state, serialised);
+      lastPersisted.current = serialised;
+    } catch {
+      // Local storage quota must not prevent the hydrated in-memory state from rendering.
+    }
   }, [cloudIsolated, hasHydratedLocalState, state]);
 
   useEffect(() => {

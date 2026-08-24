@@ -179,6 +179,101 @@ test.describe("TCC browser smoke and responsive quality", () => {
     expect(after.sessions.length).toBe(before.sessions.length + 1);
   });
 
+  test("boot preserves a realistic persisted state when local persistence is quota-limited", async ({ page }) => {
+    await page.addInitScript((storageKey) => {
+      const originalSetItem = Storage.prototype.setItem;
+      let stateWrites = 0;
+      Object.defineProperty(Storage.prototype, "setItem", {
+        configurable: true,
+        writable: true,
+        value(key: string, value: string) {
+          if (this === window.localStorage && key === storageKey && stateWrites++ > 0) {
+            (window as Window & { __tccQuotaPersistenceAttempt?: string }).__tccQuotaPersistenceAttempt = value;
+            throw new DOMException("Setting the value of 'tcc-state-v1' exceeded the quota.", "QuotaExceededError");
+          }
+          if (this === window.localStorage && key === storageKey) {
+            (window as Window & { __tccQuotaPersistenceInitial?: string }).__tccQuotaPersistenceInitial = value;
+          }
+          return originalSetItem.call(this, key, value);
+        }
+      });
+    }, appStateStorageKey);
+    await installBrowserFixture(page, establishedState);
+    await page.goto("/");
+
+    await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
+    await expect(page.getByText("Something needs another try", { exact: true })).toHaveCount(0);
+    const persisted = await page.evaluate(() => {
+      const scopedWindow = window as Window & { __tccQuotaPersistenceInitial?: string; __tccQuotaPersistenceAttempt?: string };
+      return { initial: scopedWindow.__tccQuotaPersistenceInitial, attempted: scopedWindow.__tccQuotaPersistenceAttempt };
+    });
+    expect(persisted.initial).toBeTruthy();
+    expect(persisted.attempted).toBeTruthy();
+    const attemptedCanonicalState = JSON.parse(persisted.attempted || "{}");
+    expect(attemptedCanonicalState.sessions).toEqual(establishedState.sessions);
+    expect(attemptedCanonicalState.bodyMeasurements).toEqual(establishedState.bodyMeasurements);
+    expect(attemptedCanonicalState.workoutReschedules).toEqual([]);
+    expect(attemptedCanonicalState.settings).toMatchObject(establishedState.settings);
+    expect(attemptedCanonicalState.aiCoach.preferences).toEqual(establishedState.aiCoach.preferences);
+    expect(attemptedCanonicalState.aiCoach.reports).toEqual(establishedState.aiCoach.reports);
+    expect(attemptedCanonicalState.aiCoach.provider).toMatchObject({ providerLabel: "Google Gemini", mockMode: false });
+    expect(attemptedCanonicalState.userProfile).toMatchObject(establishedState.userProfile);
+    expect(attemptedCanonicalState.programmes).toHaveLength(1);
+    expect(attemptedCanonicalState.activeProgrammeId).toBe(attemptedCanonicalState.programmes[0].id);
+    expect(attemptedCanonicalState.progression["e2e-bench-press-monday"].currentTargetWeightKg).toBe(72.5);
+  });
+
+  test("boot succeeds without persisted state", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForTimeout(250);
+
+    await expect(page.getByRole("navigation")).toBeVisible();
+    await expect(page.getByText("Something needs another try", { exact: true })).toHaveCount(0);
+  });
+
+  test("boot succeeds when the browser crypto object is unavailable", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(globalThis, "crypto", { configurable: true, value: undefined });
+    });
+    await installBrowserFixture(page, establishedState);
+    await page.goto("/");
+
+    await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
+    await expect(page.getByText("Something needs another try", { exact: true })).toHaveCount(0);
+  });
+
+  test("recovery actions leave the error boundary after a transient hydration error", async ({ page }) => {
+    const failureMarker = "tcc-e2e-transient-storage-read";
+    await installBrowserFixture(page, establishedState);
+    await page.addInitScript(({ storageKey, failureMarker }) => {
+      const originalGetItem = Storage.prototype.getItem;
+      Object.defineProperty(Storage.prototype, "getItem", {
+        configurable: true,
+        writable: true,
+        value(key: string) {
+          if (key === storageKey && !window.sessionStorage.getItem(failureMarker)) {
+            window.sessionStorage.setItem(failureMarker, "1");
+            throw new Error("Transient browser storage read failure");
+          }
+          return originalGetItem.call(this, key);
+        }
+      });
+    }, { storageKey: appStateStorageKey, failureMarker });
+
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Something needs another try", exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
+
+    await page.evaluate((marker) => window.sessionStorage.removeItem(marker), failureMarker);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Something needs another try", exact: true })).toBeVisible();
+
+    await page.getByRole("link", { name: "Go to dashboard", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
+  });
+
   test("Fail records work and reuses the session when randomUUID is unavailable", async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true });
