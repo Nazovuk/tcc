@@ -26,6 +26,8 @@ GitHub Actions runs the same checks with `npm ci`, Node 22, npm cache, no produc
 - restrict direct pushes and force pushes;
 - require conversation resolution.
 
+Node `22.x` is the canonical local, CI and Vercel runtime. The root `package.json` engine pin selects the supported Vercel 22.x runtime instead of the platform default. Broad browser coverage remains Chromium through `npm run test:e2e`; `npm run test:e2e:webkit` is the bounded WebKit CORE compatibility gate and intentionally has no visual baselines. WebKit closes the engine-level gap but does not claim physical iOS Safari/PWA, camera permission, safe-area, background-suspension or OAuth redirect equivalence.
+
 ## Error recovery
 
 The root App Router boundaries are intentionally generic. `app/loading.tsx` announces loading without fake data. `app/error.tsx` provides retry and dashboard navigation without exposing an error message, stack, provider response, or user data. `app/global-error.tsx` is self-contained so it can recover even if the root layout or AppState fails. `app/not-found.tsx` provides the branded safe fallback.
