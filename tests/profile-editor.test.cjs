@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const editor = fs.readFileSync("components/profile-editor.tsx", "utf8");
 const page = fs.readFileSync("app/page.tsx", "utf8");
 
-assert.match(editor, /profile\?\.id \|\| crypto\.randomUUID\(\)/, "profile ID is created only in the successful save path");
+assert.match(editor, /profile\?\.id \|\| createClientId\(\)/, "profile ID is created only in the successful save path");
 assert.match(editor, /profile\?\.createdAt \|\| now/, "existing createdAt is preserved");
 assert.match(editor, /updatedAt: now/, "edits receive a fresh updatedAt timestamp");
 assert.match(editor, /Display name cannot be whitespace only/, "whitespace names are rejected");

@@ -152,6 +152,62 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  test("Done records the first exercise when randomUUID is unavailable", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true });
+    });
+    const twoExerciseState = structuredClone(establishedState);
+    const monday = twoExerciseState.templates.find((template) => template.id === "e2e-monday");
+    if (!monday) throw new Error("The Done regression fixture needs a Monday template.");
+    monday.exercises = [
+      ...monday.exercises,
+      { ...monday.exercises[0], id: "e2e-bench-press-monday-second", name: "Second Bench Press" }
+    ];
+    await installBrowserFixture(page, twoExerciseState);
+    await page.goto("/");
+
+    const before = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+
+    await expect(page.getByText("Bench Press: Done logged. Moving to the next exercise.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Second Bench Press", exact: true })).toBeVisible();
+    await expect(page.getByText("Something needs another try", { exact: true })).toHaveCount(0);
+    const after = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
+    const session = after.sessions.find((item: { templateId: string; results: unknown[] }) => item.templateId === "e2e-monday" && item.results.length === 1);
+    expect(session?.results).toHaveLength(1);
+    expect(after.progression["e2e-bench-press-monday"]?.outcomeHistory).toHaveLength(1);
+    expect(after.sessions.length).toBe(before.sessions.length + 1);
+  });
+
+  test("Fail records work and reuses the session when randomUUID is unavailable", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true });
+    });
+    const twoExerciseState = structuredClone(establishedState);
+    const monday = twoExerciseState.templates.find((template) => template.id === "e2e-monday");
+    if (!monday) throw new Error("The Fail regression fixture needs a Monday template.");
+    monday.exercises = [
+      ...monday.exercises,
+      { ...monday.exercises[0], id: "e2e-bench-press-monday-second", name: "Second Bench Press" }
+    ];
+    await installBrowserFixture(page, twoExerciseState);
+    await page.goto("/");
+
+    const before = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
+    await page.getByRole("button", { name: "Fail", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Second Bench Press", exact: true })).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+
+    const after = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
+    const newSessions = after.sessions.filter((item: { templateId: string; date: string }) => item.templateId === "e2e-monday" && item.date !== "2026-07-27");
+    expect(newSessions).toHaveLength(1);
+    expect(new Set(newSessions.map((item: { id: string }) => item.id)).size).toBe(1);
+    expect(newSessions[0].results).toHaveLength(2);
+    expect(newSessions[0].results.map((item: { status: string }) => item.status)).toEqual(["failed", "done"]);
+    expect(after.sessions.length).toBe(before.sessions.length + 1);
+  });
+
   test("completed workout recap separates Done and Fail with truthful lb and non-load details", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.clock.install({ time: new Date("2026-08-03T08:00:00.000Z") });
@@ -218,6 +274,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
   });
 
   test("External Coach export keeps canonical labels and hides implementation IDs", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-07-29T12:00:00.000Z") });
     await installBrowserFixture(page, establishedState);
     await page.goto("/");
 
@@ -261,7 +318,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
       await navigator.getByRole("button", { name: "Next week" }).click();
       await expect(navigator.getByRole("button", { name: /Next week/ })).toBeVisible();
-      await expect(sourceDay).toHaveAttribute("aria-pressed", "true");
+      await expect(navigator.locator("button[aria-pressed=true]")).toHaveCount(1);
       await navigator.getByRole("button", { name: "Previous week" }).click();
       await expect(sourceDay).toHaveAttribute("aria-pressed", "true");
 

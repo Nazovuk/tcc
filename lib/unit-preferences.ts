@@ -1,4 +1,5 @@
 import { AppState, MeasurementUnit, UserProfile, WeightUnit } from "@/lib/types";
+import { createClientId } from "@/lib/client-id";
 
 export type UnitPreferences = { weightUnit: WeightUnit; measurementUnit: MeasurementUnit };
 export function effectiveUnitPreferences(state: Pick<AppState, "userProfile">): UnitPreferences {
@@ -6,6 +7,6 @@ export function effectiveUnitPreferences(state: Pick<AppState, "userProfile">): 
 }
 export function writeUnitPreferences(state: AppState, preferences: UnitPreferences, now = new Date().toISOString()): AppState {
   const existing = state.userProfile;
-  const userProfile: UserProfile = { id: existing?.id || crypto.randomUUID(), preferredWeightUnit: preferences.weightUnit, preferredMeasurementUnit: preferences.measurementUnit, setupComplete: existing?.setupComplete || false, createdAt: existing?.createdAt || now, updatedAt: now, displayName: existing?.displayName, dateOfBirth: existing?.dateOfBirth, sex: existing?.sex, heightCm: existing?.heightCm, primaryGoal: existing?.primaryGoal, experienceLevel: existing?.experienceLevel };
+  const userProfile: UserProfile = { id: existing?.id || createClientId(), preferredWeightUnit: preferences.weightUnit, preferredMeasurementUnit: preferences.measurementUnit, setupComplete: existing?.setupComplete || false, createdAt: existing?.createdAt || now, updatedAt: now, displayName: existing?.displayName, dateOfBirth: existing?.dateOfBirth, sex: existing?.sex, heightCm: existing?.heightCm, primaryGoal: existing?.primaryGoal, experienceLevel: existing?.experienceLevel };
   return { ...state, userProfile };
 }

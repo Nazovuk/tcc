@@ -1,4 +1,5 @@
 import { workoutTemplates } from "@/data/seed";
+import { createClientId } from "@/lib/client-id";
 import type { AppState, DayKey, EquipmentProfile, Exercise, MuscleGroup, Programme, TrainingMode, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 export const DEFAULT_PROGRAMME_ID = "programme-transformation-command-center-v1";
@@ -57,7 +58,7 @@ export function createUniqueProgrammeEntityId(
   programmes: Programme[],
   kind: ProgrammeEntityKind,
   draftDays: WorkoutDayDraft[] = [],
-  generate: () => string = () => crypto.randomUUID()
+  generate: () => string = createClientId
 ): string {
   const existing = new Set(kind === "programme"
     ? programmes.map((programme) => programme.id)
@@ -293,7 +294,7 @@ export function legacyExerciseValidationWarnings(draft: ExerciseDraft): string[]
   return draftHasUnchangedLegacyProgression(draft) ? ["This exercise uses an older progression setup. It will continue unchanged unless you edit its progression settings."] : [];
 }
 
-export function exerciseDraft(exercise?: WorkoutDayExerciseDraft, id = `exercise-${crypto.randomUUID()}`): ExerciseDraft {
+export function exerciseDraft(exercise?: WorkoutDayExerciseDraft, id = `exercise-${createClientId()}`): ExerciseDraft {
   return {
     id: exercise?.id || id,
     isExisting: Boolean(exercise),

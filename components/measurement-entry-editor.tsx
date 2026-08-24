@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { VisualPhotoSlots, type PreparedVisualPhoto } from "@/components/visual-photo-slots";
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
+import { createClientId } from "@/lib/client-id";
 import { AppState, BodyMeasurement, ProgressPhotoView, VisualCheckInPhoto } from "@/lib/types";
 
 const kilogramsPerPound = 0.45359237;
@@ -129,7 +130,7 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onMeasureme
         throw new Error("Body fat percentage must be between 1 and 75%.");
       }
 
-      const id = measurement?.id || crypto.randomUUID();
+      const id = measurement?.id || createClientId();
       setActiveCheckInId(id);
       const canonicalWeightKg = weight / weightMultiplier;
       const canonicalWaistCm = waist / measurementMultiplier;

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { effectiveUnitPreferences } from "@/lib/unit-preferences";
 import { AppState, InitialAssessment } from "@/lib/types";
+import { createClientId } from "@/lib/client-id";
 
 const kilogramsPerPound = 0.45359237;
 const centimetresPerInch = 2.54;
@@ -84,7 +85,7 @@ export function InitialAssessmentEditor({
 
       const now = new Date().toISOString();
       onSave({
-        id: state.initialAssessment?.id || crypto.randomUUID(),
+        id: state.initialAssessment?.id || createClientId(),
         bodyWeightKg: weight / weightMultiplier,
         waistCm: waist / measurementMultiplier,
         chestCm: chest === undefined ? undefined : chest / measurementMultiplier,
