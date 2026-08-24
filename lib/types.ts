@@ -204,6 +204,8 @@ export interface ExerciseSessionResult {
   progressionReason?: ProgressionDecisionReason;
   previousProgression?: ExerciseProgressionState;
   previousProgressionSnapshot?: Record<string, ExerciseProgressionState>;
+  /** Sparse undo metadata for progression keys changed by this result. */
+  previousProgressionDelta?: Record<string, ExerciseProgressionState | null>;
 }
 
 export interface WorkoutSession {

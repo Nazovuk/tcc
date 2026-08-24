@@ -8,13 +8,14 @@ assert.match(cloudSync, /indexedDB\.open\(CLOUD_QUEUE_DATABASE, 3\)/, "the durab
 assert.match(cloudSync, /entityType: CloudMutationType/, "queue entries identify their entity type");
 assert.match(cloudSync, /userId: string;/, "queue entries are user-scoped");
 assert.match(cloudSync, /nextRetryAt: string;/, "queue entries persist retry timing across reloads");
-assert.match(cloudSync, /syncLocalState\(client, userId, state, \{ domains, expectedRevisions \}\)/, "one queue flush applies the current state through its queued revision intent");
+assert.match(cloudSync, /syncLocalState\(client, userId, syncState, \{ domains, expectedRevisions \}\)/, "one queue flush applies the durable queued state through its revision intent");
 assert.match(cloudSync, /queueLocks\.has\(userId\)/, "only one queue processor runs per browser context and user");
 assert.match(cloudSync, /retryCount: entry\.retryCount \+ 1/, "failed queue entries advance bounded retry state");
 assert.match(cloudSync, /new Date\("9999-12-31T00:00:00\.000Z"\)/, "permanent failures remain visible without a retry spin");
 assert.match(cloudSync, /export async function retryCloudMutations/, "manual recovery can explicitly retry retained queue entries");
 assert.match(cloudSync, /stateDomains\?: string\[\]/, "queued state changes retain their changed domains across reloads");
 assert.match(cloudSync, /expectedRevisions\?: CloudStateRevisions/, "queued state changes retain the first observed server revision for conflict detection");
+assert.match(cloudSync, /stateSnapshot\?: string/, "queued state changes retain a compact state snapshot across reloads");
 assert.doesNotMatch(cloudSync, /access_token|service_role|SUPABASE_SERVICE_ROLE_KEY/, "queue code never stores credentials");
 
 const controller = fs.readFileSync("components/cloud-sync-controller.tsx", "utf8");

@@ -202,6 +202,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await page.goto("/");
 
     await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Not safely saved" })).toBeVisible();
     await expect(page.getByText("Something needs another try", { exact: true })).toHaveCount(0);
     const persisted = await page.evaluate(() => {
       const scopedWindow = window as Window & { __tccQuotaPersistenceInitial?: string; __tccQuotaPersistenceAttempt?: string };

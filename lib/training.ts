@@ -164,7 +164,8 @@ export function createResult(
   progressionNote?: string,
   previousProgression?: ExerciseProgressionState,
   previousProgressionSnapshot?: Record<string, ExerciseProgressionState>,
-  progressionReason?: ProgressionDecisionReason
+  progressionReason?: ProgressionDecisionReason,
+  previousProgressionDelta?: Record<string, ExerciseProgressionState | null>
 ): ExerciseSessionResult {
   return {
     exerciseId: exercise.id,
@@ -180,8 +181,36 @@ export function createResult(
     progressionNote,
     progressionReason,
     previousProgression,
-    previousProgressionSnapshot
+    previousProgressionSnapshot,
+    previousProgressionDelta
   };
+}
+
+export function progressionUndoDelta(
+  previous: Record<string, ExerciseProgressionState>,
+  next: Record<string, ExerciseProgressionState>
+): Record<string, ExerciseProgressionState | null> | undefined {
+  const delta: Record<string, ExerciseProgressionState | null> = {};
+  const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
+  keys.forEach((key) => {
+    const before = previous[key];
+    const after = next[key];
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    delta[key] = before === undefined ? null : before;
+  });
+  return Object.keys(delta).length ? delta : undefined;
+}
+
+export function restoreProgressionFromUndoDelta(
+  current: Record<string, ExerciseProgressionState>,
+  delta: Record<string, ExerciseProgressionState | null>
+): Record<string, ExerciseProgressionState> {
+  const restored = { ...current };
+  Object.entries(delta).forEach(([key, value]) => {
+    if (value === null) delete restored[key];
+    else restored[key] = value;
+  });
+  return restored;
 }
 
 /** Older records predate separate attempt and completion loads. Their target was the completed load. */

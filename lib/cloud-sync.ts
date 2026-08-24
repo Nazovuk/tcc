@@ -4,6 +4,7 @@ import { bodyCheckIns, normalizeBodyCheckIns } from "@/lib/body-checkins";
 import { migratePackage2State } from "@/lib/state-migration";
 import { normaliseWorkoutReschedules } from "@/lib/workout-reschedule";
 import { createClientId } from "@/lib/client-id";
+import { compactProgressionUndoMetadata, serialisePersistedAppState } from "@/lib/app-state-persistence";
 import type { AppState, BodyMeasurement, ExerciseSessionResult, TccTombstone, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 import { visualPhotoCount } from "@/lib/visual-progress";
 
@@ -235,7 +236,7 @@ export function fullCloudMigrationIsAllowed(row: Pick<CloudUserStateRow, "migrat
 }
 
 function cloudStatePayload(state: AppState) {
-  const canonicalState = migratePackage2State(state) as AppState;
+  const canonicalState = compactProgressionUndoMetadata(migratePackage2State(state) as AppState);
   const history = reconcileAllProgrammeProgression(canonicalState.progression, canonicalState.sessions, canonicalState.programmes);
   return {
     schemaVersion: canonicalState.schemaVersion,
@@ -301,9 +302,10 @@ export function cloudStateDomainChanges(previous: CloudStateDomainFingerprints, 
  */
 export function cloudMutationFingerprints(state: AppState): CloudMutationFingerprints {
   const bodyMeasurements = bodyCheckIns(state).map(({ photoFront: _front, photoSide: _side, photoBack: _back, ...checkIn }) => checkIn);
+  const compactedSessions = compactProgressionUndoMetadata(state).sessions;
   return {
     stateDomains: cloudStateDomainFingerprints(state),
-    workoutHistory: JSON.stringify(state.sessions),
+    workoutHistory: JSON.stringify(compactedSessions),
     bodyMeasurements: JSON.stringify(bodyMeasurements),
     tombstones: JSON.stringify(state.tombstones || [])
   };
@@ -457,7 +459,8 @@ export function summarizeLocalData(state: AppState): CloudDataSummary {
 
 export function prepareCloudImport(state: AppState, userId: string, timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC") {
   const canonicalState = migratePackage2State(state) as AppState;
-  const canonicalSessions = reconcileAllProgrammeProgression(canonicalState.progression, canonicalState.sessions, canonicalState.programmes).sessions;
+  const reconciledSessions = reconcileAllProgrammeProgression(canonicalState.progression, canonicalState.sessions, canonicalState.programmes).sessions;
+  const canonicalSessions = compactProgressionUndoMetadata({ ...canonicalState, sessions: reconciledSessions }).sessions;
   const summary = summarizeLocalData({ ...canonicalState, sessions: canonicalSessions });
   if (summary.invalidRecords > 0) throw new Error("Local TCC data contains invalid records. Export a backup and correct them before migration.");
 
@@ -753,6 +756,8 @@ export interface QueuedCloudMutation {
   /** First observed server revisions for the mutable domains in this local batch. */
   stateDomains?: string[];
   expectedRevisions?: CloudStateRevisions;
+  /** Compact canonical state needed to recover a local mutation after reload. */
+  stateSnapshot?: string;
   lastError?: string;
 }
 
@@ -792,7 +797,9 @@ export interface CloudSyncTelemetry {
 const queueLocks = new Set<string>();
 
 function syncDiagnostic(stage: string, entry: QueuedCloudMutation) {
-  if (typeof window === "undefined" || window.localStorage.getItem("tcc-sync-debug") !== "1") return;
+  let debug = false;
+  try { debug = typeof window !== "undefined" && window.localStorage.getItem("tcc-sync-debug") === "1"; } catch { return; }
+  if (!debug) return;
   console.info("[TCC sync]", {
     stage,
     mutationType: entry.entityType,
@@ -851,7 +858,7 @@ export async function cloudPendingStateDomains(userId: string): Promise<string[]
 }
 
 async function putQueueEntry(entry: QueuedCloudMutation) {
-  if (typeof indexedDB === "undefined") return;
+  if (typeof indexedDB === "undefined") throw new Error("IndexedDB is unavailable; the local cloud mutation is not durably queued.");
   const database = await openQueue();
   await new Promise<void>((resolve, reject) => {
     const transaction = database.transaction(CLOUD_QUEUE_STORE, "readwrite");
@@ -918,7 +925,7 @@ export async function retireObsoleteLegacyCloudStateMutation(
 
 export async function enqueueCloudMutation(
   userId: string,
-  input: Partial<Pick<QueuedCloudMutation, "entityType" | "entityId" | "operation" | "stateDomains" | "expectedRevisions">> = {}
+  input: Partial<Pick<QueuedCloudMutation, "entityType" | "entityId" | "operation" | "stateDomains" | "expectedRevisions" | "stateSnapshot">> = {}
 ): Promise<QueuedCloudMutation> {
   const entityType = input.entityType || "cloud-state";
   const entityId = input.entityId || "current";
@@ -945,11 +952,24 @@ export async function enqueueCloudMutation(
     ...mutation,
     operation,
     ...(hasStateIntent ? { stateDomains, expectedRevisions } : {}),
+    ...(input.stateSnapshot !== undefined ? { stateSnapshot: input.stateSnapshot } : {}),
     lastError: undefined,
     nextRetryAt: new Date().toISOString()
   };
   await putQueueEntry(nextMutation);
   return nextMutation;
+}
+
+export async function recoverQueuedStateSnapshot(userId: string): Promise<AppState | undefined> {
+  const entry = (await queueEntries(userId))
+    .filter((item) => item.entityType === "cloud-state" && typeof item.stateSnapshot === "string")
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  if (!entry?.stateSnapshot) return undefined;
+  try {
+    return migratePackage2State(JSON.parse(entry.stateSnapshot) as Partial<AppState>) as AppState;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function cloudQueueTelemetry(userId: string): Promise<Pick<CloudSyncTelemetry, "pendingCount" | "failedCount" | "retryAt">> {
@@ -985,7 +1005,11 @@ export async function processCloudQueue(client: SupabaseClient, userId: string, 
           if (!Object.hasOwn(expectedRevisions, domain)) expectedRevisions[domain] = entry.expectedRevisions?.[domain] || 0;
         }
       }
-      const report = await syncLocalState(client, userId, state, { domains, expectedRevisions });
+      const snapshotEntry = stateMutations.findLast((entry) => typeof entry.stateSnapshot === "string");
+      const syncState = snapshotEntry?.stateSnapshot
+        ? migratePackage2State(JSON.parse(snapshotEntry.stateSnapshot) as Partial<AppState>) as AppState
+        : state;
+      const report = await syncLocalState(client, userId, syncState, { domains, expectedRevisions });
       await deleteQueueEntries(due.map((entry) => entry.id));
       due.forEach((entry) => syncDiagnostic("acknowledged", entry));
       return { processed: due.length, report, telemetry: await cloudQueueTelemetry(userId) };

@@ -17,6 +17,7 @@ import {
   fetchCloudState,
   hydrateCloudState,
   processCloudQueue,
+  recoverQueuedStateSnapshot,
   retryCloudMutations,
   type CloudStateRevisions,
   type CloudSyncTelemetry
@@ -24,6 +25,8 @@ import {
 import type { AppState } from "@/lib/types";
 import { bodyCheckIns } from "@/lib/body-checkins";
 import { runLegacyCloudQueueMaintenanceFromUrl } from "@/lib/cloud-queue-maintenance";
+import { serialisePersistedAppState } from "@/lib/app-state-persistence";
+import { publishPersistenceDurability } from "@/lib/persistence-durability";
 
 const TELEMETRY_EVENT = "tcc-cloud-telemetry";
 const COMMAND_EVENT = "tcc-cloud-command";
@@ -96,11 +99,13 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     try {
       const snapshot = await fetchCloudState(client, id);
       if (snapshot.state?.migration_status !== "complete") return;
-      if (mode === "load" || window.localStorage.getItem(OWNER_KEY) === id) {
+      let owner: string | null = null;
+      try { owner = window.localStorage.getItem(OWNER_KEY); } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); }
+      if (mode === "load" || owner === id) {
         hydrateWithoutQueue(snapshot);
       }
       const refreshedAt = new Date().toISOString();
-      window.localStorage.setItem(FRESHNESS_KEY, refreshedAt);
+      try { window.localStorage.setItem(FRESHNESS_KEY, refreshedAt); } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); }
       await telemetry(id, { state: "synced", lastCloudRefreshAt: refreshedAt });
     } catch (error) {
       await telemetry(id, { state: "error", lastError: error instanceof Error ? error.message.slice(0, 160) : "Cloud refresh failed." });
@@ -131,8 +136,11 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
           lastError: "A newer change from another device was kept. This device refreshed from cloud."
         } : {})
       });
+      publishPersistenceDurability(result.telemetry.pendingCount ? "queued" : "saved");
     } catch (error) {
       await telemetry(id, { state: "error", lastError: error instanceof Error ? error.message.slice(0, 160) : "Cloud sync failed." });
+      const queue = await cloudQueueTelemetry(id).catch(() => ({ pendingCount: 0, failedCount: 0, retryAt: undefined }));
+      if (queue.pendingCount) publishPersistenceDurability("queued");
     }
   }, [refresh, telemetry]);
 
@@ -141,11 +149,18 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     if (!id || !ready.current) return;
     const intent = createCloudStateSyncIntent(cloudBaseline.current, latestState.current, revisions.current);
     if (!mutation.entityType && !intent.domains.length && !deliveryOnly) return;
-    await enqueueCloudMutation(id, {
-      ...(mutation.entityType ? mutation : { entityType: "cloud-state", entityId: "current", operation: "upsert" }),
-      stateDomains: intent.domains,
-      expectedRevisions: intent.expectedRevisions
-    });
+    try {
+      await enqueueCloudMutation(id, {
+        ...(mutation.entityType ? mutation : { entityType: "cloud-state", entityId: "current", operation: "upsert" }),
+        stateDomains: intent.domains,
+        expectedRevisions: intent.expectedRevisions,
+        stateSnapshot: serialisePersistedAppState(latestState.current)
+      });
+      publishPersistenceDurability("queued");
+    } catch (error) {
+      publishPersistenceDurability("degraded", error instanceof Error ? error.message : "Cloud mutation was not durably queued.");
+      throw error;
+    }
     await telemetry(id);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { void flush(); }, important ? 150 : 1_500);
@@ -166,13 +181,24 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
         userId.current = id;
         const schemaReady = await cloudSchemaIsReady(client);
         if (!active || !schemaReady) return;
+        const owner = (() => {
+          try { return window.localStorage.getItem(OWNER_KEY); }
+          catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); return null; }
+        })();
+        if (!owner || owner === id) {
+          const recovered = await recoverQueuedStateSnapshot(id);
+          if (recovered) {
+            latestState.current = recovered;
+            onHydrate(recovered);
+            publishPersistenceDurability("queued");
+          }
+        }
         const snapshot = await fetchCloudState(client, id);
         if (!active || snapshot.state?.migration_status !== "complete") return;
         ready.current = true;
         await runLegacyCloudQueueMaintenanceFromUrl(id);
         initialFingerprints.current = cloudMutationFingerprints(latestState.current);
         previousSummary.current = mutationSummary(latestState.current);
-        const owner = window.localStorage.getItem(OWNER_KEY);
         const queue = await cloudQueueTelemetry(id);
         const decision = decideCloudBootstrap(owner, id, queue.pendingCount);
         if (decision === "isolate-account") {
@@ -184,11 +210,11 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
         const backfillIntent = createCloudStateBackfillIntent(latestState.current, snapshot.state, pendingDomains);
         if (decision === "hydrate-cloud") {
           hydrateWithoutQueue(snapshot);
-          window.localStorage.setItem(OWNER_KEY, id);
+          try { window.localStorage.setItem(OWNER_KEY, id); } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); }
         } else if (decision === "preserve-local") {
           cloudBaseline.current = hydrateCloudState(latestState.current, snapshot);
           revisions.current = cloudStateRevisions(snapshot.state);
-          window.localStorage.setItem(OWNER_KEY, id);
+          try { window.localStorage.setItem(OWNER_KEY, id); } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); }
         }
         if (backfillIntent.domains.length) {
           await enqueueCloudMutation(id, {
@@ -196,11 +222,12 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
             entityId: "current",
             operation: "upsert",
             stateDomains: backfillIntent.domains,
-            expectedRevisions: backfillIntent.expectedRevisions
+            expectedRevisions: backfillIntent.expectedRevisions,
+            stateSnapshot: serialisePersistedAppState(latestState.current)
           });
         }
         const refreshedAt = new Date().toISOString();
-        window.localStorage.setItem(FRESHNESS_KEY, refreshedAt);
+        try { window.localStorage.setItem(FRESHNESS_KEY, refreshedAt); } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); }
         await telemetry(id, { state: "synced", lastCloudRefreshAt: refreshedAt });
         await flush();
       } catch (error) {
@@ -238,7 +265,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     const newestTombstone = nextSummary.tombstones > previousSummary.current.tombstones ? state.tombstones?.at(-1) : undefined;
     previousSummary.current = nextSummary;
     initialFingerprints.current = nextFingerprints;
-    void queueCurrentState(important, newestTombstone ? { entityType: "tombstone", entityId: newestTombstone.clientEntityId, operation: "delete" } : undefined, deliveryOnly);
+    void queueCurrentState(important, newestTombstone ? { entityType: "tombstone", entityId: newestTombstone.clientEntityId, operation: "delete" } : undefined, deliveryOnly).catch(() => undefined);
   }, [queueCurrentState, state]);
 
   useEffect(() => {
@@ -255,7 +282,9 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
       if (!resumeOrBootstrap()) return;
-      const last = Date.parse(window.localStorage.getItem(FRESHNESS_KEY) || "");
+      let freshness: string | null = null;
+      try { freshness = window.localStorage.getItem(FRESHNESS_KEY); } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); }
+      const last = Date.parse(freshness || "");
       if (!Number.isFinite(last) || Date.now() - last > REFRESH_INTERVAL_MS) void refresh("background");
       void flush();
     };

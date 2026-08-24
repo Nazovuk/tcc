@@ -1,4 +1,4 @@
-import type { AppState } from "@/lib/types";
+import type { AppState, ExerciseSessionResult, WorkoutSession } from "@/lib/types";
 
 export const appStateStorageKeys = {
   state: "tcc-state-v1",
@@ -11,8 +11,47 @@ export type WorkoutCursor = {
   activeIndex: number;
 };
 
+function localDateKey(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function resultDate(result: ExerciseSessionResult) {
+  return typeof result.completedAt === "string" ? result.completedAt : "";
+}
+
+/**
+ * Keeps Undo Last useful for the current day's last result while preventing
+ * every historical result from carrying a full progression map.
+ */
+export function compactProgressionUndoMetadata(state: AppState, today = localDateKey()): AppState {
+  let currentDayLast: { sessionId: string; resultIndex: number; completedAt: string } | undefined;
+  state.sessions.forEach((session) => {
+    if (session.date !== today) return;
+    session.results.forEach((result, resultIndex) => {
+      const candidate = { sessionId: session.id, resultIndex, completedAt: resultDate(result) };
+      if (!currentDayLast || candidate.completedAt >= currentDayLast.completedAt) currentDayLast = candidate;
+    });
+  });
+  const sessions = state.sessions.map((session: WorkoutSession) => ({
+    ...session,
+    results: session.results.map((result, resultIndex) => {
+      const keepUndo = currentDayLast?.sessionId === session.id && currentDayLast.resultIndex === resultIndex;
+      const compacted = { ...result };
+      if (!keepUndo) {
+        delete compacted.previousProgressionSnapshot;
+        delete compacted.previousProgressionDelta;
+      }
+      return compacted;
+    })
+  }));
+  return { ...state, sessions };
+}
+
 export function serialisePersistedAppState(state: AppState): string {
-  return JSON.stringify(state);
+  return JSON.stringify(compactProgressionUndoMetadata(state));
 }
 
 export function hydrateStoredAppState(
