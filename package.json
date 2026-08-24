@@ -2,12 +2,16 @@
   "name": "transformation-command-center",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "next dev",
     "dev:phone": "next dev -H 0.0.0.0",
     "build": "next build",
     "start": "next start",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project=chromium",
+    "test:e2e:webkit": "playwright test --project=webkit-core",
     "test:e2e:update": "playwright test --update-snapshots",
     "test:m1": "node tests/workout-context.test.cjs",
     "lint": "eslint app components lib middleware.ts --ext .js,.jsx,.ts,.tsx --max-warnings=0",

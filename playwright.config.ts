@@ -31,6 +31,11 @@ export default defineConfig({
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] }
+    },
+    {
+      name: "webkit-core",
+      testMatch: "**/tcc-webkit-core.spec.ts",
+      use: { ...devices["Desktop Safari"] }
     }
   ],
   webServer: {
