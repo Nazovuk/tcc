@@ -38,6 +38,7 @@ import { TccBadge, TccPageHeader } from "@/components/tcc-ui";
 import { effectiveUnitPreferences, writeUnitPreferences } from "@/lib/unit-preferences";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { clearCloudMutations } from "@/lib/cloud-sync";
+import { persistenceDurabilityEvent, type PersistenceDurabilityState } from "@/lib/persistence-durability";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { buildAICoachSnapshot, defaultAICoachState, fingerprintCoachInput, normalizeAICoachState, todayAICoachProjection } from "@/lib/ai-coach";
 import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION } from "@/lib/ai/prompts/ai-coach";
@@ -102,6 +103,8 @@ import {
   nextIncompleteExerciseIndex,
   plateauDetected,
   programDeloadReason,
+  progressionUndoDelta,
+  restoreProgressionFromUndoDelta,
   progressionStatusText,
   startAutomaticDeload,
   strengthRetentionWarnings,
@@ -199,6 +202,7 @@ function serverRenderDate() {
 export default function Home() {
   const [state, setState] = useState<AppState>(emptyState);
   const [cloudIsolated, setCloudIsolated] = useState(false);
+  const [persistenceDurability, setPersistenceDurability] = useState<PersistenceDurabilityState>("saved");
   const [activeTab, setActiveTab] = useState<TabId>("today");
   const [programmeView, setProgrammeView] = useState<ProgrammeManagementView>("plan");
   const [programmeEntryId, setProgrammeEntryId] = useState<string>();
@@ -263,6 +267,15 @@ export default function Home() {
 
   useEffect(() => () => {
     if (resultNoticeTimeoutRef.current) window.clearTimeout(resultNoticeTimeoutRef.current);
+  }, []);
+
+  useEffect(() => {
+    const onDurability = (event: Event) => {
+      const next = (event as CustomEvent<{ state?: PersistenceDurabilityState }>).detail?.state;
+      if (next === "saved" || next === "queued" || next === "degraded") setPersistenceDurability(next);
+    };
+    window.addEventListener(persistenceDurabilityEvent, onDurability);
+    return () => window.removeEventListener(persistenceDurabilityEvent, onDurability);
   }, []);
 
   useEffect(() => {
@@ -455,8 +468,9 @@ export default function Home() {
           nextWeightKg,
           progressionNote,
           previousProgression,
-          current.progression,
-          deloadReason || progressionResult.reason
+          undefined,
+          deloadReason || progressionResult.reason,
+          progressionUndoDelta(current.progression, finalProgression)
         ),
         completedAt: `${viewedDateIso}T12:00:00.000Z`
       };
@@ -529,7 +543,9 @@ export default function Home() {
       tempoProgressionCount: 0
     };
     setState((current) => {
-      const restoredMap = last.previousProgressionSnapshot
+      const restoredMap = last.previousProgressionDelta
+        ? restoreProgressionFromUndoDelta(current.progression, last.previousProgressionDelta)
+        : last.previousProgressionSnapshot
         ? last.previousProgressionSnapshot
         : {
             ...current.progression,
@@ -712,6 +728,8 @@ export default function Home() {
       {hasHydratedLocalState ? <CloudSyncController state={state} onHydrate={hydratePersistedState} onAccountIsolation={isolateCloudAccount} /> : null}
       {hasHydratedLocalState ? <AICoachReportHydrator setState={setState} /> : null}
       <GoogleHealthAutoSync selectedDate={viewedDateIso} />
+      {persistenceDurability === "degraded" ? <div role="status" className="mx-auto max-w-3xl px-4 pt-2 text-center text-xs text-ember">Not safely saved. Keep this tab open and retry.</div> : null}
+      {persistenceDurability === "queued" ? <div role="status" className="mx-auto max-w-3xl px-4 pt-2 text-center text-xs text-white/60">Saving securely…</div> : null}
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
         <div className="flex items-center justify-between gap-2">
           <button
@@ -2436,14 +2454,18 @@ function bodyMetricFingerprint(metric: BodyMetric) {
 }
 
 function bodySubmitDiagnostic(stage: string, id: string, editMode: boolean) {
-  if (typeof window === "undefined" || window.localStorage.getItem("tcc-sync-debug") !== "1") return;
+  let debug = false;
+  try { debug = typeof window !== "undefined" && window.localStorage.getItem("tcc-sync-debug") === "1"; } catch { return; }
+  if (!debug) return;
   let hash = 0;
   for (let index = 0; index < id.length; index += 1) hash = Math.imul(31, hash) + id.charCodeAt(index) | 0;
   console.info("[TCC body submit]", { stage, editMode, recordIdHash: (hash >>> 0).toString(16) });
 }
 
 function bodyEditDiagnostic(stage: string, id?: string, details?: Record<string, number>) {
-  if (typeof window === "undefined" || window.localStorage.getItem("tcc-sync-debug") !== "1") return;
+  let debug = false;
+  try { debug = typeof window !== "undefined" && window.localStorage.getItem("tcc-sync-debug") === "1"; } catch { return; }
+  if (!debug) return;
   const recordIdHash = id ? hashDiagnosticId(id) : undefined;
   console.info("[TCC body edit]", { stage, recordIdHash, ...details });
 }

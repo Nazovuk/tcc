@@ -1,4 +1,5 @@
 import { canonicalBodyCheckIns } from "@/lib/body-checkins";
+import { compactProgressionUndoMetadata } from "@/lib/app-state-persistence";
 import { activeProgramme } from "@/lib/programme";
 import type { AppState } from "@/lib/types";
 
@@ -108,6 +109,7 @@ export function prepareBackupRestore(text: string, normalize: (value: Partial<Ap
 
 /** New exports intentionally omit legacy top-level templates and metrics. */
 export function canonicalBackupExport(state: AppState, exportedAt: string): Omit<AppState, "metrics" | "templates"> {
-  const { metrics: _legacyMetrics, templates: _legacyTemplates, ...canonical } = state;
+  const compacted = compactProgressionUndoMetadata(state);
+  const { metrics: _legacyMetrics, templates: _legacyTemplates, ...canonical } = compacted;
   return { ...canonical, schemaVersion: BACKUP_SCHEMA_VERSION, bodyMeasurements: canonicalBodyCheckIns(state), lastBackupAt: exportedAt, backup: { ...state.backup, lastExportAt: exportedAt, lastMeaningfulChangeAt: state.backup?.lastMeaningfulChangeAt || exportedAt } };
 }

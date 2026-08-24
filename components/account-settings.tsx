@@ -13,6 +13,7 @@ import { GoogleHealthSettingsPanel } from "@/components/google-health-settings";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import type { AuthViewState } from "@/lib/auth";
 import { clearCloudMutations, cloudCapabilityStatus, fetchCloudState, fullCloudMigrationIsAllowed, hydrateCloudState, indexedDbIsAvailable, summarizeLocalData, syncLocalState, type CloudCapability, type CloudDataStatus, type CloudImportReport, type CloudSyncTelemetry } from "@/lib/cloud-sync";
+import { publishPersistenceDurability } from "@/lib/persistence-durability";
 import type { AppState } from "@/lib/types";
 
 function userLabel(user: User) {
@@ -164,10 +165,15 @@ export function AccountSettingsPanel({ state, onHydrate, onExportBackup, compact
 
   async function clearLocalDeviceData() {
     if (clearLocalConfirmation !== "CLEAR LOCAL") return;
-    if (user) await clearCloudMutations(user.id);
-    window.localStorage.removeItem("tcc-state-v1");
-    window.localStorage.removeItem("tcc-workout-cursor-v1");
-    window.location.reload();
+    try {
+      if (user) await clearCloudMutations(user.id);
+      window.localStorage.removeItem("tcc-state-v1");
+      window.localStorage.removeItem("tcc-workout-cursor-v1");
+      window.location.reload();
+    } catch (error) {
+      publishPersistenceDurability("degraded", "Local TCC data could not be cleared safely.");
+      setMessage(error instanceof Error ? error.message : "Local TCC data could not be cleared safely.");
+    }
   }
 
   if (compact) {

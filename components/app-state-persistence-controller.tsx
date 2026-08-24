@@ -10,6 +10,7 @@ import {
   type WorkoutCursor
 } from "@/lib/app-state-persistence";
 import type { AppState } from "@/lib/types";
+import { publishPersistenceDurability } from "@/lib/persistence-durability";
 
 type BrowserStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -49,19 +50,29 @@ export function useAppStatePersistence({
     if (hydrated.current) return;
     hydrated.current = true;
 
-    const restored = hydrateStoredAppState(window.localStorage.getItem(appStateStorageKeys.state), normaliseRef.current);
+    let storedState: string | null = null;
+    try {
+      storedState = window.localStorage.getItem(appStateStorageKeys.state);
+    } catch (error) {
+      publishPersistenceDurability("degraded", "Local storage is unavailable.");
+      throw error;
+    }
+    const restored = hydrateStoredAppState(storedState, normaliseRef.current);
     if (restored) {
       const serialised = serialisePersistedAppState(restored);
       // A migrated payload is deliberately written once; an unchanged canonical
       // payload establishes the baseline without a redundant storage write.
-      lastPersisted.current = window.localStorage.getItem(appStateStorageKeys.state) === serialised ? serialised : undefined;
+      lastPersisted.current = storedState === serialised ? serialised : undefined;
       hydrateRef.current(restored);
     }
 
-    const cursorValue = window.localStorage.getItem(appStateStorageKeys.workoutCursor);
+    let cursorValue: string | null = null;
+    try { cursorValue = window.localStorage.getItem(appStateStorageKeys.workoutCursor); } catch { /* optional cursor */ }
     const cursor = parseWorkoutCursor(cursorValue, today);
     if (cursor) restoreCursorRef.current(cursor);
-    else if (cursorValue) window.localStorage.removeItem(appStateStorageKeys.workoutCursor);
+    else if (cursorValue) {
+      try { window.localStorage.removeItem(appStateStorageKeys.workoutCursor); } catch { /* optional cursor */ }
+    }
 
     setHasHydratedLocalState(true);
   }, [today]);
@@ -73,14 +84,17 @@ export function useAppStatePersistence({
     try {
       window.localStorage.setItem(appStateStorageKeys.state, serialised);
       lastPersisted.current = serialised;
+      publishPersistenceDurability("saved");
     } catch {
-      // Local storage quota must not prevent the hydrated in-memory state from rendering.
+      publishPersistenceDurability("degraded", "This change is not safely saved locally.");
     }
   }, [cloudIsolated, hasHydratedLocalState, state]);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.storageArea !== window.localStorage || cloudIsolated) return;
+      let localStorage: Storage;
+      try { localStorage = window.localStorage; } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); return; }
+      if (event.storageArea !== localStorage || cloudIsolated) return;
       if (event.key === appStateStorageKeys.state && event.newValue) {
         const restored = hydrateStoredAppState(event.newValue, normaliseRef.current);
         if (!restored) return;
@@ -101,20 +115,27 @@ export function useAppStatePersistence({
       const serialised = serialisePersistedAppState(next);
       window.localStorage.setItem(appStateStorageKeys.state, serialised);
       lastPersisted.current = serialised;
+      publishPersistenceDurability("saved");
       return true;
     } catch {
+      publishPersistenceDurability("degraded", "This change is not safely saved locally.");
       return false;
     }
   }, []);
 
   const saveWorkoutCursor = useCallback((cursor: WorkoutCursor) => {
     if (!hasHydratedLocalState) return;
-    window.localStorage.setItem(appStateStorageKeys.workoutCursor, JSON.stringify(cursor));
+    try { window.localStorage.setItem(appStateStorageKeys.workoutCursor, JSON.stringify(cursor)); } catch { /* optional cursor */ }
   }, [hasHydratedLocalState]);
 
-  const clearPersistedState = useCallback((storage: BrowserStorage = window.localStorage) => {
-    storage.removeItem(appStateStorageKeys.state);
-    storage.removeItem(appStateStorageKeys.workoutCursor);
+  const clearPersistedState = useCallback((storage?: BrowserStorage) => {
+    try {
+      const target = storage || window.localStorage;
+      target.removeItem(appStateStorageKeys.state);
+      target.removeItem(appStateStorageKeys.workoutCursor);
+    } catch {
+      publishPersistenceDurability("degraded", "Local data could not be cleared safely.");
+    }
     lastPersisted.current = undefined;
   }, []);
 
