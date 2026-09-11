@@ -46,7 +46,7 @@ jobs:
       - name: Dependency audit
         run: npm audit --omit=dev --audit-level=high
 
-  browser:
+  browser-chromium:
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -65,15 +65,41 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser smoke and accessibility
         run: npm run test:e2e
+      - name: Upload Chromium failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-chromium-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  browser-webkit:
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: true
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
       - name: Install WebKit
         run: npx playwright install --with-deps webkit
       - name: WebKit CORE compatibility
         run: npm run test:e2e:webkit
-      - name: Upload browser failure artifacts
+      - name: Upload WebKit failure artifacts
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-artifacts
+          name: playwright-webkit-artifacts
           path: |
             playwright-report/
             test-results/

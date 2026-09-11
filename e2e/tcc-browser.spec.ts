@@ -153,6 +153,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
   });
 
   test("Done records the first exercise when randomUUID is unavailable", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-08-24T08:00:00.000Z") });
     await page.addInitScript(() => {
       Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true });
     });
@@ -175,6 +176,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     const after = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
     const session = after.sessions.find((item: { templateId: string; results: unknown[] }) => item.templateId === "e2e-monday" && item.results.length === 1);
     expect(session?.results).toHaveLength(1);
+    expect(session?.results[0]?.status).toBe("done");
     expect(after.progression["e2e-bench-press-monday"]?.outcomeHistory).toHaveLength(1);
     expect(after.sessions.length).toBe(before.sessions.length + 1);
   });
@@ -276,15 +278,16 @@ test.describe("TCC browser smoke and responsive quality", () => {
   });
 
   test("Fail records work and reuses the session when randomUUID is unavailable", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-08-28T08:00:00.000Z") });
     await page.addInitScript(() => {
       Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true });
     });
     const twoExerciseState = structuredClone(establishedState);
-    const monday = twoExerciseState.templates.find((template) => template.id === "e2e-monday");
-    if (!monday) throw new Error("The Fail regression fixture needs a Monday template.");
-    monday.exercises = [
-      ...monday.exercises,
-      { ...monday.exercises[0], id: "e2e-bench-press-monday-second", name: "Second Bench Press" }
+    const friday = twoExerciseState.templates.find((template) => template.id === "e2e-friday");
+    if (!friday) throw new Error("The Fail regression fixture needs a Friday template.");
+    friday.exercises = [
+      ...friday.exercises,
+      { ...friday.exercises[0], id: "e2e-bench-press-friday-second", name: "Second Bench Press" }
     ];
     await installBrowserFixture(page, twoExerciseState);
     await page.goto("/");
@@ -292,11 +295,12 @@ test.describe("TCC browser smoke and responsive quality", () => {
     const before = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
     await page.getByRole("button", { name: "Fail", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Second Bench Press", exact: true })).toBeVisible();
+    await expect(page.getByText("Something needs another try", { exact: true })).toHaveCount(0);
     await page.waitForTimeout(300);
     await page.getByRole("button", { name: "Done", exact: true }).click();
 
     const after = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
-    const newSessions = after.sessions.filter((item: { templateId: string; date: string }) => item.templateId === "e2e-monday" && item.date !== "2026-07-27");
+    const newSessions = after.sessions.filter((item: { templateId: string; date: string }) => item.templateId === "e2e-friday" && item.date === "2026-08-28");
     expect(newSessions).toHaveLength(1);
     expect(new Set(newSessions.map((item: { id: string }) => item.id)).size).toBe(1);
     expect(newSessions[0].results).toHaveLength(2);
