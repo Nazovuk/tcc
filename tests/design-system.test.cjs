@@ -33,7 +33,7 @@ assert.match(dialog, /onPointerDown/, "ResponsiveDialog handles pointer-safe bac
 assert.match(chart, /tcc-metric/, "Strength metrics use the shared metric architecture");
 assert.match(chart, /strengthTooltipPlacement/, "chart tooltip behaviour remains specialised and accessible");
 assert.match(chart, /tcc-dashboard-width/, "Progress has an intentional responsive dashboard width");
-assert.match(chart, /lg:grid-cols-3/, "Progress overview uses desktop dashboard columns without changing data logic");
+assert.match(chart, /max-w-5xl[\s\S]*lg:grid-cols-\[minmax\(0,1\.55fr\)_minmax\(18rem,0\.85fr\)\]/, "Progress overview uses a bounded desktop CORE and AI hierarchy without changing data logic");
 assert.match(measurements, /tcc-card/, "Measurement History uses the shared card surface");
 assert.match(measurements, /tcc-row/, "Measurement History uses the shared interactive-row surface");
 assert.match(account, /rounded-md border border-white\/10 bg-white\/\[0\.045\]/, "Account, Cloud and Health use one restrained grouped surface");

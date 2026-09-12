@@ -101,9 +101,9 @@ export function VisualProgressManagementSummary({ state, onManage }: { state: Ap
   const photoCheckIns = canonicalBodyCheckIns(state).filter((checkIn) => visualPhotoCount(checkIn) > 0);
   const latest = photoCheckIns.at(-1);
   const latestViews = latest ? visualPhotoViews(latest).map((view) => labels[view]) : [];
-  return <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
+  return <section className="border-y border-white/10 py-4 md:border md:bg-white/[0.035] md:p-4">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-lg font-bold">Progress photos</h3><p className="mt-1 text-sm text-white/60">Manage private photos attached to your body check-ins.</p></div><span className="rounded-full border border-aqua/25 bg-aqua/10 px-2 py-1 text-xs text-aqua">Private photos</span></div>
-    {latest ? <div className="mt-4 rounded-md bg-night/55 p-4"><div className="flex flex-wrap items-baseline justify-between gap-2"><p className="font-semibold">{photoCheckIns.length} photo check-in{photoCheckIns.length === 1 ? "" : "s"}</p><p className="text-sm text-white/60">Latest: {latest.date}</p></div>{latestViews.length ? <p className="mt-2 text-sm text-white/60">Views: {latestViews.join(" · ")}</p> : null}</div> : <div className="mt-4 rounded-md border border-dashed border-white/15 p-4"><p className="font-semibold">No progress photos yet.</p><p className="mt-1 text-sm text-white/55">Add Front, Side or Back photos to a check-in.</p></div>}
+    {latest ? <div className="mt-3 border-l-2 border-aqua/35 pl-3"><div className="flex flex-wrap items-baseline justify-between gap-2"><p className="font-semibold">{photoCheckIns.length} photo check-in{photoCheckIns.length === 1 ? "" : "s"}</p><p className="text-sm text-white/60">Latest: {latest.date}</p></div>{latestViews.length ? <p className="mt-1 text-sm text-white/60">Views: {latestViews.join(" · ")}</p> : null}</div> : <div className="mt-3 border-l-2 border-white/15 pl-3"><p className="font-semibold">No progress photos yet.</p><p className="mt-1 text-sm text-white/55">Add Front, Side or Back photos to a check-in.</p></div>}
     <button type="button" onClick={onManage} className="tcc-btn tcc-btn-secondary tcc-focus mt-4 h-11">Manage progress photos</button>
   </section>;
 }

@@ -48,6 +48,42 @@ const fourWeekSessions = ["2026-06-29", "2026-07-06", "2026-07-13", "2026-07-20"
 assert.equal(programmeConsistencyOverview({ ...base, sessions: fourWeekSessions }, new Date(2026, 6, 30, 12)).fourWeekPercentage, 20, "four completed weeks aggregate required-workout completion without counting optional sessions");
 
 {
+  const historicalDates = ["2026-07-20", "2026-07-21", "2026-07-23", "2026-07-24", "2026-07-25"];
+  const historicalTemplates = ["upper-strength", "arms-delts-pump", "lower-strength", "upper-hypertrophy", "saturday-optional"];
+  const completed = historicalDates.map((date, index) => ({ id: `historical-${index}`, templateId: historicalTemplates[index], date, completed: true, readiness: {}, results: [] }));
+  const statusFor = (sessions) => programmeConsistencyOverview({ ...base, sessions }, new Date(2026, 6, 27, 12)).weeks.find((week) => week.start === "2026-07-20");
+  assert.deepEqual(
+    [statusFor(completed).completedRequired, statusFor(completed).scheduledRequired, statusFor(completed).percentage, statusFor(completed).status],
+    [5, 5, 100, "Complete"],
+    "a fully completed historical week remains Complete"
+  );
+  assert.deepEqual(
+    [statusFor(completed.slice(0, 4)).completedRequired, statusFor(completed.slice(0, 4)).scheduledRequired, statusFor(completed.slice(0, 4)).percentage, statusFor(completed.slice(0, 4)).status],
+    [4, 5, 80, "Partial"],
+    "a four-of-five historical week is truthfully labelled Partial"
+  );
+  assert.deepEqual(
+    [statusFor(completed.slice(0, 3)).completedRequired, statusFor(completed.slice(0, 3)).scheduledRequired, statusFor(completed.slice(0, 3)).percentage, statusFor(completed.slice(0, 3)).status],
+    [3, 5, 60, "Partial"],
+    "a three-of-five historical week is truthfully labelled Partial"
+  );
+  assert.deepEqual(
+    [statusFor([]).completedRequired, statusFor([]).scheduledRequired, statusFor([]).percentage, statusFor([]).status],
+    [0, 5, 0, "Missed"],
+    "a zero-of-five historical week is truthfully labelled Missed"
+  );
+  const resultBearingIncomplete = { ...completed[3], completed: false, results: [{ exerciseId: "bench-press", status: "done" }] };
+  const incomplete = statusFor([...completed.slice(0, 3), resultBearingIncomplete]);
+  assert.deepEqual(
+    [incomplete.completedRequired, incomplete.scheduledRequired, incomplete.status],
+    [3, 5, "Partial"],
+    "result-bearing incomplete sessions remain activity rather than completed Consistency occurrences"
+  );
+  const extraRestDaySession = { ...completed[3], id: "extra-rest-day", date: "2026-07-22", completed: true };
+  assert.equal(statusFor([...completed.slice(0, 3), extraRestDaySession]).completedRequired, 3, "extra sessions on authored rest days do not repair a required occurrence");
+}
+
+{
   const futureProgramme = { ...base.programmes[0], id: "future", startDate: "2026-08-10" };
   const future = programmeConsistencyOverview({ ...base, programmes: [futureProgramme], activeProgrammeId: futureProgramme.id }, new Date(2026, 7, 5, 12));
   assert.equal(future.hasStarted, false, "future programme consistency remains semantically unavailable");
@@ -142,6 +178,13 @@ const attentionStrength = strengthOverview({ ...base, sessions: [
 assert.equal(attentionStrength.attention, 1, "Needs Attention classification remains unchanged for a canonical retry state");
 assert.equal(attentionStrength.attentionExample.name, "Bench Press", "Strength overview exposes one factual attention example without changing counts");
 assert.equal(attentionStrength.attentionExample.actionability.kind, "target-reduced", "attention context uses the persisted repeated-failure reason");
+const plannedDeloadStrength = strengthOverview({ ...base, sessions: [
+  { id: "deload-one", templateId: "upper-strength", date: "2026-07-06", completed: true, readiness: {}, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-07-06T12:00:00.000Z", targetWeightKg: 72.5, completedWeightKg: 72.5, nextWeightKg: 72.5, calories: 1 }] },
+  { id: "deload-two", templateId: "upper-strength", date: "2026-07-13", completed: true, readiness: {}, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-07-13T12:00:00.000Z", targetWeightKg: 70, completedWeightKg: 70, nextWeightKg: 70, calories: 1 }] }
+], progression: { [bench.id]: { deloadUntilDate: "2026-08-01", outcomeHistory: [] } } }, workoutTemplates, "2026-07-30");
+assert.equal(plannedDeloadStrength.attention, 0, "an intentional active deload is not presented as adverse attention");
+assert.equal(plannedDeloadStrength.holding, 1, "an intentional active deload remains visible as planned holding context");
+assert.equal(plannedDeloadStrength.plannedDeloadExample.name, "Bench Press", "Strength overview exposes planned deload context without changing history");
 const inactiveProgramme = { id: "inactive-programme", name: "Inactive Programme", createdAt: "2026-06-01T00:00:00.000Z", updatedAt: "2026-06-01T00:00:00.000Z", version: 1, archived: false, templates: [] };
 const crossProgrammeState = { ...base, programmes: [...base.programmes, inactiveProgramme], sessions: [
   { id: "strength-one", templateId: "upper-strength", date: "2026-07-06", completed: true, readiness: {}, results: [{ exerciseId: bench.id, exerciseName: bench.name, status: "done", completedAt: "2026-07-06T12:00:00.000Z", targetWeightKg: 70, completedWeightKg: 70, nextWeightKg: 70, calories: 1 }] },
@@ -202,6 +245,8 @@ assert.match(dashboard, /Manage in Body/, "recent check-ins route users to the B
 assert.match(dashboard, /<details key=\{record\.id\}/, "recent check-ins expose concise expandable details");
 assert.match(dashboard, /onSetVisualBaseline/, "Progress and Body share the canonical visual baseline selector");
 assert.match(dashboard, /Training activity/, "Consistency includes the compact training activity disclosure");
+assert.match(dashboard, /week\.status === "Partial"/, "historical partial weeks use a neutral truthful status branch");
+assert.match(dashboard, /week\.status === "Missed"/, "zero-completion historical weeks retain a distinct missed status branch");
 assert.match(dashboard, /12 weeks/, "training activity is bounded to twelve weeks");
 assert.match(dashboard, /month !== previousMonth/, "training activity suppresses repeated adjacent month labels without changing dates");
 assert.match(dashboard, /formatDate\(day\.date\)/, "training activity cells expose date and activity context");

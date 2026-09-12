@@ -580,6 +580,9 @@ test.describe("TCC browser smoke and responsive quality", () => {
       await page.getByRole("button", { name: "Progress", exact: true }).click();
       await page.getByRole("tab", { name: "Consistency" }).click();
 
+      await expect(page.getByText(/Partial · \d+%/).first()).toBeVisible();
+      await expect(page.getByText(/Missed · 0%/).first()).toBeVisible();
+
       const activity = page.getByTestId("training-activity-disclosure");
       await expect(activity.getByText("Training activity", { exact: true })).toBeVisible();
       await expect(activity.getByRole("group", { name: "Training activity calendar" })).toBeHidden();
@@ -1241,7 +1244,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
     }
   });
 
-  test("Progress overview keeps CORE cards equal and AI compact across mobile and desktop", async ({ page }) => {
+  test("Progress overview keeps CORE entries primary and AI compact across mobile and desktop", async ({ page }) => {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(viewport);
       await installBrowserFixture(page, establishedStateWithCoachReport());

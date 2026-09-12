@@ -71,7 +71,7 @@ assert.match(migration, /bodyGoal: validBodyGoal/, "older local state receives a
 const weightsRoute = require("node:fs").readFileSync("app/api/google-health/weights/route.ts", "utf8");
 assert.match(weightsRoute, /date: localDate/, "weight API exposes the canonical date field used by the merge helper");
 const bodyUi = require("node:fs").readFileSync("components/body-weight-progress.tsx", "utf8");
-assert.match(bodyUi, /grid-cols-2 gap-2 sm:grid-cols-4/, "Body Progress uses a mobile 2x2 and wide four-column layout");
+assert.match(bodyUi, /grid-cols-2 gap-px overflow-hidden rounded-md bg-white\/10 sm:grid-cols-4/, "Body Progress uses one coherent mobile 2x2 and wide four-column metric strip");
 assert.match(bodyUi, /tcc-google-health-sync/, "Body Progress refetches after Google Health sync");
 const todayUi = require("node:fs").readFileSync("components/today-health-summary.tsx", "utf8");
 assert.match(todayUi, /measuredAt/, "Today weight displays the observed timestamp");

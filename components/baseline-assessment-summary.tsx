@@ -55,7 +55,7 @@ export function BaselineAssessmentSummary({ state, onOpenEditor }: { state: AppS
   ].filter((entry): entry is [string, string] => entry[1] !== undefined);
 
   return (
-    <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4">
+    <section className="border-y border-white/10 py-4 md:border md:bg-white/[0.035] md:p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-bold">Baseline Assessment</h3>
@@ -65,9 +65,9 @@ export function BaselineAssessmentSummary({ state, onOpenEditor }: { state: AppS
       </div>
       {initialAssessmentNeedsDateConfirmation(state) ? <p className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-white/70">Confirm the date these starting measurements were taken.</p> : null}
       {measurements.length > 0 ? (
-        <div className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-          {measurements.map(([label, value]) => <div key={label} className="rounded-md bg-night/55 p-3"><p className="text-xs text-white/55">{label}</p><p className="mt-1 font-bold">{value}</p></div>)}
-        </div>
+        <dl className="mt-3 grid grid-cols-2 gap-x-5 text-sm">
+          {measurements.map(([label, value]) => <div key={label} className="border-t border-white/10 py-2.5"><dt className="text-xs text-white/55">{label}</dt><dd className="mt-1 font-bold">{value}</dd></div>)}
+        </dl>
       ) : (
         <p className="mt-3 text-sm text-white/60">No valid baseline measurements are available.</p>
       )}
