@@ -769,14 +769,10 @@ export default function Home() {
       </header>
 
       {activeTab === "today" && (
-        <section className="tcc-reading-width space-y-4 pt-4 pb-40">
+        <section className="today-performance tcc-reading-width space-y-4 pt-4 pb-40">
           {activeProgramme(state) ? <TodayWeekStrip days={weekStrip} selectedDate={viewedDateIso} onSelectDate={selectViewedDate} onShiftWeek={(amount) => selectViewedDate(addLocalDays(viewedDateIso, amount))} /> : null}
-          <TodayHealthSummary state={state} date={viewedDateIso} isFuture={viewedMode === "future"} />
-          <AICoachTodayCard
-            report={coachProjection.kind === "current" ? coachProjection.report : undefined}
-            showRefreshStatus={coachProjection.kind === "stale"}
-            onOpen={() => setActiveTab("dashboard")}
-          />
+          <div className="today-workspace">
+          <div className="today-execution">
           {viewedOccurrence.kind === "moved-away" ? (
             <MovedAwayCard sourceDate={viewedOccurrence.sourceDate} targetDate={viewedOccurrence.targetDate} template={viewedOccurrence.template} />
           ) : !viewedTemplate ? (
@@ -797,20 +793,22 @@ export default function Home() {
                 viewingMode={viewedMode}
                 movedFrom={viewedOccurrence.kind === "moved-in" ? viewedOccurrence.sourceDate : undefined}
               />
-              <button
-                onClick={undoLastAction}
-                disabled={!canUndoLastAction}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-white/[0.08] text-sm font-bold text-white disabled:opacity-35"
-              >
-                <Undo2 size={17} />
-                Undo Last
-              </button>
+              <div className="today-exercise-tools">
+                <ProgressPills template={viewedTemplate} completedIds={completedIds} activeIndex={activeIndex} setActiveIndex={(index) => { setRestTimer(null); setActiveIndex(index); }} />
+                <button
+                  onClick={undoLastAction}
+                  disabled={!canUndoLastAction}
+                  className="today-undo flex h-12 items-center justify-center gap-2 rounded-lg bg-white/[0.08] text-sm font-bold text-white disabled:opacity-35"
+                >
+                  <Undo2 size={17} />
+                  Undo Last
+                </button>
+              </div>
               {workoutResultNotice && (
                 <p role="status" className="rounded-lg border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">
                   {workoutResultNotice.exerciseName}: {workoutResultNotice.status === "done" ? "Done" : "Fail"} logged.{workoutResultNotice.advanced ? " Moving to the next exercise." : " Workout complete."}
                 </p>
               )}
-              <ProgressPills template={viewedTemplate} completedIds={completedIds} activeIndex={activeIndex} setActiveIndex={(index) => { setRestTimer(null); setActiveIndex(index); }} />
               {activeExercise ? (
                 <ExerciseCard
                   exercise={activeExercise}
@@ -837,6 +835,16 @@ export default function Home() {
               {viewedSession?.completed && <WorkoutSummary template={viewedTemplate} session={viewedSession} unit={state.userProfile?.preferredWeightUnit || "kg"} trainingMode={activeTrainingMode} />}
             </>
           )}
+          </div>
+          <aside className="today-context" aria-label="Daily context">
+            <TodayHealthSummary state={state} date={viewedDateIso} isFuture={viewedMode === "future"} />
+            <AICoachTodayCard
+              report={coachProjection.kind === "current" ? coachProjection.report : undefined}
+              showRefreshStatus={coachProjection.kind === "stale"}
+              onOpen={() => setActiveTab("dashboard")}
+            />
+          </aside>
+          </div>
         </section>
       )}
 
@@ -1124,7 +1132,7 @@ function WorkoutHeader({
   }).format(date);
 
   return (
-    <div className="rounded-lg border border-white/10 bg-iron p-4 shadow-glow">
+    <div className="today-workout-header rounded-lg border border-white/10 bg-iron p-4 shadow-glow">
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-sm text-aqua">{template.day.toUpperCase()} · {displayDate}</p>
@@ -1257,8 +1265,8 @@ function ExerciseCard({
   const restComplete = Boolean(restTimer && isRestTimerComplete(restTimer, restTimerNow));
 
   return (
-    <div className={`rounded-lg border bg-graphite p-4 ${completed ? "border-moss/50" : "border-white/10"}`}>
-      <div className="mb-4 flex gap-3">
+    <div className={`today-exercise rounded-lg border bg-graphite p-4 ${completed ? "border-moss/50" : "border-white/10"}`}>
+      <div className="today-exercise-identity mb-4 flex gap-3">
         <button
           type="button"
           onClick={onOpenMedia}
@@ -1283,17 +1291,17 @@ function ExerciseCard({
         </div>
       </div>
       {lastPerformance && (
-        <div className="mb-3 rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-sm text-white/75">
+        <div className="today-last-time mb-3 rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-sm text-white/75">
           <span className="font-bold text-aqua">{lastWorkoutContext(exercise, lastPerformance, unit)}</span>
         </div>
       )}
       {deloadApplied && (
-        <div className="mb-3 rounded-lg border border-aqua/30 bg-aqua/10 p-3 text-sm text-cyan-50">
+        <div className="today-deload mb-3 rounded-lg border border-aqua/30 bg-aqua/10 p-3 text-sm text-cyan-50">
           Deload active: displaying reduced sets/load and holding progression steady today.
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-2 text-sm">
+      <div className="today-targets grid grid-cols-3 gap-2 text-sm">
         <div className="rounded-lg bg-night/55 p-3">
           <p className="text-xs text-white/55">Target weight</p>
           {trainingMode === "manual" && isWeightProgressionEligible(exercise) ? (
@@ -1302,16 +1310,16 @@ function ExerciseCard({
               <strong className="text-center text-sm">{targetLabel}</strong>
               <button type="button" onClick={() => onAdjustTarget("increase")} className="flex h-9 w-9 items-center justify-center rounded-md bg-white/[0.09] text-aqua focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua" aria-label={`Increase ${exercise.name} target weight`}><Plus size={16} /></button>
             </div>
-          ) : <strong className="mt-1 block text-sm">{targetLabel}</strong>}
+          ) : <strong className={`mt-1 block text-sm ${targetLabel === "Bodyweight" ? "today-bodyweight" : ""}`}>{targetLabel}</strong>}
         </div>
         <TargetBox label="Sets" value={`${displaySets}`} />
         <TargetBox label="Reps" value={exercise.targetReps} />
       </div>
-      <div className="mt-3 rounded-lg bg-white/[0.05] px-3 py-2 text-xs text-white/70">
+      <div className="today-status mt-3 rounded-lg bg-white/[0.05] px-3 py-2 text-xs text-white/70">
         {completed && result?.progressionNote ? result.progressionNote : statusText}
       </div>
       {targetReason && (
-        <p className="mt-2 text-xs text-white/60"><span className="font-semibold text-aqua">Why this target:</span> {targetReason}</p>
+        <p className="today-reason mt-2 text-xs text-white/60"><span className="font-semibold text-aqua">Why this target:</span> {targetReason}</p>
       )}
 
       {restDuration && restTimerEnabled ? (
