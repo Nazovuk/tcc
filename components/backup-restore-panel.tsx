@@ -49,7 +49,7 @@ export function BackupRestorePanel({ state, normalize, onReplace }: { state: App
   const preview = preparation?.ok ? preparation.preview : undefined;
   const meaningfulData = state.sessions.length > 0 || canonicalBodyCheckIns(state).length > 0 || state.programmes.length > 0;
 
-  return <section className="rounded-lg border border-white/10 bg-white/[0.06] p-4" aria-labelledby="backup-restore-heading">
+  return <section className="border-t border-white/10 pt-4" aria-labelledby="backup-restore-heading">
     <h3 id="backup-restore-heading" className="font-bold">Backup and restore</h3>
     <p className="mt-1 text-sm text-white/60">Export a recovery copy or preview a backup before replacing local TCC data.</p>
     {step === "input" ? <div className="mt-4 space-y-3"><label className="block text-sm font-semibold">Paste JSON backup<textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Paste JSON backup to validate" className="mt-2 min-h-28 w-full rounded-md border border-white/10 bg-night/55 p-3 text-sm font-normal outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua" /></label>{preparation && !preparation.ok ? <div role="alert" className="rounded-md border border-ember/35 bg-ember/10 p-3 text-sm text-ember">{preparation.errors.map((item) => <p key={item}>{item}</p>)}</div> : null}{preparation?.warnings.length ? <Warnings warnings={preparation.warnings} /> : null}<button type="button" onClick={validate} disabled={!text.trim()} className="h-11 w-full rounded-md bg-aqua px-4 text-sm font-bold text-night disabled:opacity-40">Validate backup</button></div> : null}

@@ -684,17 +684,19 @@ function FullReportDialog({
   onDeleteReport?: (reportId: string) => void;
   onClose: () => void;
 }) {
+  const providerLabel = report.provider === "openai" ? "OpenAI" : report.provider === "gemini" ? "Google Gemini" : "AI provider";
+  const provenance = `${providerLabel}${report.model ? ` · ${report.model}` : ""} · generated ${new Date(report.generatedAt).toLocaleString()}`;
   const historyDisclosure = history.length > 1 ? (
-    <details className="rounded-lg border border-white/10 bg-white/[0.04] p-4">
-      <summary className="cursor-pointer font-bold">Report history · {history.length} reports</summary>
-      <div className="space-y-2">
+    <details className="rounded-md border border-white/10 bg-white/[0.025] px-3 py-2">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center font-bold [&::-webkit-details-marker]:hidden">Report history · {history.length} reports</summary>
+      <div className="divide-y divide-white/10 border-t border-white/10">
         {[...history].sort((a, b) => b.generatedAt.localeCompare(a.generatedAt)).map((item) => (
-          <div key={item.id} className="flex items-center justify-between gap-3 rounded-md bg-night/60 p-3">
-            <button type="button" onClick={() => onSelectReport?.(item)} className="min-w-0 flex-1 text-left">
-              <p className="truncate text-sm font-semibold">{item.overallStatus}</p>
-              <p className="mt-1 text-xs text-white/45">{item.periodStart} to {item.periodEnd}</p>
+          <div key={item.id} className="flex min-h-14 items-center justify-between gap-3 py-2">
+            <button type="button" onClick={() => onSelectReport?.(item)} className="tcc-focus min-w-0 flex-1 rounded-sm text-left">
+              <p className="truncate text-sm font-semibold">{item.overallStatus}{item.id === report.id ? <span className="ml-2 text-xs font-normal text-aqua">Viewing</span> : null}</p>
+              <p className="mt-0.5 text-xs text-white/55">{item.periodStart} to {item.periodEnd} · {item.provider === "openai" ? "OpenAI" : item.provider === "gemini" ? "Google Gemini" : "AI provider"}</p>
             </button>
-            <button type="button" onClick={() => onDeleteReport?.(item.id)} aria-label={`Delete report from ${item.periodEnd}`} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-white/[0.07] text-white/65"><Trash2 size={16} /></button>
+            <button type="button" onClick={() => onDeleteReport?.(item.id)} aria-label={`Delete report from ${item.periodEnd}`} className="tcc-focus flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-white/55 hover:bg-white/[0.07]"><Trash2 size={16} /></button>
           </div>
         ))}
       </div>
@@ -704,13 +706,14 @@ function FullReportDialog({
   if ((report.schemaVersion || 2) >= 4) {
     return (
       <ResponsiveDialog title="AI Coach report" description={`${report.periodStart} to ${report.periodEnd} · ${explainAICoachConfidence(report)}`} onClose={onClose} footer={reportFooter}>
-        <div className="space-y-5">
-          <section className={`rounded-md border p-4 ${statusTone(report.overallStatus)}`}>
-            <p className="font-bold">{report.overallStatus}</p>
-            <p className="mt-2 text-sm text-white/85">{reportSummary(report)}</p>
+        <div className="space-y-4">
+          <section className={`border-l-2 py-1 pl-3 ${statusTone(report.overallStatus)}`}>
+            <h3 className="text-lg font-bold text-white">{report.overallStatus}</h3>
+            <p className="mt-1.5 text-sm leading-6 text-white/80">{reportSummary(report)}</p>
+            <p className="mt-2 text-xs text-white/55">{provenance}</p>
           </section>
-          {report.findings?.length ? <section><h3 className="font-bold">Top findings</h3><div className="mt-2 space-y-2">{report.findings.map((item) => <div key={`${item.title}-${item.statement}`} className="rounded-md bg-white/[0.06] p-3"><p className="font-semibold">{item.title}</p><p className="mt-1 text-sm text-white/70">{item.statement}</p></div>)}</div></section> : null}
-          <section><h3 className="font-bold">Priority actions</h3><div className="mt-2 space-y-2">{reportActions(report).map((item, index) => <div key={`${item.priority}-${item.action}-${index}`} className="rounded-md bg-night/60 p-3"><p className="text-xs font-bold text-aqua">{item.priority}</p><p className="mt-1 font-semibold">{item.action}</p><p className="mt-1 text-sm text-white/65">{item.reason}</p></div>)}</div></section>
+          {report.findings?.length ? <section className="border-t border-white/10 pt-4"><h3 className="font-bold">Top findings</h3><div className="mt-2 divide-y divide-white/10">{report.findings.map((item) => <div key={`${item.title}-${item.statement}`} className="py-3 first:pt-1"><p className="font-semibold">{item.title}</p><p className="mt-1 text-sm leading-6 text-white/70">{item.statement}</p></div>)}</div></section> : null}
+          <section className="border-t border-white/10 pt-4"><h3 className="font-bold">Priority actions</h3><div className="mt-2 divide-y divide-white/10">{reportActions(report).map((item, index) => <div key={`${item.priority}-${item.action}-${index}`} className="py-3 first:pt-1"><p className="text-xs font-bold text-aqua">{item.priority}</p><p className="mt-1 font-semibold">{item.action}</p><p className="mt-1 text-sm leading-6 text-white/65">{item.reason}</p></div>)}</div></section>
           {report.dataCoverage?.length ? <ReportListSection title="Data coverage" items={report.dataCoverage} defaultOpen={false} /> : null}
           {report.limitations?.length ? <ReportListSection title="Limitations" items={report.limitations} defaultOpen={false} /> : null}
           {historyDisclosure}
@@ -1009,16 +1012,19 @@ export function AICoachSettingsPanel({
   }
 
   return (
-    <div className="rounded-lg border border-aqua/20 bg-aqua/10 p-4">
-      <div className="flex items-center gap-2">
-        <ShieldCheck size={19} className="text-aqua" />
-        <h3 className="font-bold text-aqua">AI Coach privacy</h3>
-      </div>
-      <p className="mt-2 text-sm text-white/60">
-        Selected information is sent to the configured AI provider only when you run an analysis and confirm consent.
-      </p>
-      <div className="mt-4 space-y-2">
-        <p className="px-1 pt-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Features</p>
+    <div className="space-y-5">
+      <section className="border-b border-white/10 pb-4">
+        <div className="flex items-center gap-2">
+          <ShieldCheck size={18} className="text-aqua" />
+          <h3 className="font-bold text-white">Privacy boundary</h3>
+        </div>
+        <p className="mt-1.5 text-sm leading-6 text-white/60">
+          Selected information is sent to the configured AI provider only when you run an analysis and confirm consent.
+        </p>
+      </section>
+      <section>
+        <p className="px-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Features</p>
+        <div className="mt-2 divide-y divide-white/10 rounded-md border border-white/10 bg-white/[0.025] px-2">
         <PreferenceToggle
           label="AI Coach"
           description="Enable optional in-app analysis"
@@ -1031,7 +1037,11 @@ export function AICoachSettingsPanel({
           checked={Boolean(preferences.visualProgressAIEnabled)}
           onChange={(value) => updatePreference("visualProgressAIEnabled", value)}
         />
-        <p className="px-1 pt-3 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Shared Data &amp; Permissions</p>
+        </div>
+      </section>
+      <section>
+        <p className="px-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Shared data &amp; permissions</p>
+        <div className="mt-2 divide-y divide-white/10 rounded-md border border-white/10 bg-white/[0.025] px-2">
         <PreferenceToggle
           label="Body measurements"
           checked={preferences.includeBodyMeasurements}
@@ -1058,14 +1068,19 @@ export function AICoachSettingsPanel({
           checked={preferences.includeProgressPhotos}
           onChange={(value) => updatePreference("includeProgressPhotos", value)}
         />
-        <p className="px-1 pt-3 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Privacy &amp; History</p>
+        </div>
+      </section>
+      <section>
+        <p className="px-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">History</p>
+        <div className="mt-2 rounded-md border border-white/10 bg-white/[0.025] px-2">
         <PreferenceToggle
           label="Retain AI report history"
           checked={preferences.retainAnalysisHistory}
           onChange={(value) => updatePreference("retainAnalysisHistory", value)}
         />
+        </div>
         {localOnlyReports.length ? (
-          <div className="rounded-md border border-aqua/20 bg-night/55 p-3 text-sm text-white/65">
+          <div className="mt-2 rounded-md border border-aqua/20 bg-night/55 p-3 text-sm text-white/65">
             <p className="font-semibold text-white">Local report history</p>
             <p className="mt-1">{localOnlyReports.length} report{localOnlyReports.length === 1 ? " is" : "s are"} stored only on this device.</p>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -1075,20 +1090,21 @@ export function AICoachSettingsPanel({
             {historyBackupSha ? <p className="mt-2 break-all text-xs text-white/45">SHA-256 {historyBackupSha}</p> : null}
           </div>
         ) : null}
-      </div>
-      <p className="mt-4 px-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Provider</p>
-      <div className="mt-2 rounded-md bg-night/60 p-3 text-xs text-white/55">
-        <button type="button" onClick={() => setProviderOpen(true)} className="tcc-focus flex min-h-12 w-full items-center justify-between gap-3 text-left"><span><span className="block text-sm font-semibold text-white">AI Provider</span><span className="mt-1 block">{providerName === "gemini" ? "Google Gemini" : "OpenAI"} · {providerReadinessLabel(readiness)}</span><span className="mt-1 block text-xs text-white/50">{preferences.providerMode === "byok" ? "Personal API key" : "TCC AI"}</span><span className="mt-1 block text-xs text-white/50">Visual Progress: {visualModelLabel} · AI Coach: {coachModelLabel}</span>{readiness === "not-configured" ? <span className="mt-1 block text-xs text-white/50">Add your personal API key</span> : null}</span><span className="shrink-0 rounded-full bg-white/10 px-2 py-1 text-xs text-aqua">Configure</span></button>
-        <p className="mt-2 text-xs text-white/50">{state.aiCoach.preferences.providerMode === "byok" ? "Personal API key" : "TCC AI"} · {state.aiCoach.preferences.visualProgressModel || state.aiCoach.preferences.providerModel || "Gemini 3.6 Flash"}</p>
+      </section>
+      <section>
+        <p className="px-1 text-xs font-bold uppercase tracking-[0.12em] text-white/45">Provider</p>
+        <div className="mt-2 rounded-md border border-white/10 bg-white/[0.025] px-3 py-2 text-xs text-white/55">
+        <button type="button" onClick={() => setProviderOpen(true)} className="tcc-focus flex min-h-14 w-full items-center justify-between gap-3 rounded-sm text-left"><span><span className="block text-sm font-semibold text-white">AI Provider</span><span className="mt-0.5 block">{providerName === "gemini" ? "Google Gemini" : "OpenAI"} · {providerReadinessLabel(readiness)}</span><span className="mt-0.5 block text-xs text-white/50">{preferences.providerMode === "byok" ? "Personal API key" : "TCC AI"} · Visual Progress: {visualModelLabel} · AI Coach: {coachModelLabel}</span>{readiness === "not-configured" ? <span className="mt-1 block text-xs text-white/50">Add your personal API key</span> : null}</span><span className="shrink-0 font-semibold text-aqua">Configure</span></button>
         {providerStatus?.managed?.[state.aiCoach.preferences.provider || "gemini"]?.available === false ? <p className="mt-2 rounded-md bg-white/5 p-3 text-xs text-white/60">TCC AI is not available. Use your own API key. TCC AI may be enabled later for selected demo users.</p> : null}
-        <p className="mt-2">API keys are never stored in TCC state, browser storage, or backups.</p>
-      </div>
+        <p className="border-t border-white/10 py-2">API keys are never stored in TCC state, browser storage, or backups.</p>
+        </div>
+      </section>
       {providerOpen ? <AIProviderDialog state={state} providerStatus={providerStatus} setState={setState} onClose={() => setProviderOpen(false)} /> : null}
       <button
         type="button"
         onClick={() => void deleteAllHistory()}
         disabled={historyBusy}
-        className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-white/[0.08] text-sm font-bold text-white"
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-md border border-ember/25 bg-ember/[0.06] text-sm font-bold text-ember"
       >
         <Trash2 size={16} />
         {confirmDelete ? "Confirm delete all AI reports" : "Delete AI analysis history"}
@@ -1204,10 +1220,10 @@ function PreferenceToggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-md bg-night/55 p-3">
+    <label className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-1.5 py-2">
       <span>
         <span className="block text-sm font-semibold">{label}</span>
-        {description ? <span className="mt-1 block text-xs text-white/45">{description}</span> : null}
+        {description ? <span className="mt-1 block text-xs text-white/55">{description}</span> : null}
       </span>
       <input
         type="checkbox"

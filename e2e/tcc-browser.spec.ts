@@ -947,7 +947,8 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await installBrowserFixture(page);
     await page.goto("/");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await expect(page.getByText("Google Gemini · Ready")).toBeVisible();
+    await expect(page.getByText("Google Gemini", { exact: true })).toBeVisible();
+    await expect(page.getByText("Ready", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Progress", exact: true }).click();
 
     await expect(page.getByText("In-app AI analysis requires a separately configured AI API connection.")).toHaveCount(0);
@@ -1214,6 +1215,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
       const limitations = dialog.locator("details").filter({ hasText: "Limitations · 1" });
       await expect(dialog.getByText("Top findings")).toBeVisible();
       await expect(dialog.getByText("Priority actions")).toBeVisible();
+      await expect(dialog.getByText(/Google Gemini · gemini-3\.6-flash · generated/)).toBeVisible();
       await expect(coverage).not.toHaveAttribute("open", "");
       await expect(limitations).not.toHaveAttribute("open", "");
       await expect(dialog.getByText("programme", { exact: true })).toHaveCount(0);
@@ -1347,6 +1349,9 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await installBrowserFixture(page);
     await page.goto("/");
     await page.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByText("Configured", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Available", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Manage", { exact: true })).toHaveCount(0);
     const profile = page.getByRole("button", { name: /Profile/ });
     await profile.click();
     const dialog = page.getByRole("dialog", { name: "Profile" });
