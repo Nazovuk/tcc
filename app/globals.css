@@ -234,3 +234,263 @@ details[open] > .advanced-checkin-summary .advanced-checkin-chevron {
 .scrollbar-none::-webkit-scrollbar {
   display: none;
 }
+
+/* Direction A: flatter performance surfaces and execution-first Today hierarchy. */
+.today-performance {
+  padding-top: 12px;
+  padding-bottom: 24px;
+}
+
+.today-workspace,
+.today-context {
+  display: grid;
+}
+
+.today-workspace {
+  gap: 24px;
+}
+
+.today-execution,
+.today-context {
+  min-width: 0;
+}
+
+.today-context {
+  align-content: start;
+  gap: 16px;
+}
+
+.today-workout-header {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+  box-shadow: none;
+}
+
+.today-workout-header h2 {
+  margin-top: 3px;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.today-workout-header p {
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.today-workout-header > div + div {
+  display: flex;
+  gap: 16px;
+  margin-top: 4px;
+  text-align: left;
+}
+
+.today-workout-header > div + div > div {
+  display: flex;
+  gap: 4px;
+  padding: 0;
+  background: none;
+}
+
+.today-exercise-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0;
+}
+
+.today-exercise-tools > div {
+  gap: 6px;
+  padding: 0;
+}
+
+.today-exercise-tools button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.today-undo {
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0 10px;
+  background: transparent;
+  color: #c4cdc7;
+  font-size: 12px;
+}
+
+.today-exercise {
+  padding: 12px;
+  border-color: #344138;
+  background: #111c17;
+  box-shadow: none;
+}
+
+.today-exercise-identity {
+  margin-bottom: 8px;
+}
+
+.today-exercise-identity > button {
+  width: 56px;
+  height: 56px;
+  border-radius: 6px;
+}
+
+.today-exercise-identity h3 {
+  font-size: 24px;
+  line-height: 1.15;
+}
+
+.today-exercise-identity p:first-child {
+  margin-bottom: 3px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.today-exercise-identity p:last-child {
+  color: #c4cdc7;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.today-last-time,
+.today-deload {
+  margin-bottom: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.today-targets {
+  grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 10px 0;
+  border-block: 1px solid #344138;
+}
+
+.today-targets > div {
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.today-targets strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+.today-targets > div:not(:first-child) strong,
+.today-targets > div:not(:first-child) p:last-child {
+  color: var(--tcc-text-primary);
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.today-targets strong.today-bodyweight {
+  white-space: normal;
+  font-size: 22px;
+}
+
+.today-targets p {
+  color: #b3beb7;
+  font-size: 12px;
+}
+
+.today-targets:has(button) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.today-targets:has(button) > div:first-child {
+  grid-column: 1 / -1;
+}
+
+.today-targets button {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.today-status {
+  margin-top: 8px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: #c4cdc7;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.today-reason {
+  margin-top: 5px;
+  color: #c4cdc7;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.today-exercise [aria-label="Rest timer"] {
+  margin-top: 10px;
+  padding: 0 10px;
+  border-color: #344138;
+  border-radius: 6px;
+  background: #19271f;
+}
+
+.today-exercise [aria-label="Rest timer"] + div {
+  margin-top: 10px;
+}
+
+.today-exercise > details summary,
+.today-performance > section button[aria-label="Previous week"],
+.today-performance > section button[aria-label="Next week"],
+.today-performance > section button[aria-label^="Choose date,"] {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.today-performance > section {
+  padding: 8px;
+}
+
+.today-performance > section > div:first-child {
+  margin-bottom: 4px;
+}
+
+.today-performance > section [aria-current],
+.today-performance > section [aria-pressed] {
+  padding-block: 6px;
+}
+
+.app-dialog-backdrop > [role="dialog"] {
+  max-height: calc(100dvh - max(1rem, env(safe-area-inset-top, 0px)) - max(1rem, env(safe-area-inset-bottom, 0px)));
+}
+
+@media (min-width: 640px) {
+  .app-dialog-backdrop > [role="dialog"] {
+    max-height: min(90dvh, 52rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .today-workspace {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 32px;
+  }
+
+  .today-context {
+    padding-left: 24px;
+    border-left: 1px solid #344138;
+  }
+
+  .today-context [aria-labelledby="today-health-title"] .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
