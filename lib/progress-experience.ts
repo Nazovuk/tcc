@@ -27,6 +27,7 @@ export type StrengthOverview = {
   attention: number;
   strongestImprovement?: { name: string; changeKg: number };
   attentionExample?: { name: string; actionability: StrengthActionability };
+  plannedDeloadExample?: { name: string; actionability: StrengthActionability };
   comparableExercises: number;
 };
 
@@ -41,10 +42,13 @@ export function strengthOverview(state: AppState, templates: WorkoutTemplate[], 
     const changeKg = Number((latest.completedWeightKg - previous.completedWeightKg).toFixed(2));
     const status = strengthStatusForExercise(exercise.canonicalExercise, state.progression[exercise.id], today);
     const actionability = strengthActionabilityForExercise(data, state.progression[exercise.id], today, exercise.trainingMode);
-    if (changeKg > 0) {
+    if (status === "Deload") {
+      summary.holding += 1;
+      if (!summary.plannedDeloadExample) summary.plannedDeloadExample = { name: exercise.name, actionability };
+    } else if (changeKg > 0) {
       summary.improving += 1;
       if (!summary.strongestImprovement || changeKg > summary.strongestImprovement.changeKg) summary.strongestImprovement = { name: exercise.name, changeKg };
-    } else if (changeKg < 0 || status === "Recovery" || status === "Deload" || status === "Plateau Watch") {
+    } else if (changeKg < 0 || status === "Recovery" || status === "Plateau Watch") {
       summary.attention += 1;
       if (!summary.attentionExample) summary.attentionExample = { name: exercise.name, actionability };
     } else {
@@ -54,7 +58,7 @@ export function strengthOverview(state: AppState, templates: WorkoutTemplate[], 
   return summary;
 }
 
-export type ConsistencyWeek = { start: string; end: string; completedRequired: number; scheduledRequired: number; optionalCompleted: number; percentage?: number; status: "Complete" | "In Progress" | "Missed" };
+export type ConsistencyWeek = { start: string; end: string; completedRequired: number; scheduledRequired: number; optionalCompleted: number; percentage?: number; status: "Complete" | "In Progress" | "Partial" | "Missed" };
 export type ConsistencyOverview = { current?: ConsistencyWeek; recentCompletedWeeks: ConsistencyWeek[]; fourWeekPercentage?: number; weeks: ConsistencyWeek[]; hasActiveProgramme: boolean; hasStarted: boolean; programmeStartDate?: string };
 
 function mondayFor(date: Date): Date {
@@ -84,7 +88,13 @@ function weekConsistency(state: AppState, start: string, today: string, programm
   const completedRequired = occurrences.filter((item) => !item.optional && item.completed).length;
   const optionalCompleted = occurrences.filter((item) => item.optional && item.completed).length;
   const percentage = scheduledRequired ? Math.round((completedRequired / scheduledRequired) * 100) : undefined;
-  const status = end >= today ? "In Progress" : completedRequired >= scheduledRequired ? "Complete" : "Missed";
+  const status = end >= today
+    ? "In Progress"
+    : completedRequired >= scheduledRequired
+      ? "Complete"
+      : completedRequired === 0
+        ? "Missed"
+        : "Partial";
   return { start, end, completedRequired, scheduledRequired, optionalCompleted, percentage, status };
 }
 

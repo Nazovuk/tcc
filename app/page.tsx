@@ -2046,11 +2046,11 @@ function MetricsScreen({
   return (
     <section className="tcc-dashboard-width space-y-4 pt-4 pb-40">
       <TccPageHeader title="Body" description="Keep your baseline and dated measurements together in one place." action={<button type="button" onClick={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} className="tcc-btn tcc-btn-primary tcc-focus">Add Check-in</button>} />
-      <div className="space-y-4">
-        <BodyWeightProgress state={state} today={localDateKey()} onSaveGoal={onSaveGoal} />
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        <div className="lg:col-span-2"><BodyWeightProgress state={state} today={localDateKey()} onSaveGoal={onSaveGoal} /></div>
         <VisualProgressManagementSummary state={state} onManage={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} />
         <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
-        <MeasurementHistory state={state} onAddMeasurement={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onOpenMeasurement={(measurement) => { setCheckInMessage(undefined); setEditingMeasurement(measurement); setMeasurementEditorOpen(true); }} showAddAction={false} />
+        <div className="lg:col-span-2"><MeasurementHistory state={state} onAddMeasurement={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onOpenMeasurement={(measurement) => { setCheckInMessage(undefined); setEditingMeasurement(measurement); setMeasurementEditorOpen(true); }} showAddAction={false} /></div>
       </div>
       {checkInMessage ? <p role="status" className="rounded-md border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">{checkInMessage}</p> : null}
       {measurementEditorOpen ? <ResponsiveDialog title={editingMeasurement ? "Edit Check-in" : "Add Check-in"} description="Record measurements, notes and optional private progress photos together." onClose={() => setMeasurementEditorOpen(false)}><MeasurementEntryEditor state={state} measurement={editingMeasurement} onGuidanceDismissedChange={onSetPhotoGuidance} onMeasurementsSaved={onSaveBodyMeasurement} onSave={async (measurement) => { await onSaveBodyMeasurement(measurement); setCheckInMessage(editingMeasurement ? `Check-in updated for ${measurement.date}.` : `Check-in saved for ${measurement.date}.`); setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} onRequestDelete={(measurement) => { setMeasurementEditorOpen(false); setEditingMeasurement(undefined); setDeleteError(""); setDeletingMeasurement(measurement); }} onCancel={() => { setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} /></ResponsiveDialog> : null}
