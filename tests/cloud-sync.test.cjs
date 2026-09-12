@@ -241,7 +241,7 @@ assert.match(controller, /cloudMutationFingerprints/, "controller combines canon
 assert.match(controller, /cloudMutationChanges\(initialFingerprints\.current, nextFingerprints\)/, "controller queues only when canonical Cloud state or a durable row delivery source changes");
 assert.match(controller, /createCloudStateBackfillIntent\(latestState\.current, snapshot\.state, pendingDomains\)/, "bootstrap detects missing established cloud domains before hydration hides the difference");
 assert.match(controller, /if \(backfillIntent\.domains\.length\)[\s\S]*enqueueCloudMutation\(id,[\s\S]*stateDomains: backfillIntent\.domains,[\s\S]*expectedRevisions: backfillIntent\.expectedRevisions/, "bootstrap delivers backfill through the existing revision-aware queue");
-assert.match(controller, /if \(!mutation\.entityType && !intent\.domains\.length && !deliveryOnly\) return;/, "history and check-in delivery can queue with an explicit empty state-domain intent without recreating an obsolete unscoped queue marker");
+assert.match(controller, /if \(!mutation\.entityType && !intent\.domains\.length && !deliveryOnly\) return false;/, "history and check-in delivery can queue with an explicit empty state-domain intent without recreating an obsolete unscoped queue marker");
 const cloudSync = fs.readFileSync("lib/cloud-sync.ts", "utf8");
 const accountSettings = fs.readFileSync("components/account-settings.tsx", "utf8");
 assert.match(cloudSync, /select\("state_domain_revisions,migration_status"\)[\s\S]*if \(!intent && !fullCloudMigrationIsAllowed\(currentCloudState/, "the low-level full migration path rechecks server migration status before writing any domain");

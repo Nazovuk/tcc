@@ -25,16 +25,29 @@ import {
 import type { AppState } from "@/lib/types";
 import { bodyCheckIns } from "@/lib/body-checkins";
 import { runLegacyCloudQueueMaintenanceFromUrl } from "@/lib/cloud-queue-maintenance";
-import { serialisePersistedAppState } from "@/lib/app-state-persistence";
-import { publishPersistenceDurability } from "@/lib/persistence-durability";
+import { appStateStorageKeys, serialisePersistedAppState } from "@/lib/app-state-persistence";
+import { criticalStateCommitEvent, publishPersistenceDurability, type CriticalStateCommitDetail } from "@/lib/persistence-durability";
 
 const TELEMETRY_EVENT = "tcc-cloud-telemetry";
 const COMMAND_EVENT = "tcc-cloud-command";
 const OWNER_KEY = "tcc-cloud-owner-v1";
 const FRESHNESS_KEY = "tcc-cloud-last-refresh-v1";
 const REFRESH_INTERVAL_MS = 5 * 60_000;
+const COMMIT_READBACK_DELAYS_MS = [1_500, 3_000, 6_000, 12_000, 30_000] as const;
 
 type CloudCommand = "sync" | "load" | "refresh";
+
+function containsWorkoutHistory(candidate: AppState, expected: AppState) {
+  return expected.sessions.every((expectedSession) => {
+    const session = candidate.sessions.find((item) => item.id === expectedSession.id);
+    if (!session || (expectedSession.completed && !session.completed)) return false;
+    return expectedSession.results.every((expectedResult) => session.results.some((result) =>
+      result.exerciseId === expectedResult.exerciseId
+      && result.completedAt === expectedResult.completedAt
+      && result.status === expectedResult.status
+    ));
+  });
+}
 
 function emit(telemetry: CloudSyncTelemetry) {
   window.dispatchEvent(new CustomEvent<CloudSyncTelemetry>(TELEMETRY_EVENT, { detail: telemetry }));
@@ -63,6 +76,11 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
   const timer = useRef<number>();
   const bootstrapping = useRef(false);
   const bootstrap = useRef<() => void>();
+  const localMutationVersion = useRef(0);
+  const unacknowledgedWorkoutResult = useRef(false);
+  const criticalQueueEnqueued = useRef(false);
+  const pendingCriticalState = useRef<AppState>();
+  const commitReadbackAttempt = useRef(0);
 
   latestState.current = state;
 
@@ -87,10 +105,14 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     onHydrate(hydrated);
   }, [onHydrate]);
 
-  const refresh = useCallback(async (mode: "load" | "background" = "background") => {
+  const refresh = useCallback(async (mode: "load" | "background" | "commit" = "background") => {
     const client = createSupabaseBrowserClient();
     const id = userId.current;
     if (!client || !id || !ready.current) return;
+    const refreshMutationVersion = localMutationVersion.current;
+    let pendingWorkoutResult = false;
+    try { pendingWorkoutResult = Boolean(window.localStorage.getItem(appStateStorageKeys.pendingWorkoutResult)); } catch { /* IndexedDB recovery remains available */ }
+    if (mode !== "commit" && (unacknowledgedWorkoutResult.current || pendingWorkoutResult)) return;
     const queue = await cloudQueueTelemetry(id);
     if (queue.pendingCount) {
       if (mode === "load") await telemetry(id, { state: "attention", lastError: "Sync pending changes before loading cloud data." });
@@ -99,6 +121,24 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     try {
       const snapshot = await fetchCloudState(client, id);
       if (snapshot.state?.migration_status !== "complete") return;
+      if (mode !== "commit" && (unacknowledgedWorkoutResult.current || localMutationVersion.current !== refreshMutationVersion)) return;
+      const hydrated = hydrateCloudState(latestState.current, snapshot);
+      if (mode === "commit") {
+        const expected = pendingCriticalState.current;
+        if (!expected || !containsWorkoutHistory(hydrated, expected)) {
+          const delay = COMMIT_READBACK_DELAYS_MS[Math.min(commitReadbackAttempt.current, COMMIT_READBACK_DELAYS_MS.length - 1)];
+          commitReadbackAttempt.current += 1;
+          publishPersistenceDurability("queued");
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => { void refresh("commit"); }, delay);
+          return;
+        }
+        commitReadbackAttempt.current = 0;
+        criticalQueueEnqueued.current = false;
+        unacknowledgedWorkoutResult.current = false;
+        pendingCriticalState.current = undefined;
+        try { window.localStorage.removeItem(appStateStorageKeys.pendingWorkoutResult); } catch { /* durability notice already reports unavailable storage */ }
+      }
       let owner: string | null = null;
       try { owner = window.localStorage.getItem(OWNER_KEY); } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); }
       if (mode === "load" || owner === id) {
@@ -125,7 +165,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       if (forceRetry) await retryCloudMutations(id);
       const result = await processCloudQueue(client, id, latestState.current);
       const syncedAt = result.report?.completedAt;
-      if (result.processed) await refresh("background");
+      if (result.processed) await refresh(criticalQueueEnqueued.current ? "commit" : "background");
       const conflict = result.report?.conflicts[0];
       await telemetry(id, {
         state: conflict ? "attention" : result.telemetry.pendingCount ? "pending" : "synced",
@@ -136,7 +176,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
           lastError: "A newer change from another device was kept. This device refreshed from cloud."
         } : {})
       });
-      publishPersistenceDurability(result.telemetry.pendingCount ? "queued" : "saved");
+      publishPersistenceDurability(result.telemetry.pendingCount || criticalQueueEnqueued.current ? "queued" : "saved");
     } catch (error) {
       await telemetry(id, { state: "error", lastError: error instanceof Error ? error.message.slice(0, 160) : "Cloud sync failed." });
       const queue = await cloudQueueTelemetry(id).catch(() => ({ pendingCount: 0, failedCount: 0, retryAt: undefined }));
@@ -144,17 +184,17 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     }
   }, [refresh, telemetry]);
 
-  const queueCurrentState = useCallback(async (important = false, mutation: { entityType?: "tombstone"; entityId?: string; operation?: "delete" } = {}, deliveryOnly = false) => {
+  const queueCurrentState = useCallback(async (important = false, mutation: { entityType?: "tombstone"; entityId?: string; operation?: "delete" } = {}, deliveryOnly = false, snapshot = latestState.current) => {
     const id = userId.current;
-    if (!id || !ready.current) return;
-    const intent = createCloudStateSyncIntent(cloudBaseline.current, latestState.current, revisions.current);
-    if (!mutation.entityType && !intent.domains.length && !deliveryOnly) return;
+    if (!id) return false;
+    const intent = createCloudStateSyncIntent(cloudBaseline.current, snapshot, revisions.current);
+    if (!mutation.entityType && !intent.domains.length && !deliveryOnly) return false;
     try {
       await enqueueCloudMutation(id, {
         ...(mutation.entityType ? mutation : { entityType: "cloud-state", entityId: "current", operation: "upsert" }),
         stateDomains: intent.domains,
         expectedRevisions: intent.expectedRevisions,
-        stateSnapshot: serialisePersistedAppState(latestState.current)
+        stateSnapshot: serialisePersistedAppState(snapshot)
       });
       publishPersistenceDurability("queued");
     } catch (error) {
@@ -163,8 +203,29 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     }
     await telemetry(id);
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => { void flush(); }, important ? 150 : 1_500);
+    if (ready.current) timer.current = window.setTimeout(() => { void flush(); }, important ? 150 : 1_500);
+    return true;
   }, [flush, telemetry]);
+
+  useEffect(() => {
+    const onCriticalCommit = (event: Event) => {
+      const detail = (event as CustomEvent<CriticalStateCommitDetail>).detail;
+      if (!detail?.state || typeof detail.accept !== "function") return;
+      localMutationVersion.current += 1;
+      unacknowledgedWorkoutResult.current = true;
+      pendingCriticalState.current = detail.state;
+      commitReadbackAttempt.current = 0;
+      const delivery = queueCurrentState(true, {}, true, detail.state)
+        .then((queued) => {
+          criticalQueueEnqueued.current = Boolean(queued);
+          return Boolean(queued);
+        })
+        .catch(() => false);
+      detail.accept(delivery);
+    };
+    window.addEventListener(criticalStateCommitEvent, onCriticalCommit);
+    return () => window.removeEventListener(criticalStateCommitEvent, onCriticalCommit);
+  }, [queueCurrentState]);
 
   useEffect(() => {
     const browserClient = createSupabaseBrowserClient();
@@ -173,6 +234,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     async function start(client: NonNullable<ReturnType<typeof createSupabaseBrowserClient>>) {
       if (bootstrapping.current) return;
       bootstrapping.current = true;
+      const bootstrapMutationVersion = localMutationVersion.current;
       try {
         ready.current = false;
         const { data, error } = await client.auth.getSession();
@@ -200,7 +262,10 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
         initialFingerprints.current = cloudMutationFingerprints(latestState.current);
         previousSummary.current = mutationSummary(latestState.current);
         const queue = await cloudQueueTelemetry(id);
-        const decision = decideCloudBootstrap(owner, id, queue.pendingCount);
+        let pendingWorkoutResult = false;
+        try { pendingWorkoutResult = Boolean(window.localStorage.getItem(appStateStorageKeys.pendingWorkoutResult)); } catch { /* IndexedDB recovery remains available */ }
+        const criticalMutationPending = unacknowledgedWorkoutResult.current || pendingWorkoutResult || localMutationVersion.current !== bootstrapMutationVersion;
+        const decision = criticalMutationPending ? "preserve-local" : decideCloudBootstrap(owner, id, queue.pendingCount);
         if (decision === "isolate-account") {
           onAccountIsolation();
           await telemetry(id, { state: "attention", lastError: "This device cache belongs to another TCC account. Load cloud only after switching devices or clearing local device data." });
@@ -215,6 +280,11 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
           cloudBaseline.current = hydrateCloudState(latestState.current, snapshot);
           revisions.current = cloudStateRevisions(snapshot.state);
           try { window.localStorage.setItem(OWNER_KEY, id); } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); }
+        }
+        if (criticalMutationPending && !queue.pendingCount) {
+          pendingCriticalState.current = latestState.current;
+          const queued = await queueCurrentState(true, {}, true, latestState.current);
+          criticalQueueEnqueued.current = Boolean(queued);
         }
         if (backfillIntent.domains.length) {
           await enqueueCloudMutation(id, {
@@ -248,7 +318,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       if (session?.user && session.user.id !== userId.current) void start(browserClient);
     });
     return () => { active = false; bootstrap.current = undefined; subscription.subscription.unsubscribe(); window.clearTimeout(timer.current); };
-  }, [flush, hydrateWithoutQueue, onAccountIsolation, telemetry]);
+  }, [flush, hydrateWithoutQueue, onAccountIsolation, queueCurrentState, telemetry]);
 
   useEffect(() => {
     if (!ready.current || !userId.current) return;

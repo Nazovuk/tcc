@@ -95,9 +95,17 @@ const accountSettings = fs.readFileSync("components/account-settings.tsx", "utf8
 assert.match(cloudSync, /stateSnapshot\?: string/, "queued mutations carry a durable canonical state snapshot");
 assert.match(cloudSync, /recoverQueuedStateSnapshot/, "queued state snapshots have a reload recovery path");
 assert.match(cloudSync, /IndexedDB is unavailable; the local cloud mutation is not durably queued/, "IndexedDB failure is not reported as a successful queue write");
-assert.match(cloudController, /stateSnapshot: serialisePersistedAppState\(latestState\.current\)/, "cloud mutations enqueue the compact current state");
+assert.match(cloudController, /stateSnapshot: serialisePersistedAppState\(snapshot\)/, "cloud mutations enqueue the exact critical canonical snapshot");
 assert.match(cloudController, /publishPersistenceDurability\("degraded"/, "cloud queue failure emits an explicit degraded durability state");
 assert.match(persistenceController, /publishPersistenceDurability\("degraded"/, "local storage failure emits an explicit degraded durability state");
+assert.match(cloudController, /containsWorkoutHistory/, "Cloud acknowledgement is read back before pending workout protection is released");
+assert.match(cloudController, /localMutationVersion\.current !== refreshMutationVersion/, "stale in-flight Cloud hydration cannot overwrite a newer workout mutation");
+assert.match(cloudController, /criticalMutationPending \? "preserve-local"/, "bootstrap preserves a pending critical workout mutation");
+assert.match(cloudController, /COMMIT_READBACK_DELAYS_MS/, "Cloud readback retries use bounded backoff instead of a tight loop");
+assert.match(cloudController, /result\.telemetry\.pendingCount \|\| criticalQueueEnqueued\.current \? "queued" : "saved"/, "an unconfirmed workout readback cannot be reported as fully saved");
+const durability = fs.readFileSync("lib/persistence-durability.ts", "utf8");
+assert.match(durability, /"committing" \| "saved" \| "queued" \| "degraded"/, "workout result durability exposes an explicit committing state");
+assert.match(durability, /requestCriticalStateQueue/, "Done and Fail can observe IndexedDB queue delivery");
 assert.match(accountSettings, /Local TCC data could not be cleared safely/, "explicit local-data clearing surfaces storage failure instead of reloading silently");
 
 console.log("persistence durability tests passed");

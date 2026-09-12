@@ -96,6 +96,7 @@ export function useAppStatePersistence({
       try { localStorage = window.localStorage; } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); return; }
       if (event.storageArea !== localStorage || cloudIsolated) return;
       if (event.key === appStateStorageKeys.state && event.newValue) {
+        if (localStorage.getItem(appStateStorageKeys.pendingWorkoutResult)) return;
         const restored = hydrateStoredAppState(event.newValue, normaliseRef.current);
         if (!restored) return;
         lastPersisted.current = serialisePersistedAppState(restored);
@@ -123,6 +124,25 @@ export function useAppStatePersistence({
     }
   }, []);
 
+  const persistWorkoutResultState = useCallback((next: AppState): boolean => {
+    let markerWritten = false;
+    try {
+      const serialised = serialisePersistedAppState(next);
+      window.localStorage.setItem(appStateStorageKeys.pendingWorkoutResult, "pending");
+      markerWritten = true;
+      window.localStorage.setItem(appStateStorageKeys.state, serialised);
+      lastPersisted.current = serialised;
+      publishPersistenceDurability("saved");
+      return true;
+    } catch {
+      if (markerWritten) {
+        try { window.localStorage.removeItem(appStateStorageKeys.pendingWorkoutResult); } catch { /* unavailable storage */ }
+      }
+      publishPersistenceDurability("degraded", "This workout result is not safely saved locally.");
+      return false;
+    }
+  }, []);
+
   const saveWorkoutCursor = useCallback((cursor: WorkoutCursor) => {
     if (!hasHydratedLocalState) return;
     try { window.localStorage.setItem(appStateStorageKeys.workoutCursor, JSON.stringify(cursor)); } catch { /* optional cursor */ }
@@ -139,5 +159,5 @@ export function useAppStatePersistence({
     lastPersisted.current = undefined;
   }, []);
 
-  return { hasHydratedLocalState, replacePersistedState, saveWorkoutCursor, clearPersistedState };
+  return { hasHydratedLocalState, replacePersistedState, persistWorkoutResultState, saveWorkoutCursor, clearPersistedState };
 }
