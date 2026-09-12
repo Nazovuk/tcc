@@ -511,6 +511,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
   });
 
   test("Body and Progress retain primary metrics, chart interaction, and metric disclosure", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await installBrowserFixture(page);
     await page.goto("/");
     await page.getByRole("button", { name: "Progress", exact: true }).click();
@@ -521,8 +522,11 @@ test.describe("TCC browser smoke and responsive quality", () => {
     await expect(page.getByRole("tab", { name: "Body fat" })).toBeVisible();
     await page.getByText("More metrics").click();
     await expect(page.getByRole("button", { name: "Neck" })).toBeVisible();
-    await page.locator('svg[aria-label="Weight trend chart"] circle[role="button"]').nth(1).focus();
-    await expect(page.locator('svg[aria-label="Weight trend chart"] text').filter({ hasText: "from previous" })).toBeVisible();
+    const bodyChart = page.locator('svg[aria-label="Weight trend chart"]');
+    await expect(bodyChart).toHaveAttribute("role", "group");
+    expect((await bodyChart.boundingBox())?.y).toBeLessThanOrEqual(650);
+    await bodyChart.locator('circle[role="button"]').nth(1).focus();
+    await expect(bodyChart.locator("text").filter({ hasText: "from previous" })).toBeVisible();
     await assertNoHorizontalOverflow(page);
   });
 
