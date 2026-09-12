@@ -25,6 +25,7 @@ assert.equal(parseWorkoutCursor(JSON.stringify({ date: "2026-08-01", templateId:
 assert.equal(parseWorkoutCursor(JSON.stringify({ date: "2026-08-02", templateId: "upper", activeIndex: -1 }), "2026-08-02"), undefined, "invalid workout cursors are ignored");
 assert.equal(appStateStorageKeys.state, "tcc-state-v1", "the established AppState storage key remains compatible");
 assert.equal(appStateStorageKeys.workoutCursor, "tcc-workout-cursor-v1", "the established cursor storage key remains compatible");
+assert.equal(appStateStorageKeys.pendingWorkoutResult, "tcc-pending-workout-result-v1", "critical workout durability uses a dedicated recovery marker");
 
 const controller = fs.readFileSync("components/app-state-persistence-controller.tsx", "utf8");
 assert.match(controller, /hasHydratedLocalState/, "persistence is gated until browser hydration completes");
@@ -32,6 +33,8 @@ assert.match(controller, /lastPersisted/, "the controller records its last canon
 assert.match(controller, /shouldPersistAppState/, "identical payload writes are suppressed");
 assert.match(controller, /window\.addEventListener\("storage"/, "cross-tab browser storage input is coordinated in one place");
 assert.match(controller, /cloudIsolated/, "account-isolated state is never persisted back into a shared device cache");
+assert.match(controller, /persistWorkoutResultState/, "Done and Fail can synchronously establish local durability before visual acceptance");
+assert.match(controller, /pendingWorkoutResult/, "incoming cross-tab state cannot erase a pending workout result");
 const page = fs.readFileSync("app/page.tsx", "utf8");
 assert.match(page, /useAppStatePersistence/, "the application shell delegates raw local persistence to the focused lifecycle hook");
 assert.doesNotMatch(page, /localStorage\.setItem\(storageKey/, "the application shell no longer owns raw AppState persistence writes");

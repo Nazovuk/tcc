@@ -52,7 +52,7 @@ test.describe("TCC WebKit CORE compatibility", () => {
   test("records Done once and advances the active exercise without recovery", async ({ page }) => {
     await page.clock.install({ time: new Date("2026-08-24T08:00:00.000Z") });
     await page.addInitScript(() => { Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true }); });
-    await installBrowserFixture(page, twoExerciseState());
+    await installBrowserFixture(page, twoExerciseState(), { preserveStateOnReload: true });
     await page.goto("/");
 
     await page.getByRole("button", { name: "Done", exact: true }).click();
@@ -61,12 +61,14 @@ test.describe("TCC WebKit CORE compatibility", () => {
     const state = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
     const session = state.sessions.find((item: { templateId: string; results: unknown[] }) => item.templateId === "e2e-monday" && item.results.length === 1);
     expect(session?.results).toHaveLength(1);
+    await page.reload();
+    await expect.poll(() => page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}").sessions?.find((item: { date: string }) => item.date === "2026-08-24")?.results?.length || 0, appStateStorageKey)).toBe(1);
   });
 
   test("records Fail as work and advances without a fatal recovery screen", async ({ page }) => {
     await page.clock.install({ time: new Date("2026-08-24T08:00:00.000Z") });
     await page.addInitScript(() => { Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true }); });
-    await installBrowserFixture(page, twoExerciseState());
+    await installBrowserFixture(page, twoExerciseState(), { preserveStateOnReload: true });
     await page.goto("/");
 
     await page.getByRole("button", { name: "Fail", exact: true }).click();
@@ -75,6 +77,8 @@ test.describe("TCC WebKit CORE compatibility", () => {
     const state = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}"), appStateStorageKey);
     const session = state.sessions.find((item: { templateId: string; date: string; results: { status: string }[] }) => item.templateId === "e2e-monday" && item.date === "2026-08-24");
     expect(session?.results[0]?.status).toBe("failed");
+    await page.reload();
+    await expect.poll(() => page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) || "{}").sessions?.find((item: { date: string }) => item.date === "2026-08-24")?.results?.[0]?.status, appStateStorageKey)).toBe("failed");
   });
 
   test("keeps the rest timer safe through start, restart and end", async ({ page }) => {

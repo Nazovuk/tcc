@@ -38,7 +38,7 @@ import { TccBadge, TccPageHeader } from "@/components/tcc-ui";
 import { effectiveUnitPreferences, writeUnitPreferences } from "@/lib/unit-preferences";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { clearCloudMutations } from "@/lib/cloud-sync";
-import { persistenceDurabilityEvent, type PersistenceDurabilityState } from "@/lib/persistence-durability";
+import { persistenceDurabilityEvent, publishPersistenceDurability, requestCriticalStateQueue, type PersistenceDurabilityState } from "@/lib/persistence-durability";
 import { defaultMetrics, defaultSettings, workoutTemplates } from "@/data/seed";
 import { buildAICoachSnapshot, defaultAICoachState, fingerprintCoachInput, normalizeAICoachState, todayAICoachProjection } from "@/lib/ai-coach";
 import { AI_COACH_PROMPT_ID, AI_COACH_PROMPT_VERSION } from "@/lib/ai/prompts/ai-coach";
@@ -201,6 +201,7 @@ function serverRenderDate() {
 
 export default function Home() {
   const [state, setState] = useState<AppState>(emptyState);
+  const latestStateRef = useRef(state);
   const [cloudIsolated, setCloudIsolated] = useState(false);
   const [persistenceDurability, setPersistenceDurability] = useState<PersistenceDurabilityState>("saved");
   const [activeTab, setActiveTab] = useState<TabId>("today");
@@ -219,8 +220,10 @@ export default function Home() {
   const [viewedDateIso, setViewedDateIso] = useState(initialDate);
   const [pendingResult, setPendingResult] = useState<ResultStatus | null>(null);
   const [workoutResultNotice, setWorkoutResultNotice] = useState<{ exerciseName: string; status: ResultStatus; advanced: boolean }>();
+  const [resultCommitInFlight, setResultCommitInFlight] = useState(false);
   const resultInFlightRef = useRef(false);
   const resultNoticeTimeoutRef = useRef<number>();
+  latestStateRef.current = state;
   const [lastRecordedContext, setLastRecordedContext] = useState<{
     date: string;
     templateId: string;
@@ -254,6 +257,7 @@ export default function Home() {
   const {
     hasHydratedLocalState,
     replacePersistedState,
+    persistWorkoutResultState,
     saveWorkoutCursor,
     clearPersistedState
   } = useAppStatePersistence({
@@ -272,7 +276,7 @@ export default function Home() {
   useEffect(() => {
     const onDurability = (event: Event) => {
       const next = (event as CustomEvent<{ state?: PersistenceDurabilityState }>).detail?.state;
-      if (next === "saved" || next === "queued" || next === "degraded") setPersistenceDurability(next);
+      if (next === "committing" || next === "saved" || next === "queued" || next === "degraded") setPersistenceDurability(next);
     };
     window.addEventListener(persistenceDurabilityEvent, onDurability);
     return () => window.removeEventListener(persistenceDurabilityEvent, onDurability);
@@ -411,92 +415,99 @@ export default function Home() {
     });
   }
 
-  function recordResult(status: ResultStatus) {
+  async function recordResult(status: ResultStatus) {
     setRestTimer(null);
     if (!viewedTemplate || !activeExercise || resultInFlightRef.current) return;
     resultInFlightRef.current = true;
+    setResultCommitInFlight(true);
+    publishPersistenceDurability("committing");
     const normalizedStatus: ResultStatus = status === "done" ? "done" : "failed";
-    setState((current) => {
-      const history = current.sessions.flatMap((session) => session.results);
-      const existing = current.sessions.find(
-        (session) => session.date === viewedDateIso && session.templateId === viewedTemplate.id
-      );
-      if (existing?.results.some((result) => result.exerciseId === activeExercise.id)) {
-        return current;
-      }
-      const previousProgression =
-        current.progression[activeExercise.id] || initialProgressionState(activeExercise);
-      const trainingMode = programmeTrainingMode(activeProgramme(current));
-      const progressionResult = applyProgressionResult({
-        exercise: activeExercise,
-        progress: previousProgression,
-        status: normalizedStatus,
-        today: viewedDateIso,
-        history,
-        trainingMode
-      });
-      const projectedHistory = [
-        ...history,
-        { exerciseId: activeExercise.id, status: normalizedStatus, completedAt: `${viewedDateIso}T12:00:00.000Z` }
-      ];
-      const nextProgression = {
-        ...current.progression,
-        [activeExercise.id]: progressionResult.progress
-      };
-      const deloadReason = trainingMode === "progressive" ? programDeloadReason(projectedHistory, nextProgression, viewedDateIso) : undefined;
-      const programDeload = Boolean(deloadReason);
-      const finalProgression = programDeload
-        ? applyProgramDeload(activeProgrammeTemplates(current), nextProgression, viewedDateIso)
-        : nextProgression;
-      const finalExerciseProgression = finalProgression[activeExercise.id] || progressionResult.progress;
-      const nextWeightKg = finalExerciseProgression.currentTargetWeightKg;
-      const progressionNote = programDeload
-        ? `Automatic deload -> ${nextWeightKg} kg`
-        : progressionResult.note;
-      const attemptedWeightKg = previousProgression.currentTargetWeightKg;
-      const completedWeightKg = normalizedStatus === "done"
-        ? attemptedWeightKg
-        : previousProgression.lastConfirmedLoadKg;
-      const result = {
-        ...createResult(
-          activeExercise,
-          normalizedStatus,
-          current.settings.bodyweightKg,
-          undefined,
-          attemptedWeightKg,
-          completedWeightKg,
-          nextWeightKg,
-          progressionNote,
-          previousProgression,
-          undefined,
-          deloadReason || progressionResult.reason,
-          progressionUndoDelta(current.progression, finalProgression)
-        ),
-        completedAt: `${viewedDateIso}T12:00:00.000Z`
-      };
-      const session: WorkoutSession =
-        existing ||
-        {
-          id: createClientId(),
-          templateId: viewedTemplate.id,
-          date: viewedDateIso,
-          readiness: defaultReadiness,
-          results: [],
-          completed: false
-        };
-      const results = [...session.results.filter((item) => item.exerciseId !== activeExercise.id), result];
-      const completed = results.length >= viewedTemplate.exercises.length;
-      return {
-        ...current,
-        progression: finalProgression,
-        doneSuccessCount: normalizedStatus === "done" ? (current.doneSuccessCount || 0) + 1 : current.doneSuccessCount,
-        backup: recordMeaningfulChange(current.backup, new Date().toISOString()),
-        sessions: [
-          ...current.sessions.filter((item) => item.id !== session.id),
-          { ...session, readiness: defaultReadiness, results, completed }
-        ]
-      };
+    const current = latestStateRef.current;
+    const history = current.sessions.flatMap((session) => session.results);
+    const existing = current.sessions.find(
+      (session) => session.date === viewedDateIso && session.templateId === viewedTemplate.id
+    );
+    if (existing?.results.some((result) => result.exerciseId === activeExercise.id)) {
+      resultInFlightRef.current = false;
+      setResultCommitInFlight(false);
+      publishPersistenceDurability("saved");
+      return;
+    }
+    const previousProgression = current.progression[activeExercise.id] || initialProgressionState(activeExercise);
+    const trainingMode = programmeTrainingMode(activeProgramme(current));
+    const progressionResult = applyProgressionResult({
+      exercise: activeExercise,
+      progress: previousProgression,
+      status: normalizedStatus,
+      today: viewedDateIso,
+      history,
+      trainingMode
     });
+    const projectedHistory = [
+      ...history,
+      { exerciseId: activeExercise.id, status: normalizedStatus, completedAt: `${viewedDateIso}T12:00:00.000Z` }
+    ];
+    const nextProgression = { ...current.progression, [activeExercise.id]: progressionResult.progress };
+    const deloadReason = trainingMode === "progressive" ? programDeloadReason(projectedHistory, nextProgression, viewedDateIso) : undefined;
+    const programDeload = Boolean(deloadReason);
+    const finalProgression = programDeload
+      ? applyProgramDeload(activeProgrammeTemplates(current), nextProgression, viewedDateIso)
+      : nextProgression;
+    const finalExerciseProgression = finalProgression[activeExercise.id] || progressionResult.progress;
+    const nextWeightKg = finalExerciseProgression.currentTargetWeightKg;
+    const progressionNote = programDeload ? `Automatic deload -> ${nextWeightKg} kg` : progressionResult.note;
+    const attemptedWeightKg = previousProgression.currentTargetWeightKg;
+    const completedWeightKg = normalizedStatus === "done" ? attemptedWeightKg : previousProgression.lastConfirmedLoadKg;
+    const result = {
+      ...createResult(
+        activeExercise,
+        normalizedStatus,
+        current.settings.bodyweightKg,
+        undefined,
+        attemptedWeightKg,
+        completedWeightKg,
+        nextWeightKg,
+        progressionNote,
+        previousProgression,
+        undefined,
+        deloadReason || progressionResult.reason,
+        progressionUndoDelta(current.progression, finalProgression)
+      ),
+      completedAt: `${viewedDateIso}T12:00:00.000Z`
+    };
+    const session: WorkoutSession = existing || {
+      id: createClientId(),
+      templateId: viewedTemplate.id,
+      date: viewedDateIso,
+      readiness: defaultReadiness,
+      results: [],
+      completed: false
+    };
+    const results = [...session.results.filter((item) => item.exerciseId !== activeExercise.id), result];
+    const completed = results.length >= viewedTemplate.exercises.length;
+    const nextState: AppState = {
+      ...current,
+      progression: finalProgression,
+      doneSuccessCount: normalizedStatus === "done" ? (current.doneSuccessCount || 0) + 1 : current.doneSuccessCount,
+      backup: recordMeaningfulChange(current.backup, new Date().toISOString()),
+      sessions: [
+        ...current.sessions.filter((item) => item.id !== session.id),
+        { ...session, readiness: defaultReadiness, results, completed }
+      ]
+    };
+
+    const queueDelivery = requestCriticalStateQueue(nextState);
+    const durableLocal = persistWorkoutResultState(nextState);
+    latestStateRef.current = nextState;
+    setState(nextState);
+    const durableQueue = durableLocal ? false : await queueDelivery;
+    if (!durableLocal && !durableQueue) {
+      publishPersistenceDurability("degraded", "This workout result is not safely saved. Keep this tab open and retry.");
+      resultInFlightRef.current = false;
+      setResultCommitInFlight(false);
+      return;
+    }
+    if (durableQueue) publishPersistenceDurability("queued");
     const completedAfterResult = new Set(completedIds);
     completedAfterResult.add(activeExercise.id);
     const nextIndex = nextIncompleteExerciseIndex(viewedTemplate.exercises, completedAfterResult, activeIndex);
@@ -504,7 +515,7 @@ export default function Home() {
     setWorkoutResultNotice({ exerciseName: activeExercise.name, status: normalizedStatus, advanced: nextIndex !== undefined });
     if (resultNoticeTimeoutRef.current) window.clearTimeout(resultNoticeTimeoutRef.current);
     resultNoticeTimeoutRef.current = window.setTimeout(() => setWorkoutResultNotice(undefined), 2400);
-    window.setTimeout(() => { resultInFlightRef.current = false; }, 250);
+    window.setTimeout(() => { resultInFlightRef.current = false; setResultCommitInFlight(false); }, 250);
     setLastRecordedContext({
       date: viewedDateIso,
       templateId: viewedTemplate.id,
@@ -518,7 +529,7 @@ export default function Home() {
       setPendingResult(status);
       return;
     }
-    recordResult(status);
+    void recordResult(status);
   }
 
   function undoLastAction() {
@@ -729,6 +740,7 @@ export default function Home() {
       {hasHydratedLocalState ? <AICoachReportHydrator setState={setState} /> : null}
       <GoogleHealthAutoSync selectedDate={viewedDateIso} />
       {persistenceDurability === "degraded" ? <div role="status" className="mx-auto max-w-3xl px-4 pt-2 text-center text-xs text-ember">Not safely saved. Keep this tab open and retry.</div> : null}
+      {persistenceDurability === "committing" ? <div role="status" className="mx-auto max-w-3xl px-4 pt-2 text-center text-xs text-white/60">Saving workout result…</div> : null}
       {persistenceDurability === "queued" ? <div role="status" className="mx-auto max-w-3xl px-4 pt-2 text-center text-xs text-white/60">Saving securely…</div> : null}
       <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
         <div className="flex items-center justify-between gap-2">
@@ -822,6 +834,7 @@ export default function Home() {
                   onOpenMedia={() => setMediaExercise(activeExercise)}
                   onAdjustTarget={adjustManualTarget}
                   onResult={requestResult}
+                  resultCommitInFlight={resultCommitInFlight}
                   restTimer={restTimer?.exerciseId === activeExercise.id ? restTimer : null}
                   restTimerNow={restTimerNow}
                   restTimerEnabled={viewedMode === "today" && !viewedSession?.completed}
@@ -915,7 +928,7 @@ export default function Home() {
           onConfirm={() => {
             const status = pendingResult;
             setPendingResult(null);
-            recordResult(status);
+            void recordResult(status);
           }}
         />
       )}
@@ -1222,6 +1235,7 @@ function ExerciseCard({
   onOpenMedia,
   onAdjustTarget,
   onResult,
+  resultCommitInFlight,
   restTimer,
   restTimerNow,
   restTimerEnabled,
@@ -1242,6 +1256,7 @@ function ExerciseCard({
   onOpenMedia: () => void;
   onAdjustTarget: (direction: "increase" | "decrease") => void;
   onResult: (status: ResultStatus) => void;
+  resultCommitInFlight: boolean;
   restTimer: RestTimerState | null;
   restTimerNow: number;
   restTimerEnabled: boolean;
@@ -1347,8 +1362,8 @@ function ExerciseCard({
       ) : null}
 
       <div className="mt-4 grid grid-cols-2 gap-2">
-        <ActionButton label="Done" tone="moss" disabled={completed} onClick={() => onResult("done")} />
-        <ActionButton label="Fail" tone="dark" disabled={completed} onClick={() => onResult("failed")} />
+        <ActionButton label="Done" tone="moss" disabled={completed || resultCommitInFlight} onClick={() => onResult("done")} />
+        <ActionButton label="Fail" tone="dark" disabled={completed || resultCommitInFlight} onClick={() => onResult("failed")} />
       </div>
       {!completed && showDoneHelp && <DoneMeaning onDismiss={onDismissDoneHelp} />}
       <details className="mt-2 text-xs text-white/55">

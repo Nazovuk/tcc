@@ -2,7 +2,8 @@ import type { AppState, ExerciseSessionResult, WorkoutSession } from "@/lib/type
 
 export const appStateStorageKeys = {
   state: "tcc-state-v1",
-  workoutCursor: "tcc-workout-cursor-v1"
+  workoutCursor: "tcc-workout-cursor-v1",
+  pendingWorkoutResult: "tcc-pending-workout-result-v1"
 } as const;
 
 export type WorkoutCursor = {
