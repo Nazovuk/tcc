@@ -27,7 +27,7 @@ assert.match(css, /\.tcc-reading-width[\s\S]*max-width:\s*var\(--tcc-content-she
 assert.match(page, /tcc-reading-width space-y-4 pt-4 pb-40/, "Today and Settings reserve space above the fixed dock");
 assert.match(page, /tcc-dashboard-width space-y-4 pt-4 pb-40/, "Body reserves space above the fixed dock");
 const progress = fs.readFileSync("components/strength-progress-dashboard.tsx", "utf8");
-assert.match(progress, /tcc-dashboard-width space-y-4 pt-4 pb-40/, "Progress reserves space above the fixed dock");
+assert.match(progress, /tcc-dashboard-width space-y-3 pt-4 pb-40/, "Progress keeps its compact rhythm while reserving space above the fixed dock");
 assert.match(css, /@media \(min-width: 1024px\)[\s\S]*\.app-bottom-nav/, "desktop navigation receives its own compact dock treatment");
 assert.match(page, /lg:left-1\/2[\s\S]*lg:-translate-x-1\/2/, "desktop dock remains centred on the canonical shell");
 assert.doesNotMatch(page, /shellWidth/, "screens no longer select unrelated shell widths by tab");

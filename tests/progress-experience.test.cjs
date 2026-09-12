@@ -175,7 +175,12 @@ assert.match(dashboard, /Average weekly change/, "Body analytics interpretation 
 assert.match(dashboard, /BODY_ANALYTICS_PRIMARY_METRICS/, "Weight, Waist and Body Fat use a dedicated primary metric control");
 assert.match(dashboard, /BODY_ANALYTICS_SECONDARY_METRICS/, "secondary body measurements are separated from primary controls");
 assert.match(dashboard, /More metrics/, "secondary measurements are accessed through one compact control");
-assert.match(dashboard, /grid-cols-1 gap-px overflow-hidden rounded-lg bg-white\/10 min-\[420px\]:grid-cols-3/, "Body analytics keeps the default summary to three signals");
+assert.match(dashboard, /mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-md bg-white\/10/, "Body analytics keeps all three summary signals in one compact row");
+assert.match(dashboard, /grid-cols-4.*aria-label="Progress sections"/, "Progress domain navigation stays on one compact row");
+assert.match(dashboard, /role="group" aria-label="Strength progress chart/, "interactive Strength points are not nested inside an atomic image role");
+assert.match(dashboard, /role="group" aria-label=\{`\$\{label\} trend chart`\}/, "interactive Body points are not nested inside an atomic image role");
+assert.match(dashboard, /className="contents" role="tablist" aria-label="Primary body metrics"/, "Body's More metrics disclosure stays outside the primary tablist semantics");
+assert.doesNotMatch(dashboard, /text-right text-xs text-white\/55">\{goalDistance\}/, "target distance is not duplicated above the canonical KPI");
 assert.match(dashboard, /Average weekly change · \$\{selectedRangeLabel\}/, "the compact rate signal names the selected range");
 assert.match(dashboard, /measurementContextOpen/, "measurement context is an ephemeral disclosure");
 assert.match(dashboard, /Measurement context/, "measurement provenance has one named disclosure");
@@ -197,8 +202,11 @@ assert.match(dashboard, /Manage in Body/, "recent check-ins route users to the B
 assert.match(dashboard, /<details key=\{record\.id\}/, "recent check-ins expose concise expandable details");
 assert.match(dashboard, /onSetVisualBaseline/, "Progress and Body share the canonical visual baseline selector");
 assert.match(dashboard, /Training activity/, "Consistency includes the compact training activity disclosure");
-assert.match(dashboard, /Last 12 weeks/, "training activity is bounded to twelve weeks");
+assert.match(dashboard, /12 weeks/, "training activity is bounded to twelve weeks");
+assert.match(dashboard, /month !== previousMonth/, "training activity suppresses repeated adjacent month labels without changing dates");
 assert.match(dashboard, /formatDate\(day\.date\)/, "training activity cells expose date and activity context");
+assert.match(dashboard, /day\.future\) return <span[^>]+title=[^>]+className=\{className\}/, "future activity cells remain passive titled spans without prohibited ARIA");
+assert.match(dashboard, /return <button[^>]+aria-label=\{`\$\{formatDate\(day\.date\)\}, \$\{context\}`\}/, "interactive activity cells retain their accessible names");
 assert.match(dashboard, /handleCellKeyDown/, "training activity cells support keyboard navigation");
 assert.doesNotMatch(dashboard, /streak/i, "training activity does not introduce streak semantics");
 
