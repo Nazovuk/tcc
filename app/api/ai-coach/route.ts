@@ -11,7 +11,7 @@ import {
   createAICoachProvider,
   getAICoachProviderConfiguration
 } from "@/lib/ai-coach-provider";
-import { requireAuthenticatedUser } from "@/lib/api-auth";
+import { requireTccOwner } from "@/lib/tcc-owner";
 import { aiRateLimitResponse, consumeAuthenticatedAIRateLimit, recordAISecurityEvent } from "@/lib/ai-request-security";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { normalizeVisualPhotos } from "@/lib/visual-progress";
@@ -225,7 +225,7 @@ async function verifyOwnedCoachPhotos(userId: string, photos: AICoachRequestPayl
 }
 
 export async function GET(request: Request): Promise<Response> {
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) {
     recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-coach", request, scope: "ai-coach" });
     return authenticated.response;
@@ -244,7 +244,7 @@ export async function POST(request: Request): Promise<Response> {
     return errorResponse("REQUEST_TOO_LARGE", "The selected AI Coach data exceeds the request-size limit.", 413);
   }
 
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) {
     recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-coach", request, scope: "ai-coach" });
     return authenticated.response;

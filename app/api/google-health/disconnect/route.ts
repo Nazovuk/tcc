@@ -3,13 +3,13 @@ import { deleteGoogleHealthConnection, isGoogleHealthConnectionConfigured, readG
 import { revokeGoogleHealthAuthorization } from "@/lib/google-health/oauth";
 import { decryptGoogleHealthRefreshToken } from "@/lib/google-health/token-vault";
 import { getSupabaseCapability } from "@/lib/supabase/config";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireTccOwner } from "@/lib/tcc-owner";
 
 export async function POST() {
+  const owner = await requireTccOwner();
+  if (!owner.ok) return owner.response;
   if (!getSupabaseCapability().configured || !isGoogleHealthConnectionConfigured()) return NextResponse.json({ error: "Google Health server configuration is incomplete." }, { status: 503 });
-  const supabase = await createSupabaseServerClient();
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) return NextResponse.json({ error: "Sign in to TCC before disconnecting Google Health." }, { status: 401 });
+  const user = owner.user;
   try {
     const connection = await readGoogleHealthConnection(user.id);
     if (connection) {

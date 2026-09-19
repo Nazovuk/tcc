@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { storedVisualPhotos } from "@/lib/private-checkin-photos";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { deleteCheckInVisualPhotoObjects } from "@/lib/visual-photo-cleanup";
+import { requireTccOwner } from "@/lib/tcc-owner";
 
 type RouteContext = { params: Promise<{ checkInId: string }> };
 
@@ -18,17 +18,16 @@ function logDelete(requestId: string, stage: string, fields: Record<string, unkn
 
 export async function DELETE(request: NextRequest, context: RouteContext) {
   const requestId = request.headers.get("x-request-id") || randomUUID();
+  const owner = await requireTccOwner();
+  if (!owner.ok) {
+    logDelete(requestId, "authorization", { success: false, status: owner.response.status, errorCategory: "not-authorized" });
+    return owner.response;
+  }
+  const user = owner.user;
   const { checkInId } = await context.params;
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(checkInId)) {
     logDelete(requestId, "request-validation", { success: false, status: 400, errorCategory: "invalid-request" });
     return response({ error: { code: "invalid-request", message: "The check-in could not be deleted. Please try again." } }, 400);
-  }
-
-  const auth = await createSupabaseServerClient();
-  const { data: { user }, error: authError } = await auth.auth.getUser();
-  if (authError || !user) {
-    logDelete(requestId, "authentication", { success: false, status: 401, errorCategory: "not-authenticated" });
-    return response({ error: { code: "not-authenticated", message: "Your session expired. Sign in again and retry." } }, 401);
   }
 
   const admin = createSupabaseAdminClient();

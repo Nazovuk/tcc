@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireTccOwner } from "@/lib/tcc-owner";
 import {
   isVisualPhotoMimeType,
   isVisualPhotoView,
@@ -35,16 +35,16 @@ function stageLog(requestId: string, stage: string, fields: Record<string, unkno
 }
 
 async function ownedCheckIn(context: RouteContext, requestId: string, createInput?: CreateCheckInInput) {
+  const owner = await requireTccOwner();
+  if (!owner.ok) {
+    stageLog(requestId, "ownership-check", { success: false, status: owner.response.status, errorCategory: "not-authorized" });
+    return { error: owner.response };
+  }
+  const user = owner.user;
   const params = await context.params;
   if (!isVisualPhotoView(params.view) || !/^[A-Za-z0-9_-]{1,128}$/.test(params.checkInId)) {
     stageLog(requestId, "client-validation", { success: false, userPresent: false, view: params.view, errorCategory: "invalid-request" });
     return { error: safeError("invalid-request", "That photo request is not valid.", 400) };
-  }
-  const auth = await createSupabaseServerClient();
-  const { data: { user }, error: authError } = await auth.auth.getUser();
-  if (authError || !user) {
-    stageLog(requestId, "ownership-check", { success: false, view: params.view, status: 401, errorCategory: "not-authenticated" });
-    return { error: safeError("not-authenticated", "Sign in to manage private progress photos.", 401) };
   }
   const admin = createSupabaseAdminClient();
   stageLog(requestId, "ownership-check", { success: true, view: params.view, status: 200 });

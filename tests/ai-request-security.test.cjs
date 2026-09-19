@@ -101,7 +101,7 @@ async function main() {
   const anonymousProvider = await aiProviderRoute.POST(new Request("https://example.test/api/ai-provider", { method: "POST", body: "{}" }));
   assert.equal(anonymousProvider.status, 401, "anonymous requests cannot validate or persist personal provider credentials");
 
-  const auth = fs.readFileSync("lib/api-auth.ts", "utf8");
+  const auth = fs.readFileSync("lib/tcc-owner.ts", "utf8");
   const coach = fs.readFileSync("app/api/ai-coach/route.ts", "utf8");
   const visual = fs.readFileSync("app/api/visual-progress/analyse/route.ts", "utf8");
   const provider = fs.readFileSync("app/api/ai-provider/route.ts", "utf8");
@@ -110,7 +110,7 @@ async function main() {
   assert.match(auth, /auth\.getUser\(\)/, "the canonical guard server-confirms the current user");
   assert.match(auth, /status: 401/);
   assert.doesNotMatch(auth, /getSession\(/, "the guard does not trust an unverified browser session");
-  assert.ok(coach.indexOf("requireAuthenticatedUser") < coach.indexOf("await request.text()"), "AI Coach authenticates before reading the provider payload");
+  assert.ok(coach.indexOf("requireTccOwner") < coach.indexOf("await request.text()"), "AI Coach authorizes before reading the provider payload");
   assert.match(coach, /verifyOwnedCoachPhotos/);
   assert.match(coach, /\.eq\("user_id", userId\)/);
   assert.match(coach, /storagePath\.startsWith\(`\$\{userId\}\/`\)/);
@@ -118,11 +118,11 @@ async function main() {
   assert.match(coach, /validSnapshot\(payload\.snapshot\)/, "the server rejects snapshots outside the versioned evidence contract");
   assert.match(coach, /inFlightReports/, "rapid duplicate analysis requests are deduplicated server-side");
   assert.match(coach, /authenticated\.user\.id, payload\.fingerprint/, "in-flight analysis identity is scoped to the authenticated user");
-  assert.match(visual, /requireAuthenticatedUser/);
-  assert.ok(visual.indexOf("requireAuthenticatedUser") < visual.indexOf("await request.text()"), "Visual Progress authenticates before parsing analysis input");
+  assert.match(visual, /requireTccOwner/);
+  assert.ok(visual.indexOf("requireTccOwner") < visual.indexOf("await request.text()"), "Visual Progress authorizes before parsing analysis input");
   assert.match(visual, /\.eq\("user_id", authenticated\.user\.id\)/);
   assert.match(visual, /consumeAuthenticatedAIRateLimit\("visual-progress", authenticated\.user\.id\)/);
-  assert.match(provider, /requireAuthenticatedUser/);
+  assert.match(provider, /requireTccOwner/);
   assert.match(provider, /getStoredProviderCredential\(current\.id/);
   assert.match(provider, /upsertStoredProviderCredential\(current\.id/);
   assert.match(provider, /deleteStoredProviderCredential\(current\.id/);

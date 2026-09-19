@@ -3,6 +3,7 @@ import { createSupabaseAdminClient, isSupabaseAdminConfigured } from "@/lib/supa
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { deleteUserVisualPhotoObjects } from "@/lib/visual-photo-cleanup";
+import { requireTccOwner } from "@/lib/tcc-owner";
 
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
@@ -21,6 +22,8 @@ function canAttemptDeletion(identity: string) {
 }
 
 export async function POST(request: NextRequest) {
+  const owner = await requireTccOwner();
+  if (!owner.ok) return owner.response;
   if (!getSupabaseCapability().configured || !isSupabaseAdminConfigured()) {
     return NextResponse.json({ error: "Cloud account deletion is not configured." }, { status: 503 });
   }
@@ -35,8 +38,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const supabase = await createSupabaseServerClient();
-    const { data: { user }, error } = await supabase.auth.getUser();
-    if (error || !user) return NextResponse.json({ error: "Your session has expired. Sign in again before deleting your account." }, { status: 401 });
+    const user = owner.user;
     const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
     if (!canAttemptDeletion(`${user.id}:${forwardedFor}`)) return NextResponse.json({ error: "Too many deletion attempts. Try again later." }, { status: 429 });
 

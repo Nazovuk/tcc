@@ -34,6 +34,7 @@ import { appStateStorageKeys, type WorkoutCursor } from "@/lib/app-state-persist
 import { GoogleHealthAutoSync } from "@/components/google-health-auto-sync";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { WorkoutRescheduleDialog } from "@/components/workout-reschedule-dialog";
+import { TccAccessGate } from "@/components/tcc-access-gate";
 import { TccBadge, TccPageHeader } from "@/components/tcc-ui";
 import { effectiveUnitPreferences, writeUnitPreferences } from "@/lib/unit-preferences";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -201,6 +202,10 @@ function serverRenderDate() {
 }
 
 export default function Home() {
+  return <TccAccessGate><TccApplication /></TccAccessGate>;
+}
+
+function TccApplication() {
   const [state, setState] = useState<AppState>(emptyState);
   const latestStateRef = useRef(state);
   const [cloudIsolated, setCloudIsolated] = useState(false);

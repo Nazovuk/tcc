@@ -6,7 +6,7 @@ import {
   importAICoachReports,
   loadAICoachReports
 } from "@/lib/ai-coach-report-store";
-import { requireAuthenticatedUser } from "@/lib/api-auth";
+import { requireTccOwner } from "@/lib/tcc-owner";
 import type { AICoachReport } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ function noStoreJson(body: unknown, status = 200) {
 }
 
 export async function GET() {
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) return authenticated.response;
   try {
     const reports = await loadAICoachReports(authenticated.user.id);
@@ -30,7 +30,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) return authenticated.response;
   if (Number(request.headers.get("content-length") || "0") > MAX_IMPORT_BYTES) {
     return noStoreJson({ ok: false, code: "import-too-large", message: "The AI Coach history backup is too large." }, 413);
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) return authenticated.response;
   const reportId = request.nextUrl.searchParams.get("reportId") || undefined;
   if (reportId && !/^[A-Za-z0-9_-]{1,160}$/.test(reportId)) {

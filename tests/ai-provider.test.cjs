@@ -106,7 +106,7 @@ assert.match(provider, /thinkingConfig: \{ thinkingLevel: geminiThinkingLevel\(i
 assert.match(coachPromptBuilder, /maxOutputTokens: 2000/, "AI Coach has conservative output headroom for the V1 envelope");
 assert.match(coachPromptBuilder, /thinkingLevel: "minimal"/, "AI Coach uses minimal Gemini thinking for concise V1 output");
 assert.doesNotMatch(provider, /responseSchema: input\.schema|responseFormat:.*input\.schema/, "Gemini requests use one structured-output mechanism");
-assert.match(diagnosticRoute, /requireAuthenticatedUser\(\)/, "compatibility diagnostics require the normal authenticated session");
+assert.match(diagnosticRoute, /requireTccOwner\(\)/, "compatibility diagnostics require the private-instance owner");
 assert.match(diagnosticRoute, /consumeAuthenticatedAIRateLimit\("provider-validation", userId\)/, "compatibility diagnostics use the existing provider-validation rate limit");
 assert.match(diagnosticRoute, /getStoredProviderCredential\(userId, "gemini"\)/, "compatibility diagnostics read only the current user's stored Gemini credential");
 assert.match(diagnosticRoute, /body = await request\.json\(\) as \{ testId\?: unknown \}/, "compatibility diagnostics parse only the test id from the browser request");

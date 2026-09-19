@@ -178,7 +178,9 @@ const dailyHealth = {
   snapshot: { steps: 8432, sleepMinutes: 452, sleepSessionMinutes: 468, sleepAsleepMinutes: 452, sleepAwakeMinutes: 16, sleepCalculationMethod: "stages", restingHeartRate: 56, sleepSessionCount: 1, sleepStagesAvailable: true, syncedAt: "2026-08-02T07:05:00.000Z", weight: { measuredAt: "2026-08-02T07:00:00.000Z", weightKg: 87.6, sourceLabel: "Google Health" } }
 };
 
-export async function installBrowserFixture(page: Page, state: unknown = establishedState, options: { preserveStateOnReload?: boolean } = {}) {
+export async function installBrowserFixture(page: Page, state: unknown = establishedState, options: { preserveStateOnReload?: boolean; accessState?: "owner" | "signed-out" | "denied" | "unavailable" } = {}) {
+  const accessState = options.accessState || "owner";
+  await page.route("**/api/tcc-owner/status", (route) => route.fulfill({ status: accessState === "denied" ? 403 : accessState === "unavailable" ? 503 : 200, contentType: "application/json", body: JSON.stringify({ state: accessState }) }));
   await page.addInitScript(({ storageKey, storedState, providerStatus, preserveStateOnReload }) => {
     if (!preserveStateOnReload || !window.localStorage.getItem(storageKey)) window.localStorage.setItem(storageKey, JSON.stringify(storedState));
 

@@ -1,4 +1,4 @@
-import { requireAuthenticatedUser } from "@/lib/api-auth";
+import { requireTccOwner } from "@/lib/tcc-owner";
 import { aiRateLimitResponse, consumeAuthenticatedAIRateLimit, recordAISecurityEvent } from "@/lib/ai-request-security";
 import { deleteStoredProviderCredential, getStoredProviderCredential, maskProviderKey, upsertStoredProviderCredential, type AIProviderName } from "@/lib/ai-provider-credentials";
 import { AIProviderError, managedAIEligibility, managedProviderStatus, providerErrorDiagnostic, validateProviderCredential } from "@/lib/ai-provider";
@@ -11,7 +11,7 @@ function provider(value: unknown): AIProviderName | undefined { return value ===
 function model(value: unknown, selected: AIProviderName): string { const candidate = typeof value === "string" ? value.trim() : ""; return /^[A-Za-z0-9._:-]{1,120}$/.test(candidate) ? candidate : selected === "gemini" ? DEFAULT_GEMINI_MODEL : "gpt-4.1-mini"; }
 
 export async function GET(request: Request) {
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) {
     recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-provider", request, scope: "provider-validation" });
     return authenticated.response;
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) {
     recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-provider", request, scope: "provider-validation" });
     return authenticated.response;
@@ -80,7 +80,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) {
     recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-provider", request, scope: "provider-validation" });
     return authenticated.response;

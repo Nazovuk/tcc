@@ -14,7 +14,7 @@ assert.match(page, /onDeleteBodyMeasurement\(deletingMeasurement\)/, "successful
 assert.match(page, /The check-in was deleted, but one photo could not be cleaned up\./, "partial storage cleanup is surfaced without hiding successful data deletion");
 
 assert.match(route, /export async function DELETE/, "the server exposes a check-in deletion route");
-assert.match(route, /createSupabaseServerClient\(\).*auth\.getUser/s, "the route authenticates with the current server session");
+assert.match(route, /requireTccOwner\(\)/, "the route authorizes the private-instance owner");
 assert.match(route, /\.eq\("user_id", user\.id\)[\s\S]*\.eq\("client_id", checkInId\)/, "ownership is verified server-side against the authenticated user");
 assert.match(route, /\.neq\("user_id", user\.id\)/, "cross-user resources return a concealed result");
 assert.match(route, /alreadyAbsent: true/, "repeated deletion returns a safe idempotent result");

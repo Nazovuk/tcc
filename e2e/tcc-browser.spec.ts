@@ -13,6 +13,44 @@ const viewports = [
 ];
 
 test.describe("TCC browser smoke and responsive quality", () => {
+  test("single-owner gate preserves signed-out access and owner access", async ({ page }) => {
+    await installBrowserFixture(page, establishedState, { accessState: "signed-out" });
+    await page.goto("/");
+    await expect(page.getByRole("navigation")).toBeVisible();
+
+    await page.unroute("**/api/tcc-owner/status");
+    await page.route("**/api/tcc-owner/status", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ state: "owner" }) }));
+    await page.reload();
+    await expect(page.getByRole("navigation")).toBeVisible();
+  });
+
+  test("authenticated non-owner is denied before private app-state hydration", async ({ page }) => {
+    await page.addInitScript((storageKey) => {
+      const original = Storage.prototype.getItem;
+      (window as Window & { __tccPrivateStateReads?: number }).__tccPrivateStateReads = 0;
+      Object.defineProperty(Storage.prototype, "getItem", {
+        configurable: true,
+        value(key: string) {
+          if (this === window.localStorage && key === storageKey) (window as Window & { __tccPrivateStateReads?: number }).__tccPrivateStateReads = ((window as Window & { __tccPrivateStateReads?: number }).__tccPrivateStateReads || 0) + 1;
+          return original.call(this, key);
+        }
+      });
+    }, appStateStorageKey);
+    await installBrowserFixture(page, establishedState, { accessState: "denied" });
+    await page.goto("/");
+
+    await expect(page.getByText("This private TCC instance is not available for this account.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+    expect(await page.evaluate(() => (window as Window & { __tccPrivateStateReads?: number }).__tccPrivateStateReads)).toBe(0);
+  });
+
+  test("missing owner configuration fails closed without mounting TCC", async ({ page }) => {
+    await installBrowserFixture(page, establishedState, { accessState: "unavailable" });
+    await page.goto("/");
+    await expect(page.getByText("This private TCC instance is unavailable.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+  });
+
   test("service worker permits configured cloud transport without broadening app-shell fallback", async ({ request }) => {
     const response = await request.get("/sw.js");
     expect(response.ok()).toBe(true);
