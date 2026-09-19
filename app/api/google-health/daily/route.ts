@@ -4,15 +4,16 @@ import { readGoogleHealthSnapshot } from "@/lib/google-health/snapshots";
 import { readGoogleHealthWeightSamples } from "@/lib/google-health/weight-samples";
 import { isGoogleHealthFresh } from "@/lib/google-health/freshness";
 import { getSupabaseCapability } from "@/lib/supabase/config";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireTccOwner } from "@/lib/tcc-owner";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export async function GET(request: NextRequest) {
+  const owner = await requireTccOwner();
+  if (!owner.ok) return owner.response;
   const date = request.nextUrl.searchParams.get("date") || "";
   if (!DATE.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) return NextResponse.json({ error: "A valid date is required." }, { status: 400 });
   if (!getSupabaseCapability().configured || !isGoogleHealthConnectionConfigured()) return NextResponse.json({ error: "Google Health server configuration is incomplete." }, { status: 503 });
-  const { data: { user }, error } = await (await createSupabaseServerClient()).auth.getUser();
-  if (error || !user) return NextResponse.json({ error: "Sign in to TCC before viewing Google Health." }, { status: 401 });
+  const user = owner.user;
   try {
     const [connection, snapshot, weights] = await Promise.all([readGoogleHealthConnection(user.id), readGoogleHealthSnapshot(user.id, date), readGoogleHealthWeightSamples(user.id, "1970-01-01", date)]);
     const weight = weights.at(-1) || null;

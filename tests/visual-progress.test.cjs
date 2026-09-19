@@ -80,7 +80,7 @@ assert.match(route, /export async function DELETE/);
 assert.match(route, /params: Promise<\{ checkInId: string; view: string \}>/, "private photo routes use Next 15's async dynamic route parameters");
 assert.match(route, /const params = await context\.params/, "private photo routes resolve parameters before ownership checks");
 assert.match(route, /createSupabaseAdminClient/);
-assert.match(route, /createSupabaseServerClient/);
+assert.match(route, /requireTccOwner/, "private progress photos require the canonical owner");
 assert.match(route, /photo_metadata, visual_photos/, "the private route reads canonical photo metadata with legacy compatibility");
 assert.match(route, /storedVisualPhotos/, "the private route uses one canonical metadata resolver");
 assert.match(route, /download\(photo\.storagePath\)/, "the authenticated route streams the private object itself");

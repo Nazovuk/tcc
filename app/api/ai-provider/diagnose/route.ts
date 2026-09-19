@@ -1,4 +1,4 @@
-import { requireAuthenticatedUser } from "@/lib/api-auth";
+import { requireTccOwner } from "@/lib/tcc-owner";
 import { aiRateLimitResponse, consumeAuthenticatedAIRateLimit, recordAISecurityEvent } from "@/lib/ai-request-security";
 import { getStoredProviderCredential } from "@/lib/ai-provider-credentials";
 import { parseGeminiDiagnosticTestId, runGeminiCompatibilityTest } from "@/lib/ai-provider-diagnostic";
@@ -6,7 +6,7 @@ import { parseGeminiDiagnosticTestId, runGeminiCompatibilityTest } from "@/lib/a
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) {
     recordAISecurityEvent("unauthenticated-attempt", { route: "/api/ai-provider/diagnose", request, scope: "provider-validation" });
     return authenticated.response;

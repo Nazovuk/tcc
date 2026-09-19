@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { requireAuthenticatedUser } from "@/lib/api-auth";
+import { requireTccOwner } from "@/lib/tcc-owner";
 import { aiRateLimitResponse, consumeAuthenticatedAIRateLimit, recordAISecurityEvent } from "@/lib/ai-request-security";
 import { storedVisualPhotos } from "@/lib/private-checkin-photos";
 import { VISUAL_PHOTO_BUCKET } from "@/lib/visual-photo-storage";
@@ -48,7 +48,7 @@ function safeContext(value: unknown): Partial<VisualProgressContext> {
 
 export async function POST(request: NextRequest) {
   if (Number(request.headers.get("content-length") || "0") > MAX_REQUEST_BYTES) return errorResponse("invalid-request", "The analysis request is too large.", 413);
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) {
     recordAISecurityEvent("unauthenticated-attempt", { route: "/api/visual-progress/analyse", request, scope: "visual-progress" });
     return authenticated.response;
@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) {
     recordAISecurityEvent("unauthenticated-attempt", { route: "/api/visual-progress/analyse", request, scope: "visual-progress" });
     return authenticated.response;
@@ -160,7 +160,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const authenticated = await requireAuthenticatedUser();
+  const authenticated = await requireTccOwner();
   if (!authenticated.ok) {
     recordAISecurityEvent("unauthenticated-attempt", { route: "/api/visual-progress/analyse", request, scope: "visual-progress" });
     return authenticated.response;

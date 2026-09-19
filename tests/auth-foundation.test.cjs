@@ -65,7 +65,7 @@ assert.match(callback, /safeAuthRedirectPath/, "callback validates redirects");
 assert.match(callback, /upsert/, "callback creates a profile idempotently");
 
 const deleteRoute = fs.readFileSync("app/api/account/delete/route.ts", "utf8");
-assert.match(deleteRoute, /supabase\.auth\.getUser\(\)/, "deletion resolves the authenticated server user");
+assert.match(deleteRoute, /requireTccOwner\(\)/, "deletion requires the canonical private-instance owner");
 assert.match(deleteRoute, /admin\.auth\.admin\.deleteUser/, "only the server-side admin client deletes Auth users");
 assert.match(deleteRoute, /MAX_ATTEMPTS/, "deletion route has basic rate limiting");
 const config = fs.readFileSync("lib/supabase/config.ts", "utf8");
@@ -103,3 +103,4 @@ assert.doesNotMatch(cloudController, /if \(!session\?\.user\) \{[\s\S]*onAccount
 assert.match(cloudController, /catch \(error\)/, "cloud bootstrap failures are isolated to cloud telemetry");
 
 console.log("auth foundation tests passed");
+require("./single-owner-authorization.test.cjs");

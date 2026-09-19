@@ -5,6 +5,7 @@ import { isGoogleHealthConnectionConfigured, markGoogleHealthConnection, missing
 import { encryptGoogleHealthRefreshToken } from "@/lib/google-health/token-vault";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { authorizeTccOwnerId } from "@/lib/tcc-owner-policy";
 
 function redirectWithStatus(request: NextRequest, next: string, status: string) {
   const url = new URL(next, request.url);
@@ -44,6 +45,10 @@ export async function GET(request: NextRequest) {
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (error || !data.user) return redirectWithStatus(request, next, "error");
+    const ownerDecision = authorizeTccOwnerId(data.user.id);
+    if (!ownerDecision.allowed) {
+      return redirectWithStatus(request, next, ownerDecision.reason === "owner-not-configured" ? "private-instance-unavailable" : "private-instance-denied");
+    }
 
     const displayName = typeof data.user.user_metadata?.full_name === "string" ? data.user.user_metadata.full_name : null;
     const avatarUrl = typeof data.user.user_metadata?.avatar_url === "string" ? data.user.user_metadata.avatar_url : null;

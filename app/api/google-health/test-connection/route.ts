@@ -4,13 +4,13 @@ import { isGoogleHealthConnectionConfigured, markGoogleHealthConnection, readGoo
 import { refreshGoogleHealthAccessToken } from "@/lib/google-health/oauth";
 import { decryptGoogleHealthRefreshToken } from "@/lib/google-health/token-vault";
 import { getSupabaseCapability } from "@/lib/supabase/config";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireTccOwner } from "@/lib/tcc-owner";
 
 export async function POST() {
+  const owner = await requireTccOwner();
+  if (!owner.ok) return owner.response;
   if (!getSupabaseCapability().configured || !isGoogleHealthConnectionConfigured()) return NextResponse.json({ success: false, httpStatus: 503, checkedAt: new Date().toISOString(), reconnectRequired: false, error: { code: "configuration-error", message: "Google Health server configuration is incomplete." } }, { status: 503 });
-  const supabase = await createSupabaseServerClient();
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) return NextResponse.json({ success: false, httpStatus: 401, checkedAt: new Date().toISOString(), reconnectRequired: false, error: { code: "not-authenticated", message: "Sign in to TCC before testing Google Health." } }, { status: 401 });
+  const user = owner.user;
   try {
     const connection = await readGoogleHealthConnection(user.id);
     if (!connection) return NextResponse.json({ success: false, httpStatus: 404, checkedAt: new Date().toISOString(), reconnectRequired: true, error: { code: "not-connected", message: "Google Health is not connected." } }, { status: 404 });

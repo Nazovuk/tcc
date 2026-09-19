@@ -113,6 +113,9 @@ TCC does not currently provide a deterministic recovery/readiness score. Sleep a
 
 ## Cloud and Product Philosophy
 
+- TCC is a private single-owner application. Supabase authentication establishes identity, while a server-only immutable owner UUID authorizes application and private server access.
+- Missing or malformed owner configuration fails closed. Email, display name, browser state and client storage are never authorization authority.
+- An authenticated non-owner must not mount the canonical application or access Health, AI, private-photo, account or other private server operations. Existing unauthenticated local-first behavior remains available.
 - The normal user experience should not require users to understand sync queues, databases or storage providers.
 - Initial Assessment and Equipment Profiles are independent canonical Cloud Sync domains. Neither may be hidden inside profile, programme, Body check-in or generic settings ownership.
 - AI remains BYOK where configured.

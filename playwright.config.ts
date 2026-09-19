@@ -45,6 +45,7 @@ export default defineConfig({
     timeout: 180_000,
     env: {
       NEXT_TELEMETRY_DISABLED: "1",
+      TCC_OWNER_USER_ID: "11111111-1111-4111-8111-111111111111",
       NEXT_PUBLIC_SUPABASE_URL: syntheticSupabaseUrl,
       NEXT_PUBLIC_SUPABASE_ANON_KEY: syntheticSupabaseAnonKey
     }
