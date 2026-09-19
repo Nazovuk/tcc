@@ -133,3 +133,12 @@ TCC does not currently provide a deterministic recovery/readiness score. Sleep a
 - Non-load exercises show recorded status without fabricated weight values.
 - A displayed next target comes only from the result's existing canonical next-target/progression evidence; the recap never reruns progression.
 - The recap is read-only derived presentation. Manual mode must never be described as automatic progression.
+
+## Post-P0 Workout Integrity
+
+- Workout integrity monitoring is read-only derived state. It never completes, repairs or rewrites a workout, result, progression record or Consistency value.
+- The monitor applies only to workout dates from 13 September 2026, the first full local date after the Done/Fail durability release. Earlier incomplete sessions remain unchanged historical evidence and are not reclassified.
+- Completed sessions with missing, duplicate, unknown, wrong-template or wrong-date results are contradictory records. A progression outcome for an exercise result absent from the same dated session is also contradictory.
+- A past post-release session with at least 80% of a multi-exercise workout recorded but still incomplete may require review; this is not proof that data was lost. Lower-coverage abandoned sessions and skipped workouts do not create warnings.
+- Done and Fail are both valid recorded results. A pending local or Cloud workout mutation suppresses integrity warnings until durability reconciliation finishes.
+- Healthy state remains silent. Integrity warnings expose only workout date/title, expected and recorded result counts, and a factual reason; no private notes, Health data, AI data or raw identifiers are logged or displayed.
