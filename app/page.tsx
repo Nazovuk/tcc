@@ -30,7 +30,7 @@ import { AICoachReportHydrator } from "@/components/ai-coach-report-hydrator";
 import { TodayHealthSummary } from "@/components/today-health-summary";
 import { CloudSyncController } from "@/components/cloud-sync-controller";
 import { useAppStatePersistence } from "@/components/app-state-persistence-controller";
-import type { WorkoutCursor } from "@/lib/app-state-persistence";
+import { appStateStorageKeys, type WorkoutCursor } from "@/lib/app-state-persistence";
 import { GoogleHealthAutoSync } from "@/components/google-health-auto-sync";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { WorkoutRescheduleDialog } from "@/components/workout-reschedule-dialog";
@@ -65,6 +65,7 @@ import { lastHistoricalPerformance, lastWorkoutContext, whyTargetText } from "@/
 import { startScreenWakeLock } from "@/lib/screen-wake-lock";
 import { formatRestCountdown, formatRestDuration, isRestTimerComplete, normalizeRestDuration, remainingRestSeconds, type RestTimerState } from "@/lib/rest-timer";
 import { deriveWorkoutRecap } from "@/lib/workout-recap";
+import { evaluateWorkoutIntegrity, latestVisibleWorkoutIntegrityIssue, type WorkoutIntegrityFinding } from "@/lib/workout-integrity";
 import { migratePackage2State } from "@/lib/state-migration";
 import { getManualOverrideLoad } from "@/lib/equipment-intelligence";
 import { cancelWorkoutReschedule, effectiveWeekSummary, effectiveWorkoutConsistency, nextEffectiveWorkout, resolveEffectiveWorkoutForDate, upsertWorkoutReschedule } from "@/lib/workout-reschedule";
@@ -204,6 +205,7 @@ export default function Home() {
   const latestStateRef = useRef(state);
   const [cloudIsolated, setCloudIsolated] = useState(false);
   const [persistenceDurability, setPersistenceDurability] = useState<PersistenceDurabilityState>("saved");
+  const [criticalWorkoutMutationPending, setCriticalWorkoutMutationPending] = useState(true);
   const [activeTab, setActiveTab] = useState<TabId>("today");
   const [programmeView, setProgrammeView] = useState<ProgrammeManagementView>("plan");
   const [programmeEntryId, setProgrammeEntryId] = useState<string>();
@@ -274,10 +276,19 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    const refreshCriticalWorkoutPending = () => {
+      try {
+        setCriticalWorkoutMutationPending(Boolean(window.localStorage.getItem(appStateStorageKeys.pendingWorkoutResult)));
+      } catch {
+        setCriticalWorkoutMutationPending(true);
+      }
+    };
     const onDurability = (event: Event) => {
       const next = (event as CustomEvent<{ state?: PersistenceDurabilityState }>).detail?.state;
       if (next === "committing" || next === "saved" || next === "queued" || next === "degraded") setPersistenceDurability(next);
+      refreshCriticalWorkoutPending();
     };
+    refreshCriticalWorkoutPending();
     window.addEventListener(persistenceDurabilityEvent, onDurability);
     return () => window.removeEventListener(persistenceDurabilityEvent, onDurability);
   }, []);
@@ -346,6 +357,11 @@ export default function Home() {
     () => todayAICoachProjection(state.aiCoach, coachFingerprint),
     [coachFingerprint, state.aiCoach]
   );
+  const workoutIntegrityFindings = useMemo(() => evaluateWorkoutIntegrity(state, todayIso), [state, todayIso]);
+  const workoutIntegrityIssue = useMemo(() => latestVisibleWorkoutIntegrityIssue(
+    workoutIntegrityFindings,
+    !hasHydratedLocalState || criticalWorkoutMutationPending || persistenceDurability !== "saved"
+  ), [criticalWorkoutMutationPending, hasHydratedLocalState, persistenceDurability, workoutIntegrityFindings]);
 
   useEffect(() => {
     if (!restTimer) return;
@@ -783,6 +799,7 @@ export default function Home() {
       {activeTab === "today" && (
         <section className="today-performance tcc-reading-width space-y-4 pt-4 pb-40">
           {activeProgramme(state) ? <TodayWeekStrip days={weekStrip} selectedDate={viewedDateIso} onSelectDate={selectViewedDate} onShiftWeek={(amount) => selectViewedDate(addLocalDays(viewedDateIso, amount))} /> : null}
+          {workoutIntegrityIssue ? <WorkoutIntegrityWarning finding={workoutIntegrityIssue} onReview={() => selectViewedDate(workoutIntegrityIssue.date)} /> : null}
           <div className="today-workspace">
           <div className="today-execution">
           {viewedOccurrence.kind === "moved-away" ? (
@@ -956,6 +973,19 @@ export default function Home() {
       </nav>
     </main>
   );
+}
+
+function workoutIntegrityReason(finding: WorkoutIntegrityFinding) {
+  if (finding.status === "REVIEW_REQUIRED") return "This workout record is incomplete after saving. Review it before relying on progression.";
+  if (finding.reasonCodes.includes("COMPLETED_RESULT_GAP")) return "This completed workout is missing one or more exercise results.";
+  if (finding.reasonCodes.includes("PROGRESSION_RESULT_MISMATCH")) return "Recorded progression and workout results do not agree.";
+  if (finding.reasonCodes.includes("DUPLICATE_EXERCISE_RESULT")) return "This workout contains a repeated exercise result.";
+  if (finding.reasonCodes.includes("SESSION_DATE_MISMATCH")) return "The workout date and recorded result date do not agree.";
+  return "This workout record contains inconsistent exercise information.";
+}
+
+function WorkoutIntegrityWarning({ finding, onReview }: { finding: WorkoutIntegrityFinding; onReview: () => void }) {
+  return <aside role="alert" className="rounded-md border border-ember/35 bg-ember/10 px-3 py-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-bold text-ember">Workout record needs review</p><p className="mt-1 text-white/70">{finding.date} · {finding.templateTitle}</p></div><button type="button" onClick={onReview} className="tcc-focus min-h-11 rounded-md bg-white/[0.09] px-3 font-bold text-white">Review workout</button></div><details className="mt-2 text-xs text-white/60"><summary className="tcc-focus min-h-9 cursor-pointer list-none py-2 font-semibold text-white/70 [&::-webkit-details-marker]:hidden">Why this appeared</summary><p>{workoutIntegrityReason(finding)}</p><p className="mt-1">Expected {finding.expectedResultCount} results · recorded {finding.actualResultCount}</p></details></aside>;
 }
 
 function HeroStats({ latest, start, state }: { latest?: BodyMetric; start?: BodyMetric; state: AppState }) {
