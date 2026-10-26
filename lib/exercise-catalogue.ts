@@ -1,3 +1,4 @@
+import { additionalCatalogueExercises } from "@/data/exercise-prescriptions";
 import { workoutTemplates } from "@/data/seed";
 import { loadMetadataForExercise } from "@/lib/equipment-intelligence";
 import { getExerciseMedia } from "@/lib/exercise-media";
@@ -5,9 +6,10 @@ import { applyCatalogueEquipment, catalogueCompatible } from "@/lib/exercise-equ
 import type { EquipmentProfile, Exercise } from "@/lib/types";
 
 /** Existing built-in prescriptions, including their movement variants. Not an exhaustive exercise database. */
-export const exerciseCatalogue = workoutTemplates.flatMap((template) => template.exercises).map((exercise): Exercise => {
+export const exerciseCatalogue = [...workoutTemplates.flatMap((template) => template.exercises), ...additionalCatalogueExercises].map((exercise): Exercise => {
   // These two legacy prescriptions store the combined load of two fixed 10 kg dumbbells.
   // New authored instances follow the canonical per-dumbbell display contract. Never migrate old loads.
+  if (exercise.id === "chest-supported-row") return { ...exercise, loadMetadata: { equipmentType: "dumbbell-pair", displayedLoad: "per-dumbbell", smallestIncrementKg: 2.5, incrementMode: "per-dumbbell", loadProgressionApplicable: true } };
   if (exercise.id === "bulgarian-split-squat-pump" || exercise.id === "db-rdl-pump") {
     return { ...exercise, targetWeightKg: 10, maximumWeightKg: 10, loadMetadata: { ...loadMetadataForExercise(exercise), availableLoadsKg: [0, 10] } };
   }
@@ -34,9 +36,10 @@ export function exerciseFromCatalogue(catalogueId: string, instanceId: string, e
   return applyCatalogueEquipment({
     ...structuredClone(source),
     id: instanceId,
+    historyIdentity: "instance",
     catalogueId: source.id,
     equipmentProfileId,
     loadMetadata: structuredClone(loadMetadataForExercise(source)),
-    loadProgression: source.loadProgression ?? (source.type !== "cardio" && source.muscleGroup !== "recovery" && source.targetWeightKg > 0 && (source.progressionRule.incrementKg > 0 || source.id.endsWith("-pump")))
+    loadProgression: source.loadProgression ?? (!source.loadKind && source.type !== "cardio" && source.muscleGroup !== "recovery" && source.targetWeightKg > 0 && (source.progressionRule.incrementKg > 0 || source.id.endsWith("-pump")))
   }, profile);
 }

@@ -57,6 +57,9 @@ import {
 } from "@/lib/date-context";
 import { ExerciseMedia, getExerciseMedia } from "@/lib/exercise-media";
 import { backupReminderDue, recordBackupExport, recordMeaningfulChange, snoozeBackupReminder } from "@/lib/backup-reminders";
+import { PrescriptionCalibration } from "@/components/prescription-calibration";
+import { calibrateProgrammeExercise } from "@/lib/prescription-calibration";
+import { exerciseLoadLabel } from "@/lib/exercise-prescription";
 import { backupExportFilename, canonicalBackupExport } from "@/lib/backup-restore";
 import { createClientId } from "@/lib/client-id";
 import { reconcileAllProgrammeProgression } from "@/lib/history-continuity";
@@ -469,14 +472,15 @@ function TccApplication() {
       { exerciseId: activeExercise.id, status: normalizedStatus, completedAt: `${viewedDateIso}T12:00:00.000Z` }
     ];
     const nextProgression = { ...current.progression, [activeExercise.id]: progressionResult.progress };
-    const deloadReason = trainingMode === "progressive" ? programDeloadReason(projectedHistory, nextProgression, viewedDateIso) : undefined;
+    const nonLoadIds = new Set(activeProgrammeTemplates(current).flatMap((template) => template.exercises).filter((exercise) => exercise.loadKind).map((exercise) => exercise.id));
+    const deloadReason = trainingMode === "progressive" ? programDeloadReason(projectedHistory.filter((result) => !nonLoadIds.has(result.exerciseId)), nextProgression, viewedDateIso) : undefined;
     const programDeload = Boolean(deloadReason);
     const finalProgression = programDeload
       ? applyProgramDeload(activeProgrammeTemplates(current), nextProgression, viewedDateIso)
       : nextProgression;
     const finalExerciseProgression = finalProgression[activeExercise.id] || progressionResult.progress;
     const nextWeightKg = finalExerciseProgression.currentTargetWeightKg;
-    const progressionNote = programDeload ? `Automatic deload -> ${nextWeightKg} kg` : progressionResult.note;
+    const progressionNote = programDeload && !activeExercise.loadKind ? `Automatic deload -> ${nextWeightKg} kg` : progressionResult.note;
     const attemptedWeightKg = previousProgression.currentTargetWeightKg;
     const completedWeightKg = normalizedStatus === "done" ? attemptedWeightKg : previousProgression.lastConfirmedLoadKg;
     const result = {
@@ -854,6 +858,7 @@ function TccApplication() {
                   viewedDate={viewedDateIso}
                   trainingMode={activeTrainingMode}
                   onOpenMedia={() => setMediaExercise(activeExercise)}
+                  onCalibrate={(value) => { const now = new Date().toISOString(); if (calibrateProgrammeExercise(state, activeExercise!.id, value, now) === state) return false; setState((current) => calibrateProgrammeExercise(current, activeExercise!.id, value, now)); return true; }}
                   onAdjustTarget={adjustManualTarget}
                   onResult={requestResult}
                   resultCommitInFlight={resultCommitInFlight}
@@ -1269,6 +1274,7 @@ function ExerciseCard({
   trainingMode,
   onOpenMedia,
   onAdjustTarget,
+  onCalibrate,
   onResult,
   resultCommitInFlight,
   restTimer,
@@ -1289,6 +1295,7 @@ function ExerciseCard({
   viewedDate: string;
   trainingMode: TrainingMode;
   onOpenMedia: () => void;
+  onCalibrate: (value: number) => boolean;
   onAdjustTarget: (direction: "increase" | "decrease") => void;
   onResult: (status: ResultStatus) => void;
   resultCommitInFlight: boolean;
@@ -1308,7 +1315,7 @@ function ExerciseCard({
   const statusText = trainingMode === "manual" && isWeightProgressionEligible(exercise)
     ? "Manual mode · TCC will not change this target automatically."
     : progressionStatusText(exercise, progress, viewedDate);
-  const targetLabel = exercise.type === "cardio" || targetWeight <= 0 ? "Bodyweight" : `${targetWeight} kg`;
+  const targetLabel = exerciseLoadLabel(exercise, targetWeight);
   const targetReason = whyTargetText(exercise, progress, trainingMode, viewedDate);
   const restDuration = normalizeRestDuration(exercise.restSeconds);
   const restRemaining = restTimer ? remainingRestSeconds(restTimer, restTimerNow) : 0;
@@ -1340,6 +1347,7 @@ function ExerciseCard({
           <p className="mt-1 text-sm text-white/60">{exercise.note}</p>
         </div>
       </div>
+      {exercise.calibrationRequired ? <PrescriptionCalibration key={exercise.id} exercise={exercise} onSave={onCalibrate} /> : null}
       {lastPerformance && (
         <div className="today-last-time mb-3 rounded-lg border border-aqua/20 bg-aqua/10 p-3 text-sm text-white/75">
           <span className="font-bold text-aqua">{lastWorkoutContext(exercise, lastPerformance, unit)}</span>
@@ -1351,9 +1359,9 @@ function ExerciseCard({
         </div>
       )}
 
-      <div className="today-targets grid grid-cols-3 gap-2 text-sm">
+      <div data-load-description={targetLabel !== "Bodyweight" && !/^\d+(?:\.\d+)? kg$/.test(targetLabel)} className="today-targets grid grid-cols-3 gap-2 text-sm">
         <div className="rounded-lg bg-night/55 p-3">
-          <p className="text-xs text-white/55">Target weight</p>
+          <p className="text-xs text-white/55">{exercise.loadKind ? "Prescription" : exercise.calibrationRequired ? "Initial target" : "Target weight"}</p>
           {trainingMode === "manual" && isWeightProgressionEligible(exercise) ? (
             <div className="mt-2 flex items-center justify-between gap-1">
               <button type="button" onClick={() => onAdjustTarget("decrease")} className="flex h-9 w-9 items-center justify-center rounded-md bg-white/[0.09] text-aqua focus-visible:outline focus-visible:outline-2 focus-visible:outline-aqua" aria-label={`Decrease ${exercise.name} target weight`}><Minus size={16} /></button>
@@ -1397,8 +1405,8 @@ function ExerciseCard({
       ) : null}
 
       <div className="mt-4 grid grid-cols-2 gap-2">
-        <ActionButton label="Done" tone="moss" disabled={completed || resultCommitInFlight} onClick={() => onResult("done")} />
-        <ActionButton label="Fail" tone="dark" disabled={completed || resultCommitInFlight} onClick={() => onResult("failed")} />
+        <ActionButton label="Done" tone="moss" disabled={completed || resultCommitInFlight || activeCalibration(exercise)} onClick={() => onResult("done")} />
+        <ActionButton label="Fail" tone="dark" disabled={completed || resultCommitInFlight || activeCalibration(exercise)} onClick={() => onResult("failed")} />
       </div>
       {!completed && showDoneHelp && <DoneMeaning onDismiss={onDismissDoneHelp} />}
       <details className="mt-2 text-xs text-white/55">
@@ -1416,6 +1424,8 @@ function ExerciseCard({
     </div>
   );
 }
+
+function activeCalibration(exercise: Exercise): boolean { return Boolean(exercise.calibrationRequired); }
 
 function ResultConfirmationDialog({
   status,
