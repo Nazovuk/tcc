@@ -90,11 +90,12 @@ function resultRow(
   const nextWeight = exerciseIsLoadBased && Number.isFinite(result.nextWeightKg) && result.nextWeightKg > 0
     ? formatLoad(result.nextWeightKg, unit)
     : undefined;
+  const basis = result.loadBasis === "including-sled" ? " · including sled" : exercise?.loadMetadata?.displayedLoad === "per-dumbbell" ? " · per dumbbell" : "";
   return {
     exerciseId: result.exerciseId,
     exerciseName: exercise?.name || result.exerciseName || "Exercise",
-    detail: resultDetail(result, exerciseIsLoadBased, unit),
-    nextTarget: nextWeight,
+    detail: resultDetail(result, exerciseIsLoadBased, unit) + (exerciseIsLoadBased ? basis : ""),
+    nextTarget: nextWeight ? nextWeight + basis : undefined,
     nextTargetReason: nextWeight ? nextTargetReason(result, trainingMode) : undefined
   };
 }

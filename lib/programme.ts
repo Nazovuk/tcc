@@ -1,4 +1,5 @@
 import { workoutTemplates } from "@/data/seed";
+import { loadMetadataForExercise } from "@/lib/equipment-intelligence";
 import { exerciseEquipmentIssue } from "@/lib/exercise-equipment";
 import { createClientId } from "@/lib/client-id";
 import type { AppState, DayKey, EquipmentProfile, Exercise, MuscleGroup, Programme, TrainingMode, WorkoutSession, WorkoutTemplate } from "@/lib/types";
@@ -135,11 +136,12 @@ export function programmeSummary(programme: Programme): ProgrammeSummary {
     workoutDays: programme.templates.length,
     totalExercises: programme.templates.reduce((total, template) => total + template.exercises.length, 0),
     startDate: programme.startDate,
-    durationLabel: programme.durationWeeks ? `${programme.durationWeeks} week${programme.durationWeeks === 1 ? "" : "s"}` : undefined
+    durationLabel: programme.endDate && programme.periodPolicy === "authored" ? `Until ${formatProgrammeDate(programme.endDate)}` : programme.durationWeeks ? `${programme.durationWeeks} week${programme.durationWeeks === 1 ? "" : "s"}` : undefined
   };
 }
 
-export function programmeEndDate(programme: Pick<Programme, "startDate" | "durationWeeks" | "periodPolicy"> | undefined, legacyTargetDate: string): string {
+export function programmeEndDate(programme: Pick<Programme, "startDate" | "durationWeeks" | "periodPolicy" | "endDate"> | undefined, legacyTargetDate: string): string {
+  if (programme?.periodPolicy === "authored" && programme.startDate && programme.endDate && validDate(programme.endDate) && programme.endDate >= programme.startDate) return programme.endDate;
   const start = Date.parse(`${programme?.startDate || "2026-05-24"}T12:00:00Z`);
   const weeks = programme?.durationWeeks;
   if (!Number.isFinite(start) || !weeks || !Number.isSafeInteger(weeks) || weeks <= 0) return legacyTargetDate;
@@ -154,10 +156,12 @@ export function validateNewProgrammePeriod(draft: ProgrammeDraft): ProgrammeVali
   const validStart = /^\d{4}-\d{2}-\d{2}$/.test(draft.startDate) && Number.isFinite(start) && new Date(start).toISOString().slice(0, 10) === draft.startDate;
   const weeks = Number(draft.durationWeeks);
   const end = new Date((validStart ? start : 0) + (weeks * 7 - 1) * 86400000);
+  const validExactEnd = Boolean(draft.endDate && validDate(draft.endDate) && validStart && draft.endDate >= draft.startDate);
   const validDuration = /^\d+$/.test(draft.durationWeeks) && Number.isSafeInteger(weeks) && weeks > 0 && Number.isFinite(end.getTime());
   return {
     ...(!validStart ? { startDate: "Choose a valid programme start date." } : {}),
-    ...(!validDuration ? { durationWeeks: "Choose a duration in whole weeks." } : {})
+    ...(draft.endDate && !validExactEnd ? { endDate: "Choose a valid end date on or after the start." } : {}),
+    ...(!validExactEnd && !validDuration ? { durationWeeks: "Choose a duration in whole weeks." } : {})
   };
 }
 
@@ -171,6 +175,7 @@ export type ProgrammeDraft = {
   description: string;
   startDate: string;
   durationWeeks: string;
+  endDate?: string;
   equipmentProfileId: string;
   trainingMode?: TrainingMode;
 };
@@ -182,6 +187,7 @@ export function programmeDraft(programme?: Programme): ProgrammeDraft {
     name: programme?.name || "",
     description: programme?.description || "",
     startDate: programme?.startDate || "",
+    endDate: programme?.endDate || "",
     durationWeeks: programme?.durationWeeks === undefined ? "" : String(programme.durationWeeks),
     equipmentProfileId: programme?.equipmentProfileId || "",
     trainingMode: programmeTrainingMode(programme)
@@ -189,7 +195,8 @@ export function programmeDraft(programme?: Programme): ProgrammeDraft {
 }
 
 function validDate(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00`));
+  const time = Date.parse(`${value}T12:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
 export function validateProgrammeDraft(draft: ProgrammeDraft, programmes: Programme[], equipmentProfiles: EquipmentProfile[] = [], currentProgrammeId?: string): ProgrammeValidationErrors {
@@ -200,6 +207,7 @@ export function validateProgrammeDraft(draft: ProgrammeDraft, programmes: Progra
   if (draft.startDate && !validDate(draft.startDate)) errors.startDate = "Enter a valid start date.";
   if (draft.durationWeeks && (!/^\d+$/.test(draft.durationWeeks) || Number(draft.durationWeeks) < 1)) errors.durationWeeks = "Duration must be a positive whole number.";
   if (draft.equipmentProfileId && !equipmentProfiles.some((profile) => profile.id === draft.equipmentProfileId) && programmes.find((programme) => programme.id === currentProgrammeId)?.equipmentProfileId !== draft.equipmentProfileId) errors.equipmentProfileId = "Choose an existing equipment profile.";
+  if (draft.endDate && (!validDate(draft.endDate) || !draft.startDate || draft.endDate < draft.startDate)) errors.endDate = "Choose a valid end date on or after the start.";
   if (draft.trainingMode !== undefined && draft.trainingMode !== "progressive" && draft.trainingMode !== "manual") errors.trainingMode = "Choose a valid training mode.";
   return errors;
 }
@@ -209,6 +217,7 @@ function savedProgrammeMetadata(draft: ProgrammeDraft) {
     name: draft.name.trim(),
     description: draft.description.trim() || undefined,
     startDate: draft.startDate || undefined,
+    endDate: draft.endDate || undefined,
     durationWeeks: draft.durationWeeks ? Number(draft.durationWeeks) : undefined,
     equipmentProfileId: draft.equipmentProfileId || undefined,
     trainingMode: (draft.trainingMode === "manual" ? "manual" : "progressive") as TrainingMode
@@ -224,7 +233,7 @@ export function createProgramme(state: AppState, draft: ProgrammeDraft, id: stri
 export function updateProgramme(state: AppState, programmeId: string, draft: ProgrammeDraft, now: string, templates?: WorkoutTemplate[]): AppState {
   const existing = state.programmes.find((programme) => programme.id === programmeId);
   if (!existing || programmeIdentityErrors(state.programmes).length) return state;
-  const candidate = { ...existing, ...savedProgrammeMetadata(draft), ...(templates ? { templates } : {}), updatedAt: now };
+  const candidate = { ...existing, ...savedProgrammeMetadata(draft), ...(draft.endDate && draft.endDate !== existing.endDate ? { periodPolicy: "authored" as const } : {}), ...(templates ? { templates } : {}), updatedAt: now };
   if (programmeIdentityErrors([...state.programmes.filter((programme) => programme.id !== programmeId), candidate]).length) return state;
   return {
     ...state,
@@ -275,6 +284,9 @@ export function workoutDayRemovalReason(day: WorkoutDayDraft, sessions: WorkoutS
 }
 
 export type ExerciseDraft = {
+  loadKind?: Exercise["loadKind"];
+  incrementVerified?: boolean;
+  loadBasis?: NonNullable<Exercise["loadMetadata"]>["loadBasis"];
   id: string;
   isExisting: boolean;
   name: string;
@@ -321,12 +333,15 @@ export function exerciseDraft(exercise?: WorkoutDayExerciseDraft, id = `exercise
   return {
     id: exercise?.id || id,
     isExisting: Boolean(exercise),
+    incrementVerified: exercise?.loadMetadata?.incrementVerified,
+    loadKind: exercise?.loadKind,
+    loadBasis: exercise?.loadMetadata?.loadBasis,
     name: exercise?.name || "",
     muscleGroup: exercise?.muscleGroup || "",
     targetSets: exercise ? String(exercise.targetSets) : "",
     targetReps: exercise?.targetReps || "",
     restSeconds: exercise ? String(exercise.restSeconds) : "",
-    targetWeightKg: exercise ? String(exercise.targetWeightKg) : "",
+    targetWeightKg: exercise && !exercise.calibrationRequired ? String(exercise.targetWeightKg) : "",
     maximumWeightKg: exercise?.maximumWeightKg === undefined ? "" : String(exercise.maximumWeightKg),
     progressionMode: exercise ? (exerciseUsesLoadProgression(exercise) ? "load" : "none") : "",
     loadIncrementKg: exercise?.progressionRule.incrementKg ? String(exercise.progressionRule.incrementKg) : "",
@@ -369,6 +384,8 @@ export function applicableEquipmentLoadLimit(profile?: EquipmentProfile, perDumb
 
 export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: EquipmentProfile[] = []): ExerciseValidationErrors {
   const errors: ExerciseValidationErrors = {};
+  if (draft.loadKind && Number(draft.targetWeightKg) > 0) errors.targetWeightKg = "This movement has no quantified external load.";
+  if (draft.loadBasis && draft.source && loadMetadataForExercise(draft.source)?.equipmentType && loadMetadataForExercise(draft.source)?.equipmentType !== "plate-loaded-machine") errors.loadBasis = "A plate/sled basis applies only to a plate-loaded machine.";
   if (!draft.name.trim()) errors.name = "Exercise name is required.";
   if (!positiveWhole(draft.targetSets)) errors.targetSets = "Sets must be a positive whole number.";
   if (!draft.targetReps.trim()) errors.targetReps = "Reps are required.";
@@ -377,7 +394,7 @@ export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: E
   if (draft.maximumWeightKg && (!Number.isFinite(Number(draft.maximumWeightKg)) || Number(draft.maximumWeightKg) <= 0)) errors.maximumWeightKg = "Maximum weight must be greater than zero.";
   if (!errors.maximumWeightKg && draft.maximumWeightKg && draft.targetWeightKg && Number(draft.maximumWeightKg) < Number(draft.targetWeightKg)) errors.maximumWeightKg = "Maximum weight cannot be below target weight.";
   if (draft.equipmentProfileId && !equipmentProfiles.some((profile) => profile.id === draft.equipmentProfileId)) errors.equipmentProfileId = "Choose an existing equipment profile.";
-  const automaticallyNonProgressing = draft.muscleGroup === "cardio" || draft.muscleGroup === "recovery";
+  const automaticallyNonProgressing = Boolean(draft.loadKind) || draft.muscleGroup === "cardio" || draft.muscleGroup === "recovery";
   if (!draft.progressionMode && !automaticallyNonProgressing) errors.progressionMode = "Choose how this exercise handles automatic load changes.";
   if (draft.progressionMode === "load" && !positiveNumber(draft.loadIncrementKg) && !draftHasUnchangedLegacyProgression(draft)) errors.loadIncrementKg = "Load progression needs a positive load increment.";
   if (draft.progressionMode === "none" && draft.loadIncrementKg && !nonNegative(draft.loadIncrementKg)) errors.loadIncrementKg = "Load increment must be zero or greater.";
@@ -389,7 +406,7 @@ export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: E
   // New linked catalogue instances use known per-implement units; legacy profiles keep their compatibility ceiling.
   const profileLimit = applicableEquipmentLoadLimit(profile, Boolean(draft.source?.catalogueId && draft.source.loadMetadata?.displayedLoad === "per-dumbbell"));
   if (profileLimit !== undefined && draft.targetWeightKg && Number(draft.targetWeightKg) > profileLimit) errors.targetWeightKg = `Target weight exceeds the ${profile!.name} limit of ${profileLimit} kg.`;
-  if (draft.source?.catalogueId && draft.source.loadMetadata?.displayedLoad === "per-dumbbell" && profile?.constraints.availableLoadsKg?.length && !profile.constraints.availableLoadsKg.includes(Number(draft.targetWeightKg))) errors.targetWeightKg = `Choose a reachable per-dumbbell load in ${profile.name}: ${profile.constraints.availableLoadsKg.join(", ")} kg.`;
+  if (draft.targetWeightKg && draft.source?.catalogueId && draft.source.loadMetadata?.displayedLoad === "per-dumbbell" && profile?.constraints.availableLoadsKg?.length && !profile.constraints.availableLoadsKg.includes(Number(draft.targetWeightKg))) errors.targetWeightKg = `Choose a reachable per-dumbbell load in ${profile.name}: ${profile.constraints.availableLoadsKg.join(", ")} kg.`;
   if (profileLimit !== undefined && draft.maximumWeightKg && Number(draft.maximumWeightKg) > profileLimit) errors.maximumWeightKg = `Maximum load exceeds the ${profile!.name} limit of ${profileLimit} kg.`;
   return errors;
 }
@@ -397,8 +414,15 @@ export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: E
 export function exerciseFromDraft(draft: ExerciseDraft): Exercise {
   const existing = draft.source;
   const targetWeightKg = draft.targetWeightKg === "" ? 0 : Number(draft.targetWeightKg);
-  const loadProgression = draft.progressionMode === "load";
-  return { id: draft.id, catalogueId: existing?.catalogueId, name: draft.name.trim(), muscleGroup: draft.muscleGroup || "core", type: existing?.type || (draft.muscleGroup === "cardio" ? "cardio" : draft.muscleGroup === "core" || !draft.muscleGroup ? "core" : "isolation"), targetWeightKg, maximumWeightKg: draft.maximumWeightKg ? Number(draft.maximumWeightKg) : undefined, equipmentProfileId: draft.equipmentProfileId || undefined, loadMetadata: existing?.loadMetadata, targetSets: Number(draft.targetSets), targetReps: draft.targetReps.trim(), targetRir: existing?.targetRir ?? 2, restSeconds: draft.restSeconds ? Number(draft.restSeconds) : 60, durationMinutes: existing?.durationMinutes ?? 0, met: existing?.met ?? 0, note: draft.note.trim(), alternatives: existing?.alternatives || [], loadProgression, progressionRule: { kind: draft.progressionKind, incrementKg: loadProgression ? Number(draft.loadIncrementKg) : 0, aggressiveIncrementKg: existing?.progressionRule.aggressiveIncrementKg, topRepTarget: existing?.progressionRule.topRepTarget } };
+  const loadProgression = !draft.loadKind && draft.progressionMode === "load";
+  const loadMetadata = existing?.loadMetadata || draft.loadBasis || draft.incrementVerified !== undefined ? {
+    ...existing?.loadMetadata,
+    ...(draft.loadBasis ? { loadBasis: draft.loadBasis, equipmentType: "plate-loaded-machine" as const, displayedLoad: "total" as const } : {}),
+    ...(draft.incrementVerified !== undefined ? { incrementVerified: draft.incrementVerified } : {}),
+    ...(draft.incrementVerified === true ? { smallestIncrementKg: Number(draft.loadIncrementKg), incrementMode: "whole-load" as const, symmetricLoadingPoints: 1 } : {}),
+    ...(draft.incrementVerified !== true && draft.loadBasis === "including-sled" && existing?.loadMetadata?.loadBasis !== "including-sled" ? { incrementVerified: false } : {})
+  } : undefined;
+  return { id: draft.id, historyIdentity: existing?.historyIdentity || (!draft.isExisting ? "instance" : undefined), loadKind: draft.loadKind, calibrationRequired: existing?.calibrationRequired ? draft.targetWeightKg.trim() === "" : undefined, referenceWeightKg: existing?.referenceWeightKg, requiredEquipment: existing?.requiredEquipment, catalogueId: existing?.catalogueId, name: draft.name.trim(), muscleGroup: draft.muscleGroup || "core", type: existing?.type || (draft.muscleGroup === "cardio" ? "cardio" : draft.muscleGroup === "core" || !draft.muscleGroup ? "core" : "isolation"), targetWeightKg, maximumWeightKg: draft.maximumWeightKg ? Number(draft.maximumWeightKg) : undefined, equipmentProfileId: draft.equipmentProfileId || undefined, loadMetadata, targetSets: Number(draft.targetSets), targetReps: draft.targetReps.trim(), targetRir: existing?.targetRir ?? 2, restSeconds: draft.restSeconds ? Number(draft.restSeconds) : 60, durationMinutes: existing?.durationMinutes ?? 0, met: existing?.met ?? 0, note: draft.note.trim(), alternatives: existing?.alternatives || [], loadProgression, progressionRule: { kind: draft.progressionKind, incrementKg: loadProgression ? Number(draft.loadIncrementKg) : 0, aggressiveIncrementKg: existing?.progressionRule.aggressiveIncrementKg, topRepTarget: existing?.progressionRule.topRepTarget } };
 }
 
 export function exerciseRemovalReason(exercise: ExerciseDraft, state: Pick<AppState, "sessions" | "progression">): string | undefined {
@@ -442,6 +466,11 @@ export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, 
     const exerciseForm = { ...exerciseDraft(exercise), ...(environment ? { equipmentProfileId: environment.id } : {}) };
     const previous = programme?.templates.flatMap((template) => template.exercises).find((item) => item.id === exercise.id);
     const validation = validateExerciseDraft(exerciseForm, state.equipmentProfiles || []);
+    if (previous && state.sessions.some((session) => session.results.some((result) => result.exerciseId === previous.id || result.legacyExerciseId === previous.id))) {
+      const oldBasis = loadMetadataForExercise(previous)?.loadBasis || "external-plates";
+      const newBasis = loadMetadataForExercise(exercise)?.loadBasis || "external-plates";
+      if (previous.loadKind !== exercise.loadKind || oldBasis !== newBasis) errors.push(`Exercise ${exercise.name}: create a new exercise instance to change load type or basis; recorded history is preserved.`);
+    }
     // Existing incompatibilities are visible warnings, never a reason to rewrite/delete historical exercises.
     if (previous && previous.equipmentProfileId === exercise.equipmentProfileId) {
       for (const key of ["equipmentProfileId", "targetWeightKg", "maximumWeightKg"] as const) {

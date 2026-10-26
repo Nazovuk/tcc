@@ -51,7 +51,8 @@ This document is the canonical source of truth for stable TCC product semantics.
 - Programme creation selects existing built-in exercises from a visual, searchable library with muscle and equipment filters. Several exercises can be added to a workout day together; custom exercises remain optional.
 - Selecting a built-in exercise links its media, movement type, equipment intelligence and prescription defaults. Sets, reps, rest and target load remain editable.
 - A catalogue reference identifies the built-in movement separately from the globally unique authored exercise ID. Selecting a movement for another programme never transfers or merges runtime progression or history.
-- New programmes have their own explicit start date and positive duration in weeks. Their authored period is independent of an earlier programme's goal countdown. Legacy programmes retain their existing earlier-of-duration-and-goal compatibility boundary; they are never silently opted into the new period policy.
+- New programmes have their own explicit start date and positive duration in weeks or an explicit inclusive end date. An explicit end date takes precedence and can end in a partial week. Their authored period is independent of an earlier programme's goal countdown. Legacy programmes retain their existing earlier-of-duration-and-goal compatibility boundary; they are never silently opted into the new period policy.
+- Programme-only import is additive, requires a current backup before confirmation, rejects ID collisions, reuses equipment profiles without replacing stored configuration, and preserves the active programme unless creating the first programme. It never imports runtime/history domains.
 - A completed countdown reaching zero is expected. It does not delete, archive or deactivate the programme or its history.
 
 ## Equipment and Load Display
@@ -60,9 +61,12 @@ This document is the canonical source of truth for stable TCC product semantics.
 - Smith machine: displayed load is total displayed load.
 - Dumbbell: displayed load is kilograms per dumbbell.
 - Selectorised machine and cable: displayed load is the selected stack value.
-- Plate-loaded machine: displayed load is total external plate load.
+- Plate-loaded machine: existing records display total external plate load. An explicitly authored `including-sled` basis displays the reported total including the sled; it is never converted without known sled mass. Unknown equipment steps pause automatic load changes and never imply a measured increment.
 - Exact reachable-load lists outrank generic increments.
 - Physical equipment mechanics determine reachable increases and decreases.
+- Explicit bodyweight, mobility and unquantified band prescriptions are distinct. Their legacy numeric compatibility sentinel is not a measured zero-kilogram load; new results omit attempted/performed kilogram measurements. Weight progression is disabled for these prescriptions. A target awaiting calibration cannot record Done/Fail until calibrated; an optional reported reference is distinct from its target.
+- A new instance's failed target does not establish a measured performed load; unknown performed load remains explicitly unknown while the attempt and Fail are retained. Legacy fallback records keep their existing interpretation.
+- New authored exercise instances do not adopt orphan history through name matching. Legacy compatibility remains unchanged.
 - Historical loads are never rewritten because equipment intelligence improves.
 
 ## Equipment Configuration
