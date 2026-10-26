@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { catalogueWorkoutLabel, exerciseCatalogue, filterExerciseCatalogue } from "@/lib/exercise-catalogue";
+import { loadMetadataForExercise } from "@/lib/equipment-intelligence";
 import { getExerciseMedia } from "@/lib/exercise-media";
 import type { Exercise } from "@/lib/types";
 
@@ -16,7 +17,7 @@ export function ExerciseCataloguePicker({ dayName, exercises, onAdd, onClose }: 
   const [selected, setSelected] = useState<string[]>([]);
   const existing = new Set(exercises.map((exercise) => exercise.catalogueId || exercise.id));
   const matches = filterExerciseCatalogue(query, muscle, equipment);
-  return <ResponsiveDialog title="Choose exercises" description={`Add built-in exercises to ${dayName}. Prescriptions start with saved defaults; review sets, reps and load for your needs.`} onClose={onClose} footer={<div className="flex flex-wrap items-center justify-between gap-3"><p role="status" className="text-sm text-white/80">{selected.length} selected</p><div className="flex gap-2"><button type="button" onClick={onClose} className="tcc-btn tcc-btn-secondary tcc-focus min-h-11 px-3">Cancel</button><button type="button" disabled={!selected.length} onClick={() => onAdd(selected)} className="tcc-btn tcc-btn-primary tcc-focus min-h-11 px-3 disabled:opacity-45">Add {selected.length || "selected"} {selected.length === 1 ? "exercise" : "exercises"}</button></div></div>}>
+  return <ResponsiveDialog title="Choose exercises" description={`Add built-in exercises to ${dayName}. Prescriptions start with saved defaults; review sets, reps and load for your needs.`} onClose={onClose} footer={<div className="flex flex-wrap items-center justify-between gap-3"><p role="status" className="text-sm text-white/80">{selected.length} selected</p><div className="flex gap-2"><button type="button" onClick={onClose} className="tcc-btn tcc-btn-secondary tcc-focus min-h-11 px-3">Cancel</button><button type="button" disabled={!selected.length} onClick={() => onAdd(selected)} className="tcc-btn tcc-btn-primary tcc-focus min-h-11 px-3 transition-none disabled:opacity-45">Add {selected.length || "selected"} {selected.length === 1 ? "exercise" : "exercises"}</button></div></div>}>
     <div className="space-y-4">
       <label className="block text-sm font-bold">Search exercises<input data-dialog-autofocus value={query} onChange={(event) => setQuery(event.target.value)} className="tcc-focus mt-1 h-11 w-full rounded-md border border-white/25 bg-night px-3 font-normal" placeholder="Name, muscle or equipment" /></label>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -31,7 +32,7 @@ export function ExerciseCataloguePicker({ dayName, exercises, onAdd, onClose }: 
           <label className="flex min-h-11 cursor-pointer items-center gap-3">
             <input type="checkbox" aria-label={`${exercise.name}, ${catalogueWorkoutLabel(exercise.id)}`} disabled={added} checked={added || selected.includes(exercise.id)} onChange={(event) => setSelected((current) => event.target.checked ? [...current, exercise.id] : current.filter((id) => id !== exercise.id))} className="tcc-focus h-5 w-5 shrink-0 accent-aqua" />
             {media.thumbnailSrc ? <img src={media.thumbnailSrc} alt={media.alt} loading="lazy" width={64} height={64} className="h-16 w-16 shrink-0 rounded-md object-cover" /> : null}
-            <span className="min-w-0"><span className="block font-bold">{exercise.name}</span><span className="mt-1 block text-xs text-white/75">{exercise.muscleGroup} · {media.equipment.join(", ")}</span><span className="mt-1 block text-xs text-white/75">{catalogueWorkoutLabel(exercise.id)}</span><span className="mt-1 block text-xs text-white/75">{exercise.targetSets} × {exercise.targetReps} · {exercise.targetWeightKg > 0 ? `${exercise.targetWeightKg} kg` : "Bodyweight"}{added ? " · Already added" : ""}</span></span>
+            <span className="min-w-0"><span className="block font-bold">{exercise.name}</span><span className="mt-1 block text-xs text-white/75">{exercise.muscleGroup} · {media.equipment.join(", ")}</span><span className="mt-1 block text-xs text-white/75">{catalogueWorkoutLabel(exercise.id)}</span><span className="mt-1 block text-xs text-white/75">{exercise.targetSets} × {exercise.targetReps} · {exercise.targetWeightKg > 0 ? `${exercise.targetWeightKg} kg${loadMetadataForExercise(exercise)?.displayedLoad === "per-dumbbell" ? " per dumbbell" : ""}` : "Bodyweight"}{added ? " · Already added" : ""}</span></span>
           </label>
           <details className="mt-2 text-sm"><summary className="tcc-focus flex min-h-11 cursor-pointer items-center font-semibold text-aqua">Form guide</summary>{media.guideSrc ? <img src={media.guideSrc} alt={media.alt} loading="lazy" width={600} height={400} className="h-auto max-h-72 w-full rounded-md object-contain" /> : null}<ul className="mt-2 list-inside list-disc space-y-1 text-white/80">{media.formCues.map((cue) => <li key={cue}>{cue}</li>)}</ul></details>
         </article>;

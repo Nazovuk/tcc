@@ -24,3 +24,7 @@ The following mappings are deliberately family-level where the seed prescription
 | `superset-arms` | `cable-stack` | Family made explicit: the seeded alternative is explicitly cable-only; the combined target remains generic. |
 
 These entries do not encode manufacturer-specific stacks or user-specific equipment constraints. A programme-level equipment profile can provide stronger runtime load limits when available.
+
+## New catalogue instances and fixed home dumbbells
+
+The legacy Bulgarian split squat pump and dumbbell RDL pump seed records store 20 kg as the combined load of two fixed 10 kg dumbbells. New catalogue selections use the canonical 10 kg per-dumbbell prescription, 10 kg per-dumbbell ceiling and the known 0/10 kg load choices. Existing authored programmes and historical loads are not migrated or rewritten. Linked per-dumbbell instances validate against the per-dumbbell equipment limit, not the pair's combined total.

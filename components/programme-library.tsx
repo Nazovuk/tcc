@@ -311,7 +311,7 @@ function ExerciseForm({ draft, errors, profiles, onChange, onSave }: { draft: Ex
         <label className="block text-sm font-bold">Reps<input value={draft.targetReps} onChange={(event) => set("targetReps", event.target.value)} placeholder="8-10" className="mt-1 h-10 w-full rounded-md bg-night px-3 font-normal" />{errors.targetReps && <span className="text-ember">{errors.targetReps}</span>}</label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-bold">Rest seconds<input value={draft.restSeconds} inputMode="numeric" onChange={(event) => set("restSeconds", event.target.value)} className="mt-1 h-10 w-full rounded-md bg-night px-3 font-normal" /></label>
-          <label className="text-sm font-bold">Target Weight kg<input value={draft.targetWeightKg} inputMode="decimal" onChange={(event) => set("targetWeightKg", event.target.value)} className="mt-1 h-10 w-full rounded-md bg-night px-3 font-normal" />{errors.targetWeightKg && <span className="text-ember">{errors.targetWeightKg}</span>}</label>
+          <label className="text-sm font-bold">Target Weight kg{draft.source?.loadMetadata?.displayedLoad === "per-dumbbell" ? " per dumbbell" : ""}<input value={draft.targetWeightKg} inputMode="decimal" onChange={(event) => set("targetWeightKg", event.target.value)} className="mt-1 h-10 w-full rounded-md bg-night px-3 font-normal" />{errors.targetWeightKg && <span className="text-ember">{errors.targetWeightKg}</span>}</label>
         </div>
         <section className="rounded-md border border-white/10 bg-night/35 p-3" aria-labelledby="progression-heading">
           <h6 id="progression-heading" className="font-bold">Progression</h6>
