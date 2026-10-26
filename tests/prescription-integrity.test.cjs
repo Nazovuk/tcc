@@ -107,3 +107,7 @@ assert.ok(validateProgrammeWizard({ ...state, programmes: [plateOld] }, programm
 const malformedMode = structuredClone(document);
 malformedMode.programme.templates[0].exercises[0].loadProgression = 'false';
 assert.equal(prepareProgrammeImport(state, JSON.stringify(malformedMode), 'now').ok, false, 'a string false must not silently enable automatic progression');
+
+const { lastWorkoutContext } = require('../lib/workout-context.ts');
+assert.match(lastWorkoutContext(calibrated, failed, 'kg'), /performed load unrecorded/);
+assert.doesNotMatch(lastWorkoutContext(calibrated, failed, 'kg'), /0 kg completed/);

@@ -133,7 +133,9 @@ export function buildExternalCoachExport(
         const results = session.results
           .map(
             (result) =>
-              `${exerciseLabel(labels.exercises, result.exerciseId, result.exerciseName)}: attempted ${result.attemptedWeightKg} kg, completed ${result.completedWeightKg} kg, ${displayStatus(result.status)}, next ${result.nextWeightKg} kg`
+              result.loadKind
+                ? `${exerciseLabel(labels.exercises, result.exerciseId, result.exerciseName)}: ${displayStatus(result.status)} · ${result.loadKind}, no quantified external load`
+                : `${exerciseLabel(labels.exercises, result.exerciseId, result.exerciseName)}: attempted ${result.attemptedWeightKg} kg, completed ${result.performedLoadKnown === false ? "unknown" : `${result.completedWeightKg} kg`}, ${displayStatus(result.status)}, next ${result.nextWeightKg} kg${result.loadBasis === "including-sled" ? " (including sled)" : ""}`
           )
           .join("; ");
         const templateLabel = labels.templates.get(session.templateId) || fallbackLabel(session.templateId, "workout");
