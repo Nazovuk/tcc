@@ -61,6 +61,14 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Prioritise Ubuntu HTTPS mirror
+        run: |
+          if [ -f /etc/apt/apt-mirrors.txt ]; then
+            sudo sed -i \
+              -e '/azure\.archive\.ubuntu\.com/s/priority:1/priority:2/' \
+              -e '\|https://archive\.ubuntu\.com|s/priority:2/priority:1/' \
+              /etc/apt/apt-mirrors.txt
+          fi
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Browser smoke and accessibility
@@ -91,6 +99,14 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Prioritise Ubuntu HTTPS mirror
+        run: |
+          if [ -f /etc/apt/apt-mirrors.txt ]; then
+            sudo sed -i \
+              -e '/azure\.archive\.ubuntu\.com/s/priority:1/priority:2/' \
+              -e '\|https://archive\.ubuntu\.com|s/priority:2/priority:1/' \
+              /etc/apt/apt-mirrors.txt
+          fi
       - name: Install WebKit
         run: npx playwright install --with-deps webkit
       - name: WebKit CORE compatibility
