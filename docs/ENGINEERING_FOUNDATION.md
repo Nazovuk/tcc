@@ -28,6 +28,8 @@ GitHub Actions runs the same checks with `npm ci`, Node 22, npm cache, no produc
 
 Node `22.x` is the canonical local, CI and Vercel runtime. The root `package.json` engine pin selects the supported Vercel 22.x runtime instead of the platform default. Broad browser coverage remains Chromium through `npm run test:e2e`; `npm run test:e2e:webkit` is the bounded WebKit CORE compatibility gate and intentionally has no visual baselines. WebKit closes the engine-level gap but does not claim physical iOS Safari/PWA, camera permission, safe-area, background-suspension or OAuth redirect equivalence.
 
+The hosted browser jobs prioritise the existing Ubuntu HTTPS archive entry in the runner's APT mirror list after repeated Azure archive package-download timeouts. This changes only transport preference on the disposable runner; repository suites, package signature verification, browser tests and the 15-minute job boundary remain intact. The mirror entries are provided by [GitHub runner image configuration](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh).
+
 ## Error recovery
 
 The root App Router boundaries are intentionally generic. `app/loading.tsx` announces loading without fake data. `app/error.tsx` provides retry and dashboard navigation without exposing an error message, stack, provider response, or user data. `app/global-error.tsx` is self-contained so it can recover even if the root layout or AppState fails. `app/not-found.tsx` provides the branded safe fallback.

@@ -229,7 +229,7 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.match(component, /How many training days per week\?/, "workout-day builder is rendered in step two");
   assert.match(component, /Default equipment environment/, "programme setup labels the programme-level environment as a default");
   assert.match(component, /Equipment environment/, "workout days expose an environment override");
-  assert.match(component, /Some exercises may not match the equipment available/, "exercise selection warns about environment mismatches without blocking");
+  assert.match(component, /Existing exercises are preserved/, "exercise selection warns about environment mismatches without blocking");
   assert.match(component, /Environment:/, "workout-day review shows each day's effective environment");
   assert.match(component, /Convert to Training Day/, "custom day selection is available from rest-day cards");
   assert.match(component, /Continue to Review/, "exercise step advances without committing canonical state");

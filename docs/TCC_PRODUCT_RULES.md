@@ -67,6 +67,10 @@ This document is the canonical source of truth for stable TCC product semantics.
 
 ## Equipment Configuration
 
+- The effective workout-day environment is its explicit override, falling back to the programme default. Built-in library selection and final validation respect every required equipment item; the optional equipment search filter only narrows those compatible results.
+- Missing environments are disclosed. Unset environments are explicitly unrestricted. Existing incompatible exercises and history are preserved with warnings; newly added built-in exercises must be compatible.
+- Quick Home/Gym setup is explicit and saved in the canonical equipment-profile domain with programme confirmation. It never silently replaces an existing profile. Home's offered setup is a pull-up bar, two fixed 10 kg dumbbells and resistance bands; Gym's offered setup is full equipment. Both remain editable in Settings.
+
 Normal use must remain low-friction. Users must not be required to complete a complex equipment questionnaire. TCC owns built-in equipment and exercise intelligence; future user-specific differences may use simple overrides.
 
 ## Body and Progress
