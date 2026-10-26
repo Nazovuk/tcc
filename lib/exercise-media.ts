@@ -97,15 +97,16 @@ const mediaSeeds: Record<string, MediaSeed> = {
 };
 
 export function getExerciseMedia(exercise: Exercise): ExerciseMedia {
-  const configured = mediaSeeds[exercise.catalogueId || exercise.id];
+  const mediaId = exercise.catalogueId || exercise.id;
+  const configured = mediaSeeds[mediaId === "gym-db-rdl" ? "db-rdl-pump" : mediaId];
   return configured
-    ? { exerciseId: exercise.id, ...configured }
+    ? { exerciseId: exercise.id, ...configured, ...(mediaId === "gym-db-rdl" ? { equipment: ["dumbbells"] } : {}) }
     : {
       exerciseId: exercise.id,
       alt: `${exercise.name} reference image is not yet available`,
       primaryMuscles: [exercise.muscleGroup],
       secondaryMuscles: [],
-      equipment: ["Not specified"],
+      equipment: exercise.requiredEquipment?.length ? exercise.requiredEquipment : exercise.loadKind ? ["no external equipment"] : ["Not specified"],
       formCues: ["Move smoothly", "Use a comfortable range", "Stop if painful"],
       attribution: {
         source: "unavailable",

@@ -56,7 +56,7 @@ export function equipmentTypeForExercise(exercise: Pick<Exercise, "id" | "name" 
 }
 
 export function equipmentIncrementKg(exercise: LoadAwareExercise): number {
-  if (exercise.loadProgression === false) return 0;
+  if (exercise.loadProgression === false || loadMetadataForExercise(exercise)?.incrementVerified === false) return 0;
   const metadataIncrement = metadataIncrementKg(loadMetadataForExercise(exercise));
   if (metadataIncrement !== undefined) return metadataIncrement;
   // Legacy machine/cable increments are not provenance for stack spacing.
@@ -76,7 +76,7 @@ export function getNextReachableLoad(
   availableLoadsKg?: number[]
 ): number {
   const current = Number.isFinite(currentLoad) ? Math.max(0, currentLoad) : 0;
-  if (direction === "same" || exercise.loadProgression === false) return Number(current.toFixed(2));
+  if (direction === "same" || exercise.loadProgression === false || loadMetadataForExercise(exercise)?.incrementVerified === false) return Number(current.toFixed(2));
   const loads = normalizedLoads(availableLoadsKg ?? loadMetadataForExercise(exercise)?.availableLoadsKg);
   if (loads.length) {
     const candidates = direction === "increase" ? loads.filter((load) => load > current) : loads.filter((load) => load < current);
@@ -94,6 +94,7 @@ export function getNextReachableLoad(
 
 /** Resolve a reduction to the closest lower load represented by the equipment. */
 export function getReachableReducedLoad(current: number, requested: number, exercise: LoadAwareExercise, availableLoadsKg?: number[], minimumLoadKg = 0): number {
+  if (loadMetadataForExercise(exercise)?.incrementVerified === false) return current;
   if (current <= minimumLoadKg) return current;
   const target = Math.min(current, Math.max(minimumLoadKg, requested));
   const loads = normalizedLoads(loadMetadataForExercise(exercise)?.availableLoadsKg ?? availableLoadsKg).filter((load) => load >= minimumLoadKg && load < current);

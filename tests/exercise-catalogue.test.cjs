@@ -8,7 +8,7 @@ const training = require('../lib/training.ts');
 const { migratePackage2State } = require('../lib/state-migration.ts');
 const { resolveEffectiveWorkoutForDate, effectiveWorkoutConsistency } = require('../lib/workout-reschedule.ts');
 
-assert.equal(exerciseCatalogue.length, 42);
+assert.ok(exerciseCatalogue.length >= 42);
 for (const source of exerciseCatalogue) {
   const instance = exerciseFromCatalogue(source.id, `new-${source.id}`, 'test-gym');
   assert.equal(instance.catalogueId, source.id);

@@ -84,7 +84,7 @@ export function isSaturdayPumpExercise(exercise: Exercise): boolean {
 }
 
 export function isWeightProgressionEligible(exercise: Exercise): boolean {
-  if (exercise.loadProgression === false) return false;
+  if (exercise.loadKind || exercise.calibrationRequired || loadMetadataForExercise(exercise)?.incrementVerified === false || exercise.loadProgression === false) return false;
   if (exercise.type === "cardio" || exercise.muscleGroup === "recovery") return false;
   if (exercise.targetWeightKg <= 0) return false;
   if (loadMetadataForExercise(exercise)?.loadProgressionApplicable === false && !isSaturdayPumpExercise(exercise)) return false;
@@ -93,7 +93,7 @@ export function isWeightProgressionEligible(exercise: Exercise): boolean {
 
 /** A completed external load can be useful in Strength history even without auto-progression. */
 export function isStrengthTrackable(exercise: Exercise): boolean {
-  return exercise.type !== "cardio" && exercise.muscleGroup !== "recovery" && exercise.targetWeightKg > 0;
+  return !exercise.loadKind && !exercise.calibrationRequired && exercise.type !== "cardio" && exercise.muscleGroup !== "recovery" && exercise.targetWeightKg > 0;
 }
 
 export function maxAvailableWeight(exercise: Exercise): number | undefined {
@@ -136,6 +136,8 @@ export function progressionThreshold(exercise: Exercise): number {
 }
 
 export function progressionStatusText(exercise: Exercise, progress: ExerciseProgressionState | undefined, today = isoDate()): string {
+  if (exercise.calibrationRequired) return "Calibrate the target before recording results.";
+  if (loadMetadataForExercise(exercise)?.incrementVerified === false) return "Automatic load changes paused: equipment steps are not verified.";
   if (!isWeightProgressionEligible(exercise)) return "Complete the prescribed work with control.";
   const currentLoad = progress?.currentTargetWeightKg ?? exercise.targetWeightKg;
   if (isAutomaticDeloadActive(progress, today)) return `Automatic deload -> ${currentLoad} kg`;
@@ -167,16 +169,19 @@ export function createResult(
   progressionReason?: ProgressionDecisionReason,
   previousProgressionDelta?: Record<string, ExerciseProgressionState | null>
 ): ExerciseSessionResult {
+  if (exercise.calibrationRequired) throw new Error("Calibrate the target before recording a result.");
   return {
+    ...(exercise.loadKind ? { loadKind: exercise.loadKind } : {}),
+    ...(exercise.historyIdentity === "instance" && status === "failed" ? { performedLoadKnown: false } : {}),
+    ...(loadMetadataForExercise(exercise)?.loadBasis ? { loadBasis: loadMetadataForExercise(exercise)!.loadBasis } : {}),
     exerciseId: exercise.id,
     exerciseName: exercise.name,
     status,
     selectedAlternative,
     completedAt: new Date().toISOString(),
-    targetWeightKg: attemptedWeightKg,
-    attemptedWeightKg,
-    completedWeightKg,
-    nextWeightKg,
+    targetWeightKg: exercise.loadKind ? 0 : attemptedWeightKg,
+    ...(!exercise.loadKind ? { attemptedWeightKg, ...(exercise.historyIdentity === "instance" && status === "failed" ? {} : { completedWeightKg }) } : {}),
+    nextWeightKg: exercise.loadKind ? 0 : nextWeightKg,
     calories: estimateCalories(exercise, bodyweightKg),
     progressionNote,
     progressionReason,
@@ -218,11 +223,13 @@ export function attemptedWorkingWeight(result: Pick<ExerciseSessionResult, "targ
   return result.attemptedWeightKg ?? result.targetWeightKg;
 }
 
-export function completedWorkingWeight(result: Pick<ExerciseSessionResult, "targetWeightKg" | "completedWeightKg">): number {
+export function completedWorkingWeight(result: Pick<ExerciseSessionResult, "targetWeightKg" | "completedWeightKg" | "performedLoadKnown">): number {
+  if (result.performedLoadKnown === false) return 0; // Unknown contributes no invented measured load, not proof of no work.
   return result.completedWeightKg ?? result.targetWeightKg;
 }
 
-export function workingVolumeKg(exercise: Exercise, result: Pick<ExerciseSessionResult, "targetWeightKg" | "completedWeightKg">): number {
+export function workingVolumeKg(exercise: Exercise, result: Pick<ExerciseSessionResult, "targetWeightKg" | "completedWeightKg" | "performedLoadKnown">): number {
+  if (exercise.loadKind) return 0;
   const workingWeightKg = completedWorkingWeight(result);
   const minimumReps = Number(exercise.targetReps.match(/\d+/)?.[0] || 0);
   if (workingWeightKg <= 0 || minimumReps <= 0 || exercise.type === "cardio" || exercise.muscleGroup === "recovery") return 0;
@@ -384,6 +391,7 @@ export function applyProgressionResult({
   trainingMode?: TrainingMode;
 }): { progress: ExerciseProgressionState; nextWeightKg: number; note: string; reason: ProgressionDecisionReason } {
   const normalizedStatus: ResultStatus = status === "done" ? "done" : "failed";
+  if (exercise.calibrationRequired) throw new Error("Calibrate the target before recording a result.");
   const currentProgress = normalizeProgressionState(exercise, progress);
   const startingTarget = currentProgress.currentTargetWeightKg;
   const activeDeload = isAutomaticDeloadActive(currentProgress, today);
@@ -412,7 +420,7 @@ export function applyProgressionResult({
     return {
       progress: { ...nextProgress, currentTargetWeightKg: startingTarget },
       nextWeightKg: startingTarget,
-      note: "Completed as prescribed.",
+      note: normalizedStatus === "done" ? "Completed as prescribed." : "Prescribed target not completed.",
       reason: "not_load_eligible"
     };
   }
@@ -583,6 +591,7 @@ export function startAutomaticDeload(
   today: string,
   exercise: Exercise
 ): ExerciseProgressionState {
+  if (exercise.loadKind || loadMetadataForExercise(exercise)?.incrementVerified === false) return progress;
   const deloadLoad = getReachableReducedLoad(progress.currentTargetWeightKg, deloadedWeight(progress.currentTargetWeightKg), exercise, progress.availableLoadsKg, progress.minimumLoadKg);
   return {
     ...progress,
