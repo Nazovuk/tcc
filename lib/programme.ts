@@ -1,4 +1,5 @@
 import { workoutTemplates } from "@/data/seed";
+import { exerciseEquipmentIssue } from "@/lib/exercise-equipment";
 import { createClientId } from "@/lib/client-id";
 import type { AppState, DayKey, EquipmentProfile, Exercise, MuscleGroup, Programme, TrainingMode, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
@@ -198,7 +199,7 @@ export function validateProgrammeDraft(draft: ProgrammeDraft, programmes: Progra
   else if (programmes.some((programme) => programme.id !== currentProgrammeId && programme.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) errors.name = "A programme with this name already exists.";
   if (draft.startDate && !validDate(draft.startDate)) errors.startDate = "Enter a valid start date.";
   if (draft.durationWeeks && (!/^\d+$/.test(draft.durationWeeks) || Number(draft.durationWeeks) < 1)) errors.durationWeeks = "Duration must be a positive whole number.";
-  if (draft.equipmentProfileId && !equipmentProfiles.some((profile) => profile.id === draft.equipmentProfileId)) errors.equipmentProfileId = "Choose an existing equipment profile.";
+  if (draft.equipmentProfileId && !equipmentProfiles.some((profile) => profile.id === draft.equipmentProfileId) && programmes.find((programme) => programme.id === currentProgrammeId)?.equipmentProfileId !== draft.equipmentProfileId) errors.equipmentProfileId = "Choose an existing equipment profile.";
   if (draft.trainingMode !== undefined && draft.trainingMode !== "progressive" && draft.trainingMode !== "manual") errors.trainingMode = "Choose a valid training mode.";
   return errors;
 }
@@ -381,9 +382,14 @@ export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: E
   if (draft.progressionMode === "load" && !positiveNumber(draft.loadIncrementKg) && !draftHasUnchangedLegacyProgression(draft)) errors.loadIncrementKg = "Load progression needs a positive load increment.";
   if (draft.progressionMode === "none" && draft.loadIncrementKg && !nonNegative(draft.loadIncrementKg)) errors.loadIncrementKg = "Load increment must be zero or greater.";
   const profile = equipmentProfiles.find((item) => item.id === draft.equipmentProfileId);
+  if (profile && draft.source?.catalogueId) {
+    const issue = exerciseEquipmentIssue(draft.source, profile);
+    if (issue) errors.equipmentProfileId = issue;
+  }
   // New linked catalogue instances use known per-implement units; legacy profiles keep their compatibility ceiling.
   const profileLimit = applicableEquipmentLoadLimit(profile, Boolean(draft.source?.catalogueId && draft.source.loadMetadata?.displayedLoad === "per-dumbbell"));
   if (profileLimit !== undefined && draft.targetWeightKg && Number(draft.targetWeightKg) > profileLimit) errors.targetWeightKg = `Target weight exceeds the ${profile!.name} limit of ${profileLimit} kg.`;
+  if (draft.source?.catalogueId && draft.source.loadMetadata?.displayedLoad === "per-dumbbell" && profile?.constraints.availableLoadsKg?.length && !profile.constraints.availableLoadsKg.includes(Number(draft.targetWeightKg))) errors.targetWeightKg = `Choose a reachable per-dumbbell load in ${profile.name}: ${profile.constraints.availableLoadsKg.join(", ")} kg.`;
   if (profileLimit !== undefined && draft.maximumWeightKg && Number(draft.maximumWeightKg) > profileLimit) errors.maximumWeightKg = `Maximum load exceeds the ${profile!.name} limit of ${profileLimit} kg.`;
   return errors;
 }
@@ -431,9 +437,21 @@ export function validateProgrammeWizard(state: AppState, draft: ProgrammeDraft, 
   days.forEach((day) => day.exercises.forEach((exercise) => {
     if (allExerciseIds.has(exercise.id)) errors.push(`Exercise ${exercise.name}: duplicate exercise ID.`);
     allExerciseIds.add(exercise.id);
-    const exerciseForm = exerciseDraft(exercise);
+    const environmentId = effectiveWorkoutDayEquipmentProfileId(day, { equipmentProfileId: draft.equipmentProfileId || undefined });
+    const environment = state.equipmentProfiles?.find((profile) => profile.id === environmentId);
+    const exerciseForm = { ...exerciseDraft(exercise), ...(environment ? { equipmentProfileId: environment.id } : {}) };
+    const previous = programme?.templates.flatMap((template) => template.exercises).find((item) => item.id === exercise.id);
     const validation = validateExerciseDraft(exerciseForm, state.equipmentProfiles || []);
+    // Existing incompatibilities are visible warnings, never a reason to rewrite/delete historical exercises.
+    if (previous && previous.equipmentProfileId === exercise.equipmentProfileId) {
+      for (const key of ["equipmentProfileId", "targetWeightKg", "maximumWeightKg"] as const) {
+        const unchanged = key === "equipmentProfileId" || previous[key] === exercise[key];
+        if (unchanged && validation[key]) { warnings.push(`Exercise ${exercise.name}: ${validation[key]}`); delete validation[key]; }
+      }
+    }
     Object.values(validation).forEach((error) => { if (error) errors.push(`Exercise ${exercise.name}: ${error}`); });
+    const issue = environmentId && !environment ? "Equipment environment is missing. Choose an available environment." : exerciseEquipmentIssue(exercise, environment);
+    if (issue) (previous || !exercise.catalogueId ? warnings : errors).push(`Exercise ${exercise.name}: ${issue}`);
     legacyExerciseValidationWarnings(exerciseForm).forEach((warning) => warnings.push(`Exercise ${exercise.name}: ${warning}`));
   }));
   if (candidateProgrammeId) {
