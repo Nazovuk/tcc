@@ -14,7 +14,7 @@ const defaultIncrements: Partial<Record<EquipmentType, number>> = {
   "fixed-weight": 2.5
 };
 
-type LoadAwareExercise = Pick<Exercise, "id" | "name" | "type" | "muscleGroup" | "targetWeightKg" | "progressionRule" | "loadProgression" | "maximumWeightKg"> & { loadMetadata?: ExerciseLoadMetadata };
+type LoadAwareExercise = Pick<Exercise, "id" | "name" | "type" | "muscleGroup" | "targetWeightKg" | "progressionRule" | "loadProgression" | "maximumWeightKg"> & { loadMetadata?: ExerciseLoadMetadata; catalogueId?: string };
 
 function normalizedLoads(loads?: number[]): number[] {
   return Array.from(new Set((loads || [])
@@ -22,8 +22,8 @@ function normalizedLoads(loads?: number[]): number[] {
     .map((load) => Number(load.toFixed(2))))).sort((a, b) => a - b);
 }
 
-export function loadMetadataForExercise(exercise: Pick<Exercise, "id" | "loadMetadata">): ExerciseLoadMetadata | undefined {
-  return exercise.loadMetadata || seededLoadMetadata(exercise.id);
+export function loadMetadataForExercise(exercise: Pick<Exercise, "id" | "loadMetadata" | "catalogueId">): ExerciseLoadMetadata | undefined {
+  return exercise.loadMetadata || seededLoadMetadata(exercise.catalogueId || exercise.id);
 }
 
 function metadataIncrementKg(metadata?: ExerciseLoadMetadata): number | undefined {
@@ -38,7 +38,7 @@ function metadataIncrementKg(metadata?: ExerciseLoadMetadata): number | undefine
   return Number(increment.toFixed(2));
 }
 
-export function equipmentTypeForExercise(exercise: Pick<Exercise, "id" | "name" | "type" | "muscleGroup" | "targetWeightKg" | "loadMetadata">): EquipmentType {
+export function equipmentTypeForExercise(exercise: Pick<Exercise, "id" | "name" | "type" | "muscleGroup" | "targetWeightKg" | "loadMetadata" | "catalogueId">): EquipmentType {
   const metadata = loadMetadataForExercise(exercise);
   if (metadata?.equipmentType) return metadata.equipmentType;
   const name = exercise.name.toLowerCase();
@@ -90,6 +90,21 @@ export function getNextReachableLoad(
   // An invalid authored maximum must never reduce a load already confirmed in history.
   if (direction === "increase" && Number.isFinite(maximum) && (maximum as number) >= current) next = Math.min(next, maximum as number);
   return Number(next.toFixed(2));
+}
+
+/** Resolve a reduction to the closest lower load represented by the equipment. */
+export function getReachableReducedLoad(current: number, requested: number, exercise: LoadAwareExercise, availableLoadsKg?: number[], minimumLoadKg = 0): number {
+  if (current <= minimumLoadKg) return current;
+  const target = Math.min(current, Math.max(minimumLoadKg, requested));
+  const loads = normalizedLoads(loadMetadataForExercise(exercise)?.availableLoadsKg ?? availableLoadsKg).filter((load) => load >= minimumLoadKg && load < current);
+  if (loads.length) return loads.reduce((best, load) => Math.abs(load - target) < Math.abs(best - target) ? load : best, loads[0]);
+  // An explicit ladder with no lower candidate cannot be replaced by invented loads.
+  if (loadMetadataForExercise(exercise)?.availableLoadsKg?.length || availableLoadsKg?.length) return current;
+  const step = equipmentIncrementKg(exercise);
+  if (step <= 0 || target === current) return current;
+  const steps = Math.max(1, Math.round((current - target) / step));
+  const reduced = current - steps * step;
+  return Number((reduced >= minimumLoadKg ? reduced : current - Math.floor((current - minimumLoadKg) / step) * step).toFixed(2));
 }
 
 /**

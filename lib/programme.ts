@@ -138,6 +138,28 @@ export function programmeSummary(programme: Programme): ProgrammeSummary {
   };
 }
 
+export function programmeEndDate(programme: Pick<Programme, "startDate" | "durationWeeks" | "periodPolicy"> | undefined, legacyTargetDate: string): string {
+  const start = Date.parse(`${programme?.startDate || "2026-05-24"}T12:00:00Z`);
+  const weeks = programme?.durationWeeks;
+  if (!Number.isFinite(start) || !weeks || !Number.isSafeInteger(weeks) || weeks <= 0) return legacyTargetDate;
+  const end = new Date(start + (weeks * 7 - 1) * 86400000);
+  if (!Number.isFinite(end.getTime())) return legacyTargetDate;
+  const authoredEnd = end.toISOString().slice(0, 10);
+  return programme?.periodPolicy === "authored" && programme.startDate ? authoredEnd : authoredEnd < legacyTargetDate ? authoredEnd : legacyTargetDate;
+}
+
+export function validateNewProgrammePeriod(draft: ProgrammeDraft): ProgrammeValidationErrors {
+  const start = Date.parse(`${draft.startDate}T12:00:00Z`);
+  const validStart = /^\d{4}-\d{2}-\d{2}$/.test(draft.startDate) && Number.isFinite(start) && new Date(start).toISOString().slice(0, 10) === draft.startDate;
+  const weeks = Number(draft.durationWeeks);
+  const end = new Date((validStart ? start : 0) + (weeks * 7 - 1) * 86400000);
+  const validDuration = /^\d+$/.test(draft.durationWeeks) && Number.isSafeInteger(weeks) && weeks > 0 && Number.isFinite(end.getTime());
+  return {
+    ...(!validStart ? { startDate: "Choose a valid programme start date." } : {}),
+    ...(!validDuration ? { durationWeeks: "Choose a duration in whole weeks." } : {})
+  };
+}
+
 export function formatProgrammeDate(date?: string): string | undefined {
   if (!date || Number.isNaN(Date.parse(`${date}T12:00:00`))) return undefined;
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${date}T12:00:00`));
@@ -193,7 +215,7 @@ function savedProgrammeMetadata(draft: ProgrammeDraft) {
 }
 
 export function createProgramme(state: AppState, draft: ProgrammeDraft, id: string, now: string, templates: WorkoutTemplate[] = []): AppState {
-  const programme: Programme = { id, ...savedProgrammeMetadata(draft), createdAt: now, updatedAt: now, version: 1, archived: false, templates };
+  const programme: Programme = { id, ...savedProgrammeMetadata(draft), ...(!Object.keys(validateNewProgrammePeriod(draft)).length ? { periodPolicy: "authored" as const } : {}), createdAt: now, updatedAt: now, version: 1, archived: false, templates };
   if (programmeIdentityErrors([...state.programmes, programme]).length) return state;
   return { ...state, programmes: [...state.programmes, programme], activeProgrammeId: state.programmes.length === 0 ? programme.id : state.activeProgrammeId };
 }
@@ -332,8 +354,14 @@ function equipmentLoadLimits(profile: EquipmentProfile): number[] {
 }
 
 /** Applies a profile ceiling only when it has one unambiguous configured loading limit. */
-export function applicableEquipmentLoadLimit(profile?: EquipmentProfile): number | undefined {
+export function applicableEquipmentLoadLimit(profile?: EquipmentProfile, perDumbbell = false): number | undefined {
   if (!profile) return undefined;
+  if (perDumbbell && profile.availableEquipment.includes("dumbbells")) {
+    const constraints = profile.constraints || {};
+    const quantity = constraints.dumbbellQuantity || (constraints.dumbbellPairAvailable === false ? 1 : 2);
+    const limits = [constraints.maxDumbbellWeightKg, constraints.maxCombinedDumbbellLoadKg === undefined ? undefined : constraints.maxCombinedDumbbellLoadKg / quantity].filter((value): value is number => value !== undefined && Number.isFinite(value) && value >= 0);
+    return limits.length ? Math.min(...limits) : undefined;
+  }
   const limits = Array.from(new Set(equipmentLoadLimits(profile)));
   return limits.length === 1 ? limits[0] : undefined;
 }
@@ -353,7 +381,8 @@ export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: E
   if (draft.progressionMode === "load" && !positiveNumber(draft.loadIncrementKg) && !draftHasUnchangedLegacyProgression(draft)) errors.loadIncrementKg = "Load progression needs a positive load increment.";
   if (draft.progressionMode === "none" && draft.loadIncrementKg && !nonNegative(draft.loadIncrementKg)) errors.loadIncrementKg = "Load increment must be zero or greater.";
   const profile = equipmentProfiles.find((item) => item.id === draft.equipmentProfileId);
-  const profileLimit = applicableEquipmentLoadLimit(profile);
+  // New linked catalogue instances use known per-implement units; legacy profiles keep their compatibility ceiling.
+  const profileLimit = applicableEquipmentLoadLimit(profile, Boolean(draft.source?.catalogueId && draft.source.loadMetadata?.displayedLoad === "per-dumbbell"));
   if (profileLimit !== undefined && draft.targetWeightKg && Number(draft.targetWeightKg) > profileLimit) errors.targetWeightKg = `Target weight exceeds the ${profile!.name} limit of ${profileLimit} kg.`;
   if (profileLimit !== undefined && draft.maximumWeightKg && Number(draft.maximumWeightKg) > profileLimit) errors.maximumWeightKg = `Maximum load exceeds the ${profile!.name} limit of ${profileLimit} kg.`;
   return errors;
@@ -363,7 +392,7 @@ export function exerciseFromDraft(draft: ExerciseDraft): Exercise {
   const existing = draft.source;
   const targetWeightKg = draft.targetWeightKg === "" ? 0 : Number(draft.targetWeightKg);
   const loadProgression = draft.progressionMode === "load";
-  return { id: draft.id, name: draft.name.trim(), muscleGroup: draft.muscleGroup || "core", type: existing?.type || (draft.muscleGroup === "cardio" ? "cardio" : draft.muscleGroup === "core" || !draft.muscleGroup ? "core" : "isolation"), targetWeightKg, maximumWeightKg: draft.maximumWeightKg ? Number(draft.maximumWeightKg) : undefined, equipmentProfileId: draft.equipmentProfileId || undefined, loadMetadata: existing?.loadMetadata, targetSets: Number(draft.targetSets), targetReps: draft.targetReps.trim(), targetRir: existing?.targetRir ?? 2, restSeconds: draft.restSeconds ? Number(draft.restSeconds) : 60, durationMinutes: existing?.durationMinutes ?? 0, met: existing?.met ?? 0, note: draft.note.trim(), alternatives: existing?.alternatives || [], loadProgression, progressionRule: { kind: draft.progressionKind, incrementKg: loadProgression ? Number(draft.loadIncrementKg) : 0, aggressiveIncrementKg: existing?.progressionRule.aggressiveIncrementKg, topRepTarget: existing?.progressionRule.topRepTarget } };
+  return { id: draft.id, catalogueId: existing?.catalogueId, name: draft.name.trim(), muscleGroup: draft.muscleGroup || "core", type: existing?.type || (draft.muscleGroup === "cardio" ? "cardio" : draft.muscleGroup === "core" || !draft.muscleGroup ? "core" : "isolation"), targetWeightKg, maximumWeightKg: draft.maximumWeightKg ? Number(draft.maximumWeightKg) : undefined, equipmentProfileId: draft.equipmentProfileId || undefined, loadMetadata: existing?.loadMetadata, targetSets: Number(draft.targetSets), targetReps: draft.targetReps.trim(), targetRir: existing?.targetRir ?? 2, restSeconds: draft.restSeconds ? Number(draft.restSeconds) : 60, durationMinutes: existing?.durationMinutes ?? 0, met: existing?.met ?? 0, note: draft.note.trim(), alternatives: existing?.alternatives || [], loadProgression, progressionRule: { kind: draft.progressionKind, incrementKg: loadProgression ? Number(draft.loadIncrementKg) : 0, aggressiveIncrementKg: existing?.progressionRule.aggressiveIncrementKg, topRepTarget: existing?.progressionRule.topRepTarget } };
 }
 
 export function exerciseRemovalReason(exercise: ExerciseDraft, state: Pick<AppState, "sessions" | "progression">): string | undefined {

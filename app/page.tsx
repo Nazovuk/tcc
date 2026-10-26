@@ -2594,7 +2594,7 @@ function applyProgramDeload(
       if (!isWeightProgressionEligible(exercise)) return;
       const current = next[exercise.id] || initialProgressionState(exercise);
       if (isAutomaticDeloadActive(current, today)) return;
-      next[exercise.id] = startAutomaticDeload(current, today);
+      next[exercise.id] = startAutomaticDeload(current, today, exercise);
     });
   });
   return next;

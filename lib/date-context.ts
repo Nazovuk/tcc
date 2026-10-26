@@ -1,5 +1,5 @@
 import { AppState, BodyMetric, Programme, WorkoutSession, WorkoutTemplate } from "@/lib/types";
-import { activeProgramme, activeProgrammeTemplates } from "@/lib/programme";
+import { activeProgramme, activeProgrammeTemplates, programmeEndDate } from "@/lib/programme";
 
 export type ViewingDateMode = "today" | "past" | "future";
 
@@ -127,7 +127,8 @@ export function workoutConsistency(state: Pick<AppState, "programmes" | "activeP
   const programme = activeProgramme(state);
   const templates = activeProgrammeTemplates(state);
   const current = localDateKey(today);
-  const end = current < state.settings.targetDate ? current : state.settings.targetDate;
+  const programmeEnd = programmeEndDate(programme, state.settings.targetDate);
+  const end = current < programmeEnd ? current : programmeEnd;
   const startDate = resolvedProgrammeStartDate(programme);
   if (end < startDate) return 0;
   let planned = 0;
