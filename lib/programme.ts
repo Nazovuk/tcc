@@ -354,8 +354,14 @@ function equipmentLoadLimits(profile: EquipmentProfile): number[] {
 }
 
 /** Applies a profile ceiling only when it has one unambiguous configured loading limit. */
-export function applicableEquipmentLoadLimit(profile?: EquipmentProfile): number | undefined {
+export function applicableEquipmentLoadLimit(profile?: EquipmentProfile, perDumbbell = false): number | undefined {
   if (!profile) return undefined;
+  if (perDumbbell && profile.availableEquipment.includes("dumbbells")) {
+    const constraints = profile.constraints || {};
+    const quantity = constraints.dumbbellQuantity || (constraints.dumbbellPairAvailable === false ? 1 : 2);
+    const limits = [constraints.maxDumbbellWeightKg, constraints.maxCombinedDumbbellLoadKg === undefined ? undefined : constraints.maxCombinedDumbbellLoadKg / quantity].filter((value): value is number => value !== undefined && Number.isFinite(value) && value >= 0);
+    return limits.length ? Math.min(...limits) : undefined;
+  }
   const limits = Array.from(new Set(equipmentLoadLimits(profile)));
   return limits.length === 1 ? limits[0] : undefined;
 }
@@ -375,7 +381,8 @@ export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: E
   if (draft.progressionMode === "load" && !positiveNumber(draft.loadIncrementKg) && !draftHasUnchangedLegacyProgression(draft)) errors.loadIncrementKg = "Load progression needs a positive load increment.";
   if (draft.progressionMode === "none" && draft.loadIncrementKg && !nonNegative(draft.loadIncrementKg)) errors.loadIncrementKg = "Load increment must be zero or greater.";
   const profile = equipmentProfiles.find((item) => item.id === draft.equipmentProfileId);
-  const profileLimit = applicableEquipmentLoadLimit(profile);
+  // New linked catalogue instances use known per-implement units; legacy profiles keep their compatibility ceiling.
+  const profileLimit = applicableEquipmentLoadLimit(profile, Boolean(draft.source?.catalogueId && draft.source.loadMetadata?.displayedLoad === "per-dumbbell"));
   if (profileLimit !== undefined && draft.targetWeightKg && Number(draft.targetWeightKg) > profileLimit) errors.targetWeightKg = `Target weight exceeds the ${profile!.name} limit of ${profileLimit} kg.`;
   if (profileLimit !== undefined && draft.maximumWeightKg && Number(draft.maximumWeightKg) > profileLimit) errors.maximumWeightKg = `Maximum load exceeds the ${profile!.name} limit of ${profileLimit} kg.`;
   return errors;

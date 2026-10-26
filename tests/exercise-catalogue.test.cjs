@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { exerciseCatalogue, exerciseFromCatalogue, filterExerciseCatalogue } = require('../lib/exercise-catalogue.ts');
 const { getExerciseMedia } = require('../lib/exercise-media.ts');
 const { loadMetadataForExercise } = require('../lib/equipment-intelligence.ts');
-const { exerciseDraft, exerciseFromDraft, programmeEndDate, validateNewProgrammePeriod, createProgramme, programmeDraft, workoutDayDrafts, saveProgrammeWizard } = require('../lib/programme.ts');
+const { exerciseDraft, exerciseFromDraft, programmeEndDate, validateNewProgrammePeriod, createProgramme, programmeDraft, workoutDayDrafts, saveProgrammeWizard, validateExerciseDraft } = require('../lib/programme.ts');
 const training = require('../lib/training.ts');
 const { migratePackage2State } = require('../lib/state-migration.ts');
 const { resolveEffectiveWorkoutForDate, effectiveWorkoutConsistency } = require('../lib/workout-reschedule.ts');
@@ -23,6 +23,25 @@ assert.deepEqual(filterExerciseCatalogue('BENCH press', 'chest', 'barbell').map(
 assert.equal(filterExerciseCatalogue('no-such-exercise').length, 0);
 assert.equal(filterExerciseCatalogue('', 'chest', 'treadmill').length, 0);
 assert.throws(() => exerciseFromCatalogue('unknown', 'test'));
+const { workoutTemplates } = require('../data/seed.ts');
+for (const id of ['bulgarian-split-squat-pump', 'db-rdl-pump']) {
+  const legacy = workoutTemplates.flatMap(day => day.exercises).find(exercise => exercise.id === id);
+  assert.equal(legacy.targetWeightKg, 20, 'legacy authored prescription is not rewritten');
+  const home = exerciseFromCatalogue(id, `home-instance-${id}`);
+  assert.equal(home.targetWeightKg, 10);
+  assert.equal(home.maximumWeightKg, 10);
+  assert.equal(home.loadMetadata.displayedLoad, 'per-dumbbell');
+  assert.deepEqual(home.loadMetadata.availableLoadsKg, [0, 10]);
+  let progress = training.initialProgressionState(home);
+  for (let i = 0; i < 4; i++) progress = training.applyProgressionResult({ exercise: home, progress, status: 'done', today: `2026-10-${26+i}`, history: [] }).progress;
+  assert.equal(progress.currentTargetWeightKg, 10, 'fixed 10 kg implements never increase beyond their physical ceiling');
+  assert.equal(legacy.targetWeightKg, 20);
+  const profile = { id: 'fixed-home', name: 'Home', availableEquipment: ['dumbbells'], constraints: { maxDumbbellWeightKg: 10, dumbbellQuantity: 2, maxCombinedDumbbellLoadKg: 20 } };
+  const draft = { ...exerciseDraft(home), equipmentProfileId: profile.id };
+  assert.equal(validateExerciseDraft(draft, [profile]).targetWeightKg, undefined);
+  assert.match(validateExerciseDraft({ ...draft, targetWeightKg: '15' }, [profile]).targetWeightKg, /limit of 10 kg/);
+}
+
 const bench = exerciseFromCatalogue('bench-press', 'instance-bench');
 const otherBench = exerciseFromCatalogue('bench-press', 'another-instance');
 bench.alternatives[0].name = 'Edited alternative';

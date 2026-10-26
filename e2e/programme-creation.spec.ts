@@ -34,6 +34,12 @@ for (const width of [320, 390, 1440]) {
     await expect(page.getByRole("button", { name: "Add Exercise", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(picker.getByLabel("Search exercises")).toBeFocused();
+    await picker.getByLabel("Search exercises").fill("dumbbell romanian deadlift");
+    await expect(picker.getByText(/10 kg per dumbbell/)).toBeVisible();
+    await picker.getByRole("checkbox", { name: /^Dumbbell Romanian Deadlift,/ }).check();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "monday · 0", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Add Exercise", exact: true }).press("Enter");
     await picker.getByRole("combobox", { name: "Muscle group", exact: true }).selectOption("chest");
     await picker.getByRole("combobox", { name: "Equipment", exact: true }).selectOption("barbell");
     await picker.getByLabel("Search exercises").fill("bench");
@@ -41,6 +47,7 @@ for (const width of [320, 390, 1440]) {
     await picker.getByRole("checkbox", { name: "Bench Press, Upper Strength", exact: true }).focus();
     await page.keyboard.press("Space");
     await expect(picker.getByRole("checkbox", { name: "Bench Press, Upper Strength", exact: true })).toBeChecked();
+    await expect(picker.getByRole("button", { name: "Add 1 exercise", exact: true })).toHaveCSS("opacity", "1");
     const accessibility = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
     expect(accessibility.violations).toEqual([]);
     await page.screenshot({ path: `output/playwright/catalogue-${width}.png`, fullPage: true });
