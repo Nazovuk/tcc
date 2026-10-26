@@ -68,5 +68,12 @@ for (const width of [320, 1440]) {
     await expect(page.getByRole("button", { name: "Done", exact: true })).toBeEnabled();
     await page.screenshot({ path: `output/playwright/prescription-${width}.png`, fullPage: true });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.getByRole("button", { name: "Fail", exact: true }).click();
+    await page.clock.setFixedTime(new Date("2028-02-08T12:00:00Z"));
+    await page.reload();
+    await page.getByRole("button", { name: "Today", exact: true }).first().click();
+    await page.getByRole("button", { name: "Dumbbell Romanian Deadlift (Gym)", exact: true }).click();
+    await expect(page.getByText(/performed load unrecorded/)).toBeVisible();
+    await expect(page.getByText(/0 kg completed/)).toHaveCount(0);
   });
 }

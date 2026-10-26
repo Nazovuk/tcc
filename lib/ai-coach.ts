@@ -85,10 +85,13 @@ export interface CoachWorkoutSnapshot {
     exerciseId: string;
     exerciseName: string;
     status: "done" | "failed";
-    targetWeightKg: number;
-    attemptedWeightKg: number;
-    completedWeightKg: number;
-    nextWeightKg: number;
+    loadKind?: ExerciseSessionResult["loadKind"];
+    performedLoadKnown?: boolean;
+    loadBasis?: ExerciseSessionResult["loadBasis"];
+    targetWeightKg?: number;
+    attemptedWeightKg?: number;
+    completedWeightKg?: number;
+    nextWeightKg?: number;
     progressionNote?: string;
   }>;
 }
@@ -323,10 +326,13 @@ function selectedWorkouts(
         exerciseId: result.exerciseId,
         exerciseName: result.exerciseName,
         status: normalizeResultStatus(result.status),
-        targetWeightKg: result.targetWeightKg,
-        attemptedWeightKg: attemptedWorkingWeight(result),
-        completedWeightKg: completedWorkingWeight(result),
-        nextWeightKg: result.nextWeightKg,
+        ...(result.loadKind ? { loadKind: result.loadKind } : {}),
+        ...(result.performedLoadKnown === false ? { performedLoadKnown: false } : {}),
+        ...(result.loadBasis ? { loadBasis: result.loadBasis } : {}),
+        targetWeightKg: result.loadKind ? undefined : result.targetWeightKg,
+        attemptedWeightKg: result.loadKind ? undefined : attemptedWorkingWeight(result),
+        completedWeightKg: result.loadKind || result.performedLoadKnown === false ? undefined : completedWorkingWeight(result),
+        nextWeightKg: result.loadKind ? undefined : result.nextWeightKg,
         progressionNote: result.progressionNote
       }))
     }));

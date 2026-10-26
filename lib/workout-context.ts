@@ -30,7 +30,7 @@ export function lastHistoricalPerformance(
 
 export function lastWorkoutContext(
   exercise: Exercise,
-  result: Pick<ExerciseSessionResult, "status" | "attemptedWeightKg" | "completedWeightKg" | "targetWeightKg">,
+  result: Pick<ExerciseSessionResult, "status" | "attemptedWeightKg" | "completedWeightKg" | "targetWeightKg" | "performedLoadKnown">,
   unit: WeightUnit
 ): string {
   const status = result.status === "done" ? "Done" : "Failed";
@@ -38,6 +38,7 @@ export function lastWorkoutContext(
     return `Last time · ${status}`;
   }
   const attempted = formatLoad(attemptedWorkingWeight(result), unit);
+  if (result.performedLoadKnown === false) return `Last time · ${attempted} attempted · performed load unrecorded · ${status}`;
   const completed = formatLoad(completedWorkingWeight(result), unit);
   return result.status === "done"
     ? `Last time · ${completed} · Done`
