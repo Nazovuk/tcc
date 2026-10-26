@@ -15,7 +15,7 @@ import {
   VolumeAuditItem,
   WorkoutTemplate
 } from "@/lib/types";
-import { equipmentIncrementKg, equipmentTypeForExercise, getNextReachableLoad, loadMetadataForExercise } from "@/lib/equipment-intelligence";
+import { equipmentIncrementKg, equipmentTypeForExercise, getNextReachableLoad, getReachableReducedLoad, loadMetadataForExercise } from "@/lib/equipment-intelligence";
 
 export const dayKeys: DayKey[] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -80,7 +80,7 @@ export function effectiveTargetWeight(exercise: Exercise, progress: ExerciseProg
 }
 
 export function isSaturdayPumpExercise(exercise: Exercise): boolean {
-  return exercise.id.endsWith("-pump");
+  return (exercise.catalogueId || exercise.id).endsWith("-pump");
 }
 
 export function isWeightProgressionEligible(exercise: Exercise): boolean {
@@ -116,8 +116,8 @@ function inferredAvailableLoadsKg(exercise: Exercise): number[] | undefined {
       .map((load) => Number(load.toFixed(2))))).sort((a, b) => a - b);
   }
   const max = maxAvailableWeight(exercise);
-  if (exercise.id === "bulgarian-split-squat-pump" || exercise.id === "db-rdl-pump") return [0, 10, 20];
-  if (exercise.id === "single-leg-calf-pump") return [0, 10];
+  if ((exercise.catalogueId || exercise.id) === "bulgarian-split-squat-pump" || (exercise.catalogueId || exercise.id) === "db-rdl-pump") return [0, 10, 20];
+  if ((exercise.catalogueId || exercise.id) === "single-leg-calf-pump") return [0, 10];
   const equipment = equipmentType(exercise);
   const step = progressionIncrement(exercise) || 2.5;
   if (equipment === "bodyweight" || equipment === "assisted-bodyweight") return [0];
@@ -518,7 +518,7 @@ export function applyProgressionResult({
   const exerciseDeloadNeeded = recentExerciseFailureCount(projectedHistory, exercise.id) >= 3;
 
   if (trainingMode !== "manual" && !activeDeload && exerciseDeloadNeeded) {
-    nextProgress = startAutomaticDeload(nextProgress, today);
+    nextProgress = startAutomaticDeload(nextProgress, today, exercise);
     note = `Automatic deload -> ${nextProgress.currentTargetWeightKg} kg`;
     reason = "deload_exercise_failures";
   }
@@ -580,9 +580,10 @@ export function shouldStartProgramDeload(
 
 export function startAutomaticDeload(
   progress: ExerciseProgressionState,
-  today = isoDate()
+  today: string,
+  exercise: Exercise
 ): ExerciseProgressionState {
-  const deloadLoad = deloadedWeight(progress.currentTargetWeightKg);
+  const deloadLoad = getReachableReducedLoad(progress.currentTargetWeightKg, deloadedWeight(progress.currentTargetWeightKg), exercise, progress.availableLoadsKg, progress.minimumLoadKg);
   return {
     ...progress,
     currentTargetWeightKg: deloadLoad,

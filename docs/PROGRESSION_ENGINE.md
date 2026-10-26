@@ -95,7 +95,7 @@ There is no calendar-week deload trigger: `isDeloadWeek` is a display-era helper
 
 Deload behavior:
 
-- Target load is reduced by 10%.
+- The requested load reduction is 10%, resolved to the closest lower physically reachable equipment load (respecting exact load lists and minimum load). If no lower reachable load exists, the current load is retained. Existing historical loads are never rewritten.
 - Displayed sets are reduced by 40%.
 - Deload lasts 7 calendar days inclusive.
 - Counters reset.

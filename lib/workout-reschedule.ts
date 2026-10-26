@@ -1,4 +1,4 @@
-import { activeProgramme, activeProgrammeTemplates } from "@/lib/programme";
+import { activeProgramme, activeProgrammeTemplates, programmeEndDate } from "@/lib/programme";
 import { localDateKey, parseLocalDate, programmeWeekNumber, resolvedProgrammeStartDate, templateForDate } from "@/lib/date-context";
 import type { AppState, Programme, WorkoutReschedule, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
@@ -54,17 +54,6 @@ export function normaliseWorkoutReschedules(value: unknown): WorkoutReschedule[]
     seen.add(candidate.id);
     return true;
   });
-}
-
-function programmeEndDate(programme: Pick<Programme, "startDate" | "durationWeeks">, settingsTargetDate: string): string {
-  let end = settingsTargetDate;
-  if (programme.durationWeeks && programme.durationWeeks > 0) {
-    const date = parseLocalDate(resolvedProgrammeStartDate(programme));
-    date.setDate(date.getDate() + programme.durationWeeks * 7 - 1);
-    const durationEnd = localDateKey(date);
-    end = durationEnd < end ? durationEnd : end;
-  }
-  return end;
 }
 
 function inProgrammeBoundary(programme: Programme, date: string, settingsTargetDate: string): boolean {
@@ -201,7 +190,8 @@ export function effectiveWorkoutConsistency(state: AppState, today = new Date())
   const programme = activeProgramme(state);
   if (!programme) return 0;
   const current = localDateKey(today);
-  const end = current < state.settings.targetDate ? current : state.settings.targetDate;
+  const programmeEnd = programmeEndDate(programme, state.settings.targetDate);
+  const end = current < programmeEnd ? current : programmeEnd;
   const start = resolvedProgrammeStartDate(programme);
   if (end < start) return 0;
   const occurrences = effectiveOccurrencesForRange(state, start, end).filter((item): item is Extract<EffectiveWorkoutOccurrence, { kind: "authored" | "moved-in" }> => isScheduledOccurrence(item) && !item.optional);

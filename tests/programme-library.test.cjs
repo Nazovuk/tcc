@@ -234,7 +234,7 @@ const equipmentProfiles = [{ id: "home", name: "Home", active: true, availableEq
   assert.match(component, /Convert to Training Day/, "custom day selection is available from rest-day cards");
   assert.match(component, /Continue to Review/, "exercise step advances without committing canonical state");
   assert.match(component, /ProgrammeSetupForm/, "one wizard supports both create and edit modes");
-  assert.match(component, /Manage Exercises/, "step three exposes per-day exercise management");
+  assert.match(component, /aria-label="Workout day"/, "step three exposes direct per-day exercise management");
   assert.match(component, /Add Exercise/, "exercise builder supports direct entry");
   assert.match(component, /Move Up/, "exercise builder supports keyboard-accessible reordering");
   assert.match(component, /Continue to Review/, "step three advances without persisting canonical state");
