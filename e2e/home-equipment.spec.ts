@@ -31,7 +31,7 @@ for (const width of [320, 390, 1440]) {
     const picker = page.getByRole("dialog", { name: "Choose exercises" });
     await expect(picker.getByLabel("Search exercises")).toBeFocused();
     await expect(picker.getByText(/Home: only exercises/)).toBeVisible();
-    await expect(picker.getByText(/no illustrated band exercises/)).toBeVisible();
+    await expect(picker.getByText(/without supplied images/)).toBeVisible();
     await expect(picker.getByRole("checkbox", { name: /^Bench Press,/ })).toHaveCount(0);
     await expect(picker.getByRole("checkbox", { name: /^Low Incline Cable Fly,/ })).toHaveCount(0);
     await picker.getByRole("combobox", { name: "Equipment", exact: true }).selectOption("cable");
@@ -39,7 +39,7 @@ for (const width of [320, 390, 1440]) {
     await picker.getByRole("combobox", { name: "Equipment", exact: true }).selectOption("");
     await picker.getByLabel("Search exercises").fill("dumbbell romanian deadlift");
     await expect(picker.getByText(/10 kg per dumbbell/)).toBeVisible();
-    await picker.getByRole("checkbox").focus(); await page.keyboard.press("Space");
+    await picker.getByRole("checkbox", { name: /^Dumbbell Romanian Deadlift,/ }).focus(); await page.keyboard.press("Space");
     await picker.getByLabel("Search exercises").fill("dead hang");
     await picker.getByRole("checkbox").check();
     expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);

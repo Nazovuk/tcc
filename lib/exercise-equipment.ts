@@ -30,7 +30,7 @@ export const catalogueEquipmentRequirements: Record<string, EquipmentId[][]> = {
 
 export function exerciseEquipmentIssue(exercise: Exercise, profile?: EquipmentProfile): string | undefined {
   if (!profile) return undefined; // Unset means unrestricted; an unresolved reference is handled separately.
-  const requirements = catalogueEquipmentRequirements[exercise.catalogueId || exercise.id];
+  const requirements = exercise.requiredEquipment ? [exercise.requiredEquipment] : catalogueEquipmentRequirements[exercise.catalogueId || exercise.id];
   if (!requirements) return "Equipment requirements are not known for this custom exercise; check them manually.";
   if (requirements.some((tools) => tools.every((tool) => profile.availableEquipment.includes(tool)))) return undefined;
   const label = (id: EquipmentId) => equipmentCatalogue.find((tool) => tool.id === id)!.label;

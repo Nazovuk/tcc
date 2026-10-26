@@ -63,6 +63,10 @@ export interface ProgressionRule {
 
 /** Internal equipment facts used to turn progression decisions into reachable loads. */
 export interface ExerciseLoadMetadata {
+  /** Omission retains historical plate-only semantics. No implicit conversion. */
+  loadBasis?: "external-plates" | "including-sled";
+  /** Explicit false holds automatic changes until physical steps are known. */
+  incrementVerified?: boolean;
   equipmentType?: EquipmentType;
   displayedLoad?: "total" | "per-dumbbell" | "stack";
   loadProgressionApplicable?: boolean;
@@ -73,6 +77,11 @@ export interface ExerciseLoadMetadata {
 }
 
 export interface Exercise {
+  historyIdentity?: "instance";
+  loadKind?: "bodyweight" | "mobility" | "band";
+  calibrationRequired?: boolean;
+  referenceWeightKg?: number;
+  requiredEquipment?: EquipmentId[];
   id: string;
   /** Built-in movement reference; never a workout-history or progression identity. */
   catalogueId?: string;
@@ -171,6 +180,7 @@ export interface Programme {
   updatedAt: string;
   startDate?: string;
   durationWeeks?: number;
+  endDate?: string;
   /** New programmes own their authored period; older records retain the legacy goal boundary. */
   periodPolicy?: "authored";
   equipmentProfileId?: string;
@@ -189,6 +199,10 @@ export interface ScheduledWorkout {
 }
 
 export interface ExerciseSessionResult {
+  performedLoadKnown?: boolean;
+  /** Non-load numeric compatibility fields are sentinels, never measured kilograms. */
+  loadKind?: Exercise["loadKind"];
+  loadBasis?: ExerciseLoadMetadata["loadBasis"];
   exerciseId: string;
   /** Retained when a legacy identifier is migrated to the current programme ID. */
   legacyExerciseId?: string;

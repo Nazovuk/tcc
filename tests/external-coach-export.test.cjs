@@ -176,3 +176,15 @@ function state() {
 }
 
 console.log("External coach export and migration tests passed.");
+
+{
+  const unknown = { ...state(), ...migratePackage2State(state()) };
+  unknown.sessions[0].results[0] = { ...unknown.sessions[0].results[0], status: 'failed', performedLoadKnown: false, completedWeightKg: undefined };
+  const output = buildExternalCoachExport(unknown, { ...defaultExternalCoachExportOptions, includeWorkoutHistory: true }, new Date(2026, 6, 29));
+  assert.match(output, /completed unknown/);
+  assert.doesNotMatch(output, /completed 0 kg/);
+  unknown.sessions[0].results[0] = { ...unknown.sessions[0].results[0], loadKind: 'band', targetWeightKg: 0 };
+  const nonload = buildExternalCoachExport(unknown, { ...defaultExternalCoachExportOptions, includeWorkoutHistory: true }, new Date(2026, 6, 29));
+  assert.match(nonload, /band, no quantified external load/);
+  assert.doesNotMatch(nonload, /attempted 0 kg/);
+}

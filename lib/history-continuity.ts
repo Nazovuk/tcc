@@ -21,7 +21,7 @@ export function canonicalExerciseId(value: string, exerciseName: string | undefi
   if (exact) return exact.id;
   const alias = legacyExerciseIdAliases[normaliseIdentifier(value)];
   if (alias && exercises.some((exercise) => exercise.id === alias)) return alias;
-  const byName = exercises.find((exercise) => normaliseIdentifier(exercise.name) === normaliseIdentifier(exerciseName || ""));
+  const byName = exercises.find((exercise) => exercise.historyIdentity !== "instance" && normaliseIdentifier(exercise.name) === normaliseIdentifier(exerciseName || ""));
   return byName?.id;
 }
 
