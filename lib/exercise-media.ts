@@ -97,7 +97,7 @@ const mediaSeeds: Record<string, MediaSeed> = {
 };
 
 export function getExerciseMedia(exercise: Exercise): ExerciseMedia {
-  const configured = mediaSeeds[exercise.id];
+  const configured = mediaSeeds[exercise.catalogueId || exercise.id];
   return configured
     ? { exerciseId: exercise.id, ...configured }
     : {

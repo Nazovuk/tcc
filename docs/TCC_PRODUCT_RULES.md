@@ -46,6 +46,14 @@ This document is the canonical source of truth for stable TCC product semantics.
 - The permanent standalone header date picker is removed. Arbitrary-date selection remains available through the compact week navigator action, and `Move workout` remains the only rescheduling interaction.
 - The TCC header identity universally returns to Today through read-only client navigation; it does not reset or mutate canonical product state.
 
+## Programme Creation
+
+- Programme creation selects existing built-in exercises from a visual, searchable library with muscle and equipment filters. Several exercises can be added to a workout day together; custom exercises remain optional.
+- Selecting a built-in exercise links its media, movement type, equipment intelligence and prescription defaults. Sets, reps, rest and target load remain editable.
+- A catalogue reference identifies the built-in movement separately from the globally unique authored exercise ID. Selecting a movement for another programme never transfers or merges runtime progression or history.
+- New programmes have their own explicit start date and positive duration in weeks. Their authored period is independent of an earlier programme's goal countdown. Legacy programmes retain their existing earlier-of-duration-and-goal compatibility boundary; they are never silently opted into the new period policy.
+- A completed countdown reaching zero is expected. It does not delete, archive or deactivate the programme or its history.
+
 ## Equipment and Load Display
 
 - Barbell: displayed load is total loaded barbell weight.

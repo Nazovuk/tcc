@@ -429,6 +429,8 @@ test.describe("TCC browser smoke and responsive quality", () => {
   });
 
   test("Today week navigator changes only the viewed date across mobile and desktop", async ({ page }) => {
+    // Keep the July history and scheduled workouts inside this fixture's programme period.
+    await page.clock.install({ time: new Date("2026-08-03T12:00:00.000Z") });
     for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(viewport);
       await installBrowserFixture(page);
@@ -611,6 +613,8 @@ test.describe("TCC browser smoke and responsive quality", () => {
   });
 
   test("Consistency keeps M2 semantics and exposes collapsed twelve-week training activity", async ({ page }) => {
+    // Keep the July history and scheduled workouts inside this fixture's programme period.
+    await page.clock.install({ time: new Date("2026-08-03T12:00:00.000Z") });
     for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(viewport);
       await installBrowserFixture(page);
@@ -945,6 +949,9 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     const shell = page.locator("main.app-shell");
     const header = page.locator("header.app-header");
+    await expect(shell).toBeVisible();
+    await expect(header).toBeVisible();
+    await expect(page.getByRole("navigation")).toBeVisible();
     const shellBox = await shell.boundingBox();
     const headerBox = await header.boundingBox();
     const dockBox = await page.getByRole("navigation").boundingBox();
@@ -955,6 +962,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
 
     for (const [tab, selector] of [["Today", ".tcc-reading-width"], ["Plan", ".tcc-dashboard-width"], ["Progress", ".tcc-dashboard-width"], ["Body", ".tcc-dashboard-width"], ["Settings", ".tcc-reading-width"]] as const) {
       await page.getByRole("button", { name: tab, exact: true }).click();
+      await expect(page.locator(selector).first()).toBeVisible();
       const contentBox = await page.locator(selector).first().boundingBox();
       expect(contentBox).not.toBeNull();
       expect(Math.abs(contentBox!.x - headerBox!.x)).toBeLessThanOrEqual(1);

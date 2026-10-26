@@ -140,7 +140,7 @@ function runSequence(exercise, statuses, startDate = "2026-07-06") {
 {
   const progress = training.startAutomaticDeload(
     { ...training.initialProgressionState(bench), currentTargetWeightKg: 70, lastConfirmedLoadKg: 70 },
-    "2026-07-06"
+    "2026-07-06", bench
   );
   const during = training.applyProgressionResult({
     exercise: bench,
@@ -150,7 +150,7 @@ function runSequence(exercise, statuses, startDate = "2026-07-06") {
     history: []
   });
   assert.strictEqual(progress.deloadUntilDate, "2026-07-12");
-  assert.strictEqual(during.progress.currentTargetWeightKg, 63);
+  assert.strictEqual(during.progress.currentTargetWeightKg, 62.5);
   assert.strictEqual(during.progress.consecutiveDoneCount, 0);
   assert.strictEqual(during.progress.lastDeloadDate, "2026-07-06", "an already active deload is held rather than restarted by another result");
 }

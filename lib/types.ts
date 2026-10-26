@@ -74,6 +74,8 @@ export interface ExerciseLoadMetadata {
 
 export interface Exercise {
   id: string;
+  /** Built-in movement reference; never a workout-history or progression identity. */
+  catalogueId?: string;
   name: string;
   muscleGroup: MuscleGroup;
   type: ExerciseType;
@@ -169,6 +171,8 @@ export interface Programme {
   updatedAt: string;
   startDate?: string;
   durationWeeks?: number;
+  /** New programmes own their authored period; older records retain the legacy goal boundary. */
+  periodPolicy?: "authored";
   equipmentProfileId?: string;
   /** Programme-level policy for automatic target-load decisions. */
   trainingMode?: TrainingMode;

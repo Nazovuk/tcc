@@ -32,13 +32,14 @@ assert.equal(packageJson.scripts["test:e2e:webkit"], "playwright test --project=
 assert.equal(packageJson.scripts["test:e2e:update"], "playwright test --update-snapshots", "visual baseline updates stay explicit");
 assert.equal(packageJson.devDependencies["@playwright/test"], "^1.62.1");
 assert.equal(packageJson.devDependencies["@axe-core/playwright"], "^4.12.1");
-assert.equal(packageJson.dependencies.next, "15.5.25", "the runtime stays on the patched Next maintenance LTS release");
+assert.equal(packageJson.dependencies.next, "15.5.28", "the runtime stays on the patched Next maintenance LTS release");
 assert.equal(packageJson.engines.node, "22.x", "the production runtime is pinned to the CI-qualified Node major");
 assert.equal(packageJson.devDependencies.postcss, "8.5.25", "the CSS toolchain uses the patched PostCSS release");
-assert.deepEqual(packageJson.overrides.next, { postcss: "8.5.25", sharp: "0.35.4" }, "Next's pinned vulnerable transitive production dependencies are narrowly overridden");
-assert.equal(packageLock.packages["node_modules/next"].version, "15.5.25", "lockfile resolves the patched Next version");
+assert.deepEqual(packageJson.overrides.next, { postcss: "8.5.25", sharp: "0.35.5" }, "Next's pinned vulnerable transitive production dependencies are narrowly overridden");
+assert.equal(packageLock.packages["node_modules/next"].version, "15.5.28", "lockfile resolves the patched Next version");
 assert.equal(packageLock.packages["node_modules/postcss"].version, "8.5.25", "lockfile resolves the patched PostCSS version");
-assert.equal(packageLock.packages["node_modules/sharp"].version, "0.35.4", "lockfile resolves the patched optional image dependency");
+assert.equal(packageLock.packages["node_modules/sharp"].version, "0.35.5", "lockfile resolves the patched optional image dependency");
+assert.equal(packageLock.packages["node_modules/source-map-js"].version, "1.2.2", "PostCSS resolves the patched source-map consumer without an unnecessary direct dependency");
 assert.match(eslintConfig, /@babel\/eslint-parser/);
 assert.match(eslintConfig, /@babel\/preset-typescript/);
 assert.match(eslintConfig, /react-hooks\/rules-of-hooks/);
