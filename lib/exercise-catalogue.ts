@@ -1,7 +1,8 @@
 import { workoutTemplates } from "@/data/seed";
 import { loadMetadataForExercise } from "@/lib/equipment-intelligence";
 import { getExerciseMedia } from "@/lib/exercise-media";
-import type { Exercise } from "@/lib/types";
+import { applyCatalogueEquipment, catalogueCompatible } from "@/lib/exercise-equipment";
+import type { EquipmentProfile, Exercise } from "@/lib/types";
 
 /** Existing built-in prescriptions, including their movement variants. Not an exhaustive exercise database. */
 export const exerciseCatalogue = workoutTemplates.flatMap((template) => template.exercises).map((exercise): Exercise => {
@@ -17,24 +18,25 @@ export function catalogueWorkoutLabel(catalogueId: string): string {
   return workoutTemplates.find((template) => template.exercises.some((exercise) => exercise.id === catalogueId))?.title || "Built-in exercise";
 }
 
-export function filterExerciseCatalogue(query: string, muscleGroup = "", equipment = ""): Exercise[] {
+export function filterExerciseCatalogue(query: string, muscleGroup = "", equipment = "", profile?: EquipmentProfile): Exercise[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return exerciseCatalogue.filter((exercise) => {
     const media = getExerciseMedia(exercise);
     const text = [exercise.name, exercise.muscleGroup, ...media.equipment].join(" ").toLowerCase();
-    return (!muscleGroup || exercise.muscleGroup === muscleGroup) && (!equipment || media.equipment.includes(equipment)) && words.every((word) => text.includes(word));
+    return catalogueCompatible(exercise, profile) && (!muscleGroup || exercise.muscleGroup === muscleGroup) && (!equipment || media.equipment.includes(equipment)) && words.every((word) => text.includes(word));
   });
 }
 
-export function exerciseFromCatalogue(catalogueId: string, instanceId: string, equipmentProfileId?: string): Exercise {
+export function exerciseFromCatalogue(catalogueId: string, instanceId: string, equipmentProfileId?: string, profile?: EquipmentProfile): Exercise {
   const source = exerciseCatalogue.find((exercise) => exercise.id === catalogueId);
   if (!source) throw new Error("Unknown built-in exercise.");
-  return {
+  if (!catalogueCompatible(source, profile)) throw new Error("Exercise is unavailable in this equipment environment.");
+  return applyCatalogueEquipment({
     ...structuredClone(source),
     id: instanceId,
     catalogueId: source.id,
     equipmentProfileId,
     loadMetadata: structuredClone(loadMetadataForExercise(source)),
     loadProgression: source.loadProgression ?? (source.type !== "cardio" && source.muscleGroup !== "recovery" && source.targetWeightKg > 0 && (source.progressionRule.incrementKg > 0 || source.id.endsWith("-pump")))
-  };
+  }, profile);
 }
