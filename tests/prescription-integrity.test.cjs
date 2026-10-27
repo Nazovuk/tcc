@@ -53,6 +53,23 @@ assert.equal(rdl.maximumWeightKg, undefined);
 assert.equal(loadMetadataForExercise(rdl).availableLoadsKg, undefined);
 assert.equal(training.isSaturdayPumpExercise(rdl), false);
 const calibrated = exerciseFromDraft({ ...exerciseDraft(rdl), targetWeightKg: '17.5' });
+for (const id of ['db-rdl-pump', 'single-leg-calf-pump']) {
+  const source = exerciseFromCatalogue(id, `qa-editable-${id}`);
+  const unchanged = exerciseFromDraft({ ...exerciseDraft(source), note: 'Only a note changed' });
+  assert.equal(unchanged.targetRir, source.targetRir);
+  assert.equal(unchanged.durationMinutes, source.durationMinutes);
+  assert.equal(unchanged.met, source.met);
+  const edited = exerciseFromDraft({ ...exerciseDraft(source), targetRir: '4', durationMinutes: '0', met: '0' });
+  assert.equal(edited.targetRir, 4); assert.equal(edited.durationMinutes, 0); assert.equal(edited.met, 0);
+  assert.equal(edited.catalogueId, source.catalogueId); assert.deepEqual(edited.loadMetadata, source.loadMetadata);
+  const reopened = exerciseFromDraft(exerciseDraft(JSON.parse(JSON.stringify(edited))));
+  assert.equal(reopened.targetRir, 4);
+}
+const { validateExerciseDraft } = require('../lib/programme.ts');
+for (const value of ['', '-1', 'Infinity', 'NaN']) {
+  assert.ok(validateExerciseDraft({ ...exerciseDraft(rdl), targetRir: value }).targetRir);
+}
+for (const value of ['0', '1.5', '4', '12']) assert.equal(validateExerciseDraft({ ...exerciseDraft(rdl), targetRir: value }).targetRir, undefined, 'same finite non-negative domain as import; no invented upper bound');
 assert.equal(calibrated.calibrationRequired, false);
 assert.equal(training.progressionThreshold(calibrated), 2);
 assert.equal(loadMetadataForExercise(calibrated).displayedLoad, 'per-dumbbell');
