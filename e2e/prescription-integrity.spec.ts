@@ -4,6 +4,54 @@ import { appStateStorageKey, establishedState, installBrowserFixture } from "./f
 import { exerciseFromCatalogue } from "../lib/exercise-catalogue";
 import { equipmentPreset } from "../lib/exercise-equipment";
 import type { AppState, Exercise } from "../lib/types";
+import { initialProgressionState } from "../lib/training";
+import { migratePackage2State } from "../lib/state-migration";
+
+test("unused initialized Home movement can be replaced without touching Gym or history", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 950 });
+  const fixture = migratePackage2State(structuredClone(establishedState) as unknown as AppState) as AppState;
+  fixture.deloadDates = ["2028-01-24"];
+  const gymExercise = { ...exerciseFromCatalogue("gym-db-rdl", "qa-protected-gym"), targetWeightKg: 12.5, calibrationRequired: false };
+  const unused = exerciseFromCatalogue("cat-camel", "qa-unused-home");
+  const retained = exerciseFromCatalogue("wall-slide", "qa-retained-home");
+  fixture.programmes.push({ id: "qa-unused-programme", name: "Unused programme QA", startDate: "2028-02-01", endDate: "2028-03-15", periodPolicy: "authored", trainingMode: "progressive", archived: false, version: 1, createdAt: "2028-01-31", updatedAt: "2028-01-31", templates: [
+    { id: "qa-gym-day", day: "tuesday", title: "Gym QA", focus: "", exercises: [gymExercise] },
+    { id: "qa-home-day", day: "saturday", title: "Home QA", focus: "", optional: true, exercises: [unused, retained] }
+  ] });
+  for (const exercise of [gymExercise, unused, retained]) fixture.progression[exercise.id] = initialProgressionState(exercise);
+  await installBrowserFixture(page, fixture, { preserveStateOnReload: true });
+  await page.route(/^https:\/\/(?!127\.0\.0\.1|localhost)/, route => route.abort());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await page.getByRole("button", { name: "Manage programmes" }).click();
+  await expect(page.getByRole("heading", { name: "Programmes", exact: true })).toBeVisible();
+  const before = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Unused programme QA", exact: true }) });
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: /^saturday · 2$/i }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("article").filter({ has: page.getByText("Cat-Camel", { exact: true }) }).getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByText("Cat-Camel", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add Exercise", exact: true }).click();
+  await page.getByRole("checkbox", { name: /^Chin Tuck,/ }).check();
+  await page.getByRole("button", { name: "Add 1 exercise", exact: true }).click();
+  await page.getByRole("button", { name: "Continue to Review", exact: true }).click();
+  await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Programmes", exact: true })).toBeVisible();
+  await page.reload();
+  const after = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+  expect(after.programmes[0]).toEqual(before.programmes[0]);
+  expect(after.programmes[1].templates[0]).toEqual(before.programmes[1].templates[0]);
+  expect(after.programmes[1].startDate).toBe(before.programmes[1].startDate);
+  expect(after.programmes[1].endDate).toBe(before.programmes[1].endDate);
+  expect(after.programmes[1].templates[1].exercises.map((exercise: Exercise) => exercise.catalogueId)).toEqual(["wall-slide", "chin-tuck"]);
+  expect(after.sessions).toEqual(before.sessions);
+  expect(after.activeProgrammeId).toBe(before.activeProgrammeId);
+  expect(after.progression["qa-protected-gym"]).toEqual(before.progression["qa-protected-gym"]);
+});
 
 for (const width of [320, 1440]) {
   test(`exact-period additive import and truthful loads at ${width}px`, async ({ page }) => {
