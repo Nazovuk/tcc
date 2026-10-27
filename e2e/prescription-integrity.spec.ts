@@ -7,6 +7,52 @@ import type { AppState, Exercise } from "../lib/types";
 import { initialProgressionState } from "../lib/training";
 import { migratePackage2State } from "../lib/state-migration";
 
+test("Home RIR and unknown estimates survive editing and reopening without changing Gym", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 950 });
+  const fixture = migratePackage2State(structuredClone(establishedState) as unknown as AppState) as AppState;
+  const gym = { ...exerciseFromCatalogue("gym-db-rdl", "qa-rir-gym"), targetWeightKg: 12.5, calibrationRequired: false };
+  const home = [exerciseFromCatalogue("db-rdl-pump", "qa-rir-rdl"), exerciseFromCatalogue("single-leg-calf-pump", "qa-rir-calf")];
+  fixture.programmes.push({ id: "qa-rir-programme", name: "Home prescription QA", startDate: "2028-02-01", endDate: "2028-03-15", periodPolicy: "authored", trainingMode: "progressive", archived: false, version: 1, createdAt: "2028-01-31", updatedAt: "2028-01-31", templates: [
+    { id: "qa-rir-gym-day", day: "tuesday", title: "Gym QA", focus: "", exercises: [gym] },
+    { id: "qa-rir-home-day", day: "saturday", title: "Home QA", focus: "", optional: true, exercises: home }
+  ] });
+  for (const exercise of [gym, ...home]) fixture.progression[exercise.id] = initialProgressionState(exercise);
+  await installBrowserFixture(page, fixture, { preserveStateOnReload: true });
+  await page.route(/^https:\/\/(?!127\.0\.0\.1|localhost)/, route => route.abort());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await page.getByRole("button", { name: "Manage programmes" }).click();
+  await expect(page.getByRole("heading", { name: "Programmes", exact: true })).toBeVisible();
+  const before = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+  await page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Home prescription QA", exact: true }) }).getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: /^saturday · 2$/i }).click();
+  for (const exercise of home) {
+    await page.getByRole("article").filter({ has: page.getByText(exercise.name, { exact: true }) }).getByRole("button", { name: "Edit", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit Exercise", exact: true });
+    await expect(dialog.getByLabel("Target RIR")).toHaveValue(String(exercise.targetRir));
+    await dialog.getByLabel("Target RIR").fill("4");
+    await dialog.getByText("Time and energy estimates", { exact: true }).click();
+    await dialog.getByLabel("Duration minutes").fill("0");
+    await dialog.getByLabel("MET estimate", { exact: true }).fill("0");
+    expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+    await dialog.getByRole("button", { name: "Save Exercise", exact: true }).click();
+  }
+  await page.getByRole("button", { name: "Continue to Review", exact: true }).click();
+  await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Programmes", exact: true })).toBeVisible();
+  await page.reload();
+  const after = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+  expect(after.programmes[0]).toEqual(before.programmes[0]);
+  expect(after.programmes[1].templates[0]).toEqual(before.programmes[1].templates[0]);
+  expect(after.programmes[1].templates[1].exercises.map((exercise: Exercise) => [exercise.targetRir, exercise.durationMinutes, exercise.met])).toEqual([[4, 0, 0], [4, 0, 0]]);
+  expect(after.sessions).toEqual(before.sessions);
+  expect(after.activeProgrammeId).toBe(before.activeProgrammeId);
+  expect(after.progression["qa-rir-gym"]).toEqual(before.progression["qa-rir-gym"]);
+});
+
 test("unused initialized Home movement can be replaced without touching Gym or history", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 950 });
