@@ -1,5 +1,7 @@
 require('./register-typescript.cjs');
 const assert = require('node:assert/strict');
+const { isPristineInitialProgression } = require('../lib/training.ts');
+const { exerciseRemovalReason } = require('../lib/programme.ts');
 const { programmeDraft, programmeEndDate, validateNewProgrammePeriod, exerciseDraft, exerciseFromDraft } = require('../lib/programme.ts');
 const { exerciseFromCatalogue } = require('../lib/exercise-catalogue.ts');
 const { prepareProgrammeImport, currentBackupAvailable } = require('../lib/programme-import.ts');
@@ -19,6 +21,34 @@ assert.ok(validateNewProgrammePeriod({ ...period, endDate: '2028-02-31', duratio
 assert.equal(programmeEndDate(period, '2000-01-01'), '2028-03-15');
 assert.equal(programmeEndDate({ ...period, periodPolicy: undefined, durationWeeks: 2 }, '2028-02-08'), '2028-02-08', 'legacy goal boundary is unchanged');
 const rdl = exerciseFromCatalogue('gym-db-rdl', 'new-gym-rdl');
+const untouched = training.initialProgressionState(rdl);
+assert.equal(isPristineInitialProgression(rdl, untouched), true);
+assert.equal(isPristineInitialProgression(rdl, JSON.parse(JSON.stringify(untouched))), true, 'exported initialization is still pristine');
+assert.equal(isPristineInitialProgression(rdl, { ...untouched, lastAttemptDate: undefined, lastProgressionDate: undefined, lastDeloadDate: undefined, deloadUntilDate: undefined }), true, 'materialized empty optional dates are still initialization');
+assert.equal(isPristineInitialProgression(rdl, { ...untouched, lastDeloadDate: '2028-01-24' }, '2028-01-24'), true, 'known global normalization fallback alone is not individual history');
+assert.equal(exerciseRemovalReason(exerciseDraft(rdl), { sessions: [], deloadDates: ['2028-01-24'], progression: { [rdl.id]: { ...untouched, lastDeloadDate: '2028-01-24' } } }), undefined);
+assert.equal(isPristineInitialProgression(rdl, { ...untouched, lastDeloadDate: '2028-01-24', deloadUntilDate: '2028-02-01' }, '2028-01-24'), false, 'actual deload state stays protected even on the global date');
+assert.equal(isPristineInitialProgression(rdl, { ...untouched, lastDeloadDate: '2028-02-31' }, '2028-02-31'), false, 'malformed dates stay protected');
+assert.equal(exerciseRemovalReason(exerciseDraft(rdl), { sessions: [], progression: { [rdl.id]: untouched } }), undefined, 'an unused initialized instance is editable');
+for (const patch of [
+  { consecutiveDoneCount: 1 }, { consecutiveFailCount: 1 },
+  { currentTargetWeightKg: 22 }, { lastConfirmedLoadKg: 22 }, { previousAttemptedLoadKg: 0 },
+  { lastAttemptDate: '2028-02-01' }, { lastProgressionDate: '2028-02-01' }, { lastDeloadDate: '2028-02-01' },
+  { deloadUntilDate: '2028-02-08' }, { newlyIncreased: true }, { tempoProgressionCount: 1 },
+  { nextSessionPlan: 'increase' }, { loadIncrementKg: 99 }, { availableLoadsKg: [0, 99] },
+  { outcomeHistory: [{ date: '2028-02-01', status: 'failed', attemptedLoadKg: 0, nextLoadKg: 0, note: '' }] },
+  { unknownFutureHistoryField: true }, { unknownFutureHistoryField: undefined }
+]) {
+  assert.match(exerciseRemovalReason(exerciseDraft(rdl), { sessions: [], progression: { [rdl.id]: { ...untouched, ...patch } } }), /progression data/, JSON.stringify(patch));
+}
+for (const candidate of [{}, { currentTargetWeightKg: 0 }, null, [], { ...untouched, consecutiveDoneCount: NaN }]) {
+  assert.equal(isPristineInitialProgression(rdl, candidate), false, 'uncertain or malformed records remain protected');
+}
+assert.equal(isPristineInitialProgression({ ...rdl, historyIdentity: undefined }, untouched), false, 'legacy records remain protected');
+assert.match(exerciseRemovalReason(exerciseDraft({ ...rdl, historyIdentity: undefined }), { sessions: [], progression: { [rdl.id]: untouched } }), /progression data/);
+for (const result of [{ exerciseId: rdl.id, status: 'done' }, { exerciseId: rdl.id, status: 'failed' }, { exerciseId: 'old-id', legacyExerciseId: rdl.id, status: 'done' }]) {
+  assert.match(exerciseRemovalReason(exerciseDraft(rdl), { sessions: [{ results: [result] }], progression: { [rdl.id]: untouched } }), /recorded history/);
+}
 assert.equal(rdl.maximumWeightKg, undefined);
 assert.equal(loadMetadataForExercise(rdl).availableLoadsKg, undefined);
 assert.equal(training.isSaturdayPumpExercise(rdl), false);
