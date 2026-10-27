@@ -2,6 +2,7 @@ import { workoutTemplates } from "@/data/seed";
 import { loadMetadataForExercise } from "@/lib/equipment-intelligence";
 import { exerciseEquipmentIssue } from "@/lib/exercise-equipment";
 import { createClientId } from "@/lib/client-id";
+import { isPristineInitialProgression } from "@/lib/training";
 import type { AppState, DayKey, EquipmentProfile, Exercise, MuscleGroup, Programme, TrainingMode, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 
 export const DEFAULT_PROGRAMME_ID = "programme-transformation-command-center-v1";
@@ -425,10 +426,11 @@ export function exerciseFromDraft(draft: ExerciseDraft): Exercise {
   return { id: draft.id, historyIdentity: existing?.historyIdentity || (!draft.isExisting ? "instance" : undefined), loadKind: draft.loadKind, calibrationRequired: existing?.calibrationRequired ? draft.targetWeightKg.trim() === "" : undefined, referenceWeightKg: existing?.referenceWeightKg, requiredEquipment: existing?.requiredEquipment, catalogueId: existing?.catalogueId, name: draft.name.trim(), muscleGroup: draft.muscleGroup || "core", type: existing?.type || (draft.muscleGroup === "cardio" ? "cardio" : draft.muscleGroup === "core" || !draft.muscleGroup ? "core" : "isolation"), targetWeightKg, maximumWeightKg: draft.maximumWeightKg ? Number(draft.maximumWeightKg) : undefined, equipmentProfileId: draft.equipmentProfileId || undefined, loadMetadata, targetSets: Number(draft.targetSets), targetReps: draft.targetReps.trim(), targetRir: existing?.targetRir ?? 2, restSeconds: draft.restSeconds ? Number(draft.restSeconds) : 60, durationMinutes: existing?.durationMinutes ?? 0, met: existing?.met ?? 0, note: draft.note.trim(), alternatives: existing?.alternatives || [], loadProgression, progressionRule: { kind: draft.progressionKind, incrementKg: loadProgression ? Number(draft.loadIncrementKg) : 0, aggressiveIncrementKg: existing?.progressionRule.aggressiveIncrementKg, topRepTarget: existing?.progressionRule.topRepTarget } };
 }
 
-export function exerciseRemovalReason(exercise: ExerciseDraft, state: Pick<AppState, "sessions" | "progression">): string | undefined {
+export function exerciseRemovalReason(exercise: ExerciseDraft, state: Pick<AppState, "sessions" | "progression"> & Partial<Pick<AppState, "deloadDates">>): string | undefined {
   if (!exercise.isExisting) return undefined;
   if (state.sessions.some((session) => session.results.some((result) => result.exerciseId === exercise.id || result.legacyExerciseId === exercise.id))) return "This exercise has recorded history and cannot be removed yet.";
-  if (state.progression[exercise.id]) return "This exercise has progression data and cannot be removed yet.";
+  const seededDeloadDate = [...(state.deloadDates || [])].sort().at(-1);
+  if (state.progression[exercise.id] !== undefined && (!exercise.source || !isPristineInitialProgression(exercise.source, state.progression[exercise.id], seededDeloadDate))) return "This exercise has progression data and cannot be removed yet.";
   return undefined;
 }
 

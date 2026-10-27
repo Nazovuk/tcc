@@ -351,6 +351,37 @@ export function initialProgressionState(exercise: Exercise): ExerciseProgression
   };
 }
 
+/** Only a new instance's exact initialization is configuration, not recorded activity. */
+export function isPristineInitialProgression(exercise: Exercise, progress: unknown, seededDeloadDate?: string): boolean {
+  if (exercise.historyIdentity !== "instance" || !progress || typeof progress !== "object" || Array.isArray(progress)) return false;
+  const initial: Record<string, unknown> = {
+    ...initialProgressionState(exercise),
+    // Normalization may materialize these optional keys without recording activity.
+    lastAttemptDate: undefined,
+    lastProgressionDate: undefined,
+    lastDeloadDate: undefined,
+    deloadUntilDate: undefined
+  };
+  const candidate = progress as Record<string, unknown>;
+  // mergeProgression applies this global compatibility fallback even to unused instances.
+  // It is initialization only when every other runtime field also remains pristine.
+  if (candidate.lastDeloadDate !== undefined) {
+    if (candidate.lastDeloadDate !== seededDeloadDate || !/^\d{4}-\d{2}-\d{2}$/.test(seededDeloadDate || "")) return false;
+    const parsed = new Date(`${seededDeloadDate}T00:00:00Z`);
+    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== seededDeloadDate) return false;
+    initial.lastDeloadDate = seededDeloadDate;
+  }
+  // Unknown fields, partial legacy records and manual/runtime changes fail closed.
+  if (Object.keys(candidate).some((key) => !Object.hasOwn(initial, key))) return false;
+  return Object.keys(initial).every((key) => {
+    const expected = initial[key];
+    const actual = candidate[key];
+    if (Array.isArray(expected)) return Array.isArray(actual) && expected.length === actual.length && expected.every((value, index) => Object.is(value, actual[index]));
+    if (typeof expected === "number" && !Number.isFinite(expected)) return false;
+    return Object.is(expected, actual);
+  });
+}
+
 export function normalizeProgressionState(exercise: Exercise, progress?: Partial<ExerciseProgressionState>): ExerciseProgressionState {
   const base = initialProgressionState(exercise);
   const currentTargetWeightKg = progress?.currentTargetWeightKg ?? base.currentTargetWeightKg;
