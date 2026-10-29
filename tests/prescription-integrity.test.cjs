@@ -53,6 +53,23 @@ assert.equal(rdl.maximumWeightKg, undefined);
 assert.equal(loadMetadataForExercise(rdl).availableLoadsKg, undefined);
 assert.equal(training.isSaturdayPumpExercise(rdl), false);
 const calibrated = exerciseFromDraft({ ...exerciseDraft(rdl), targetWeightKg: '17.5' });
+const noteOnlyFixtures = [
+  { ...exerciseFromCatalogue('leg-press', 'qa-note-calibration'), targetWeightKg: 117, referenceWeightKg: 123, calibrationRequired: true, loadProgression: true, progressionRule: { kind: 'double-progression', incrementKg: 4 }, loadMetadata: { equipmentType: 'plate-loaded-machine', displayedLoad: 'total', loadBasis: 'including-sled', incrementVerified: true, smallestIncrementKg: 2, incrementMode: 'per-side', symmetricLoadingPoints: 2, availableLoadsKg: [113, 117, 121] } },
+  { ...exerciseFromCatalogue('machine-chest-press', 'qa-note-paused'), targetWeightKg: 37.5, loadProgression: false, progressionRule: { kind: 'double-progression', incrementKg: 2.5 }, loadMetadata: { equipmentType: 'selectorised-machine', displayedLoad: 'stack', incrementVerified: false, smallestIncrementKg: 2.5 } },
+  { ...exerciseFromCatalogue('db-curl', 'qa-note-manual'), targetWeightKg: 7.5, maximumWeightKg: 10, loadProgression: false, progressionRule: { kind: 'reps-first', incrementKg: 1.25 }, loadMetadata: { equipmentType: 'dumbbell-pair', displayedLoad: 'per-dumbbell', incrementVerified: true, smallestIncrementKg: 1.25, availableLoadsKg: [5, 7.5, 10] } },
+  { ...exerciseFromCatalogue('db-curl', 'qa-note-legacy'), historyIdentity: undefined, loadProgression: undefined }
+];
+for (const source of noteOnlyFixtures) {
+  const original = structuredClone(source);
+  const edited = exerciseFromDraft({ ...exerciseDraft(source), note: '  A concise technique cue.  ' });
+  assert.deepEqual(edited, { ...source, note: 'A concise technique cue.' }, 'a note-only edit preserves the complete authored prescription and equipment metadata');
+  assert.deepEqual(source, original, 'editing a note does not mutate its source');
+  assert.deepEqual(exerciseFromDraft(exerciseDraft(edited)), edited, 'reopening preserves every non-note field');
+}
+const intentionalCalibration = exerciseFromDraft({ ...exerciseDraft(noteOnlyFixtures[0]), targetWeightKg: '113', note: 'Calibrated target.' });
+assert.equal(intentionalCalibration.targetWeightKg, 113);
+assert.equal(intentionalCalibration.calibrationRequired, false, 'intentional load edits still use the normal conversion path');
+assert.equal(exerciseFromDraft({ ...exerciseDraft(rdl), targetSets: '4', note: 'Changed prescription.' }).targetSets, 4);
 for (const id of ['db-rdl-pump', 'single-leg-calf-pump']) {
   const source = exerciseFromCatalogue(id, `qa-editable-${id}`);
   const unchanged = exerciseFromDraft({ ...exerciseDraft(source), note: 'Only a note changed' });

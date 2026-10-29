@@ -424,6 +424,14 @@ export function validateExerciseDraft(draft: ExerciseDraft, equipmentProfiles: E
 
 export function exerciseFromDraft(draft: ExerciseDraft): Exercise {
   const existing = draft.source;
+  if (existing) {
+    const previousDraft = exerciseDraft(existing);
+    const unchangedPrescription = (Object.keys(previousDraft) as (keyof ExerciseDraft)[])
+      .filter((key) => key !== "note" && key !== "source")
+      .every((key) => draft[key] === previousDraft[key]);
+    // Notes do not recalibrate loads or normalise existing equipment/progression settings.
+    if (unchangedPrescription) return { ...existing, note: draft.note.trim() };
+  }
   const targetWeightKg = draft.targetWeightKg === "" ? 0 : Number(draft.targetWeightKg);
   const loadProgression = !draft.loadKind && draft.progressionMode === "load";
   const loadMetadata = existing?.loadMetadata || draft.loadBasis || draft.incrementVerified !== undefined ? {
