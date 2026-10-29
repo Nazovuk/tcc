@@ -7,6 +7,48 @@ import type { AppState, Exercise } from "../lib/types";
 import { initialProgressionState } from "../lib/training";
 import { migratePackage2State } from "../lib/state-migration";
 
+test("notes-only save preserves calibrated, provisional and manual prescriptions after reload", async ({ page }) => {
+  test.setTimeout(60_000);
+  const fixture = migratePackage2State(structuredClone(establishedState) as unknown as AppState) as AppState;
+  const exercises: Exercise[] = [
+    { ...exerciseFromCatalogue("leg-press", "qa-note-pending"), targetWeightKg: 117, referenceWeightKg: 123, calibrationRequired: true, loadProgression: true, progressionRule: { kind: "double-progression", incrementKg: 4 }, loadMetadata: { equipmentType: "plate-loaded-machine", displayedLoad: "total", loadBasis: "including-sled", incrementVerified: true, smallestIncrementKg: 2, incrementMode: "per-side", symmetricLoadingPoints: 2, availableLoadsKg: [113, 117, 121] } },
+    { ...exerciseFromCatalogue("machine-chest-press", "qa-note-provisional"), targetWeightKg: 37.5, loadProgression: false, progressionRule: { kind: "double-progression", incrementKg: 2.5 }, loadMetadata: { equipmentType: "selectorised-machine", displayedLoad: "stack", incrementVerified: false, smallestIncrementKg: 2.5 } },
+    { ...exerciseFromCatalogue("db-curl", "qa-note-manual"), targetWeightKg: 7.5, maximumWeightKg: 10, loadProgression: false, progressionRule: { kind: "reps-first", incrementKg: 1.25 }, loadMetadata: { equipmentType: "dumbbell-pair", displayedLoad: "per-dumbbell", incrementVerified: true, smallestIncrementKg: 1.25, availableLoadsKg: [5, 7.5, 10] } }
+  ];
+  fixture.programmes.push({ id: "qa-notes-programme", name: "Notes preservation QA", startDate: "2028-02-01", endDate: "2028-03-15", periodPolicy: "authored", trainingMode: "progressive", archived: false, version: 1, createdAt: "2028-01-31", updatedAt: "2028-01-31", templates: [
+    { id: "qa-notes-day", day: "tuesday", title: "Notes QA", focus: "", exercises }
+  ] });
+  fixture.activeProgrammeId = "qa-notes-programme";
+  for (const exercise of exercises) fixture.progression[exercise.id] = initialProgressionState(exercise);
+  await installBrowserFixture(page, fixture, { preserveStateOnReload: true });
+  await page.route(/^https:\/\/(?!127\.0\.0\.1|localhost)/, route => route.abort());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await page.getByRole("button", { name: "Manage programmes" }).click();
+  const before = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+  await page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Notes preservation QA", exact: true }) }).getByRole("button", { name: "Edit Programme", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  for (const exercise of exercises) {
+    await page.getByRole("article").filter({ has: page.getByText(exercise.name, { exact: true }) }).getByRole("button", { name: "Edit", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("textbox", { name: /^Notes/ }).fill("A concise technique cue.");
+    await dialog.getByRole("button", { name: "Save Exercise", exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+  }
+  await page.getByRole("button", { name: "Continue to Review", exact: true }).click();
+  await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Programmes", exact: true })).toBeVisible();
+  await page.reload();
+  const after = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+  const previousProgramme = before.programmes.find((item: { id: string }) => item.id === "qa-notes-programme");
+  const savedProgramme = after.programmes.find((item: { id: string }) => item.id === "qa-notes-programme");
+  expect(savedProgramme.templates[0].exercises).toEqual(previousProgramme.templates[0].exercises.map((exercise: Exercise) => ({ ...exercise, note: "A concise technique cue." })));
+  for (const key of ["startDate", "endDate", "trainingMode", "periodPolicy"]) expect(savedProgramme[key]).toEqual(previousProgramme[key]);
+  expect(after.programmes.filter((item: { id: string }) => item.id !== "qa-notes-programme")).toEqual(before.programmes.filter((item: { id: string }) => item.id !== "qa-notes-programme"));
+  for (const key of ["sessions", "progression", "activeProgrammeId", "equipmentProfiles"]) expect(after[key]).toEqual(before[key]);
+});
+
 test("Home RIR and unknown estimates survive editing and reopening without changing Gym", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 950 });
