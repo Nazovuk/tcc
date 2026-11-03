@@ -1,6 +1,7 @@
 import { activeProgramme, activeProgrammeTemplates, programmeEndDate } from "@/lib/programme";
 import { localDateKey, parseLocalDate, programmeWeekNumber, resolvedProgrammeStartDate, templateForDate } from "@/lib/date-context";
 import type { AppState, Programme, WorkoutReschedule, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import { workoutTemplateOnDate } from "@/lib/exercise-schedule";
 
 const DAY_KEYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
 const MAX_LOOKAHEAD_DAYS = 370;
@@ -91,7 +92,8 @@ export function resolveEffectiveWorkoutForDate(
   const reschedules = structurallyValidReschedules(state);
   const movedIn = reschedules.find((item) => item.targetDate === date);
   if (movedIn) {
-    const template = programme.templates.find((item) => item.id === movedIn.sourceTemplateId);
+    const sourceTemplate = programme.templates.find((item) => item.id === movedIn.sourceTemplateId);
+    const template = sourceTemplate ? workoutTemplateOnDate(sourceTemplate, date) : undefined;
     if (template) {
       const session = sessionFor(state.sessions, date, template.id);
       return { kind: "moved-in", date, programmeId: programme.id, template, optional: Boolean(template.optional), completed: Boolean(session?.completed), session, rescheduleId: movedIn.id, sourceDate: movedIn.sourceDate, targetDate: movedIn.targetDate };

@@ -2,6 +2,7 @@ import { canonicalBodyCheckIns } from "@/lib/body-checkins";
 import { compactProgressionUndoMetadata } from "@/lib/app-state-persistence";
 import { activeProgramme } from "@/lib/programme";
 import type { AppState } from "@/lib/types";
+import { validExerciseDate } from "@/lib/exercise-schedule";
 
 export const BACKUP_SCHEMA_VERSION = 7;
 
@@ -38,6 +39,17 @@ function validateCandidate(value: Record<string, unknown>): string[] {
   (["programmes", "templates", "sessions", "metrics", "bodyMeasurements", "equipmentProfiles", "deloadDates", "tombstones"] as const).forEach((key) => { if (!isArrayOrMissing(value[key])) errors.push(`Backup field '${key}' has an unsupported structure.`); });
   (["progression", "exerciseNotes"] as const).forEach((key) => { if (value[key] !== undefined && !isRecord(value[key])) errors.push(`Backup field '${key}' has an unsupported structure.`); });
   if (Array.isArray(value.programmes) && value.programmes.some((programme) => !isRecord(programme) || !Array.isArray(programme.templates) || typeof programme.id !== "string" || typeof programme.name !== "string")) errors.push("Programme data is incomplete and cannot be safely restored.");
+  if (Array.isArray(value.programmes)) for (const programme of value.programmes) {
+    if (!isRecord(programme) || !Array.isArray(programme.templates)) continue;
+    for (const template of programme.templates) {
+      if (!isRecord(template) || !Array.isArray(template.exercises)) continue;
+      for (const exercise of template.exercises) {
+        if (!isRecord(exercise)) continue;
+        if (exercise.effectiveFromDate !== undefined && (typeof exercise.effectiveFromDate !== "string" || !validExerciseDate(exercise.effectiveFromDate))) errors.push("An exercise has an invalid first workout date.");
+        if (exercise.prescriptionKind !== undefined && (exercise.prescriptionKind !== "duration" || exercise.type !== "cardio" || typeof exercise.targetDurationMinutes !== "number" || !Number.isFinite(exercise.targetDurationMinutes) || exercise.targetDurationMinutes <= 0 || exercise.targetWeightKg !== 0 || exercise.loadProgression !== false)) errors.push("A timed exercise has an invalid duration or load prescription.");
+      }
+    }
+  }
   if (Array.isArray(value.templates) && value.templates.some((template) => !isRecord(template) || !Array.isArray(template.exercises) || typeof template.id !== "string")) errors.push("Legacy workout-template data is incomplete and cannot be safely restored.");
   return errors;
 }
