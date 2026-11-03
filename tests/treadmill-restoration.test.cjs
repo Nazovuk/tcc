@@ -48,4 +48,16 @@ assert.equal(prepareBackupRestore(JSON.stringify(invalidBackup),v=>({...v,...mig
 const previousCloud=prepareCloudImport(state,'00000000-0000-4000-a000-000000000001','UTC');
 for(const [id,progress] of Object.entries(previousCloud.cloudState.state_payload.progression)) assert.deepEqual(cloud.cloudState.state_payload.progression[id],progress,'existing Cloud progression preserved');
 assert.deepEqual(migratePackage2State(saved).programmes,saved.programmes);
+const withTimedOutcomes=structuredClone(saved);
+for(const [date,status] of [['2028-02-07','done'],['2028-02-14','failed']]) {
+ const template=resolveEffectiveWorkoutForDate(saved,date).template;
+ withTimedOutcomes.sessions.push({id:'timed-outcome-'+status,templateId:template.id,date,readiness:{sleep:'good',energy:'normal',jointPain:false},completed:true,results:template.exercises.map(exercise=>({...createResult(exercise,exercise.prescriptionKind==='duration'?status:'done',70,undefined,exercise.targetWeightKg,exercise.targetWeightKg,exercise.targetWeightKg),completedAt:date+'T12:00:00.000Z'}))});
+}
+const timedCloud=prepareCloudImport(withTimedOutcomes,'00000000-0000-4000-a000-000000000001','UTC');
+const timedHydrated=hydrateCloudState(withTimedOutcomes,{state:timedCloud.cloudState,sessions:timedCloud.sessions,results:timedCloud.results,measurements:timedCloud.measurements});
+const timedBackup=prepareBackupRestore(JSON.stringify(canonicalBackupExport(withTimedOutcomes,'2028-02-15T10:00:00Z')),v=>({...v,...migratePackage2State(v)}));assert.equal(timedBackup.ok,true);
+for(const candidate of [timedHydrated,timedBackup.normalized]) for(const status of ['done','failed']) {
+ const result=candidate.sessions.find(session=>session.id==='timed-outcome-'+status).results.find(result=>result.prescriptionKind==='duration');
+ assert.equal(result.status,status);assert.equal(result.targetDurationMinutes,20);assert.equal(result.attemptedWeightKg,undefined);assert.equal(result.completedWeightKg,undefined);
+}
 console.log('Timed treadmill, forward dates, all four Gym days, Home, historical completion, Done/Fail, hydration, Cloud payload and backup tests passed');
