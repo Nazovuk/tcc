@@ -1359,7 +1359,7 @@ function ExerciseCard({
         </div>
       )}
 
-      {exercise.prescriptionKind === "duration" ? <div className="today-targets grid grid-cols-1 gap-2 text-sm"><TargetBox label="Duration" value={`${exercise.targetDurationMinutes} minutes`} /></div> : <div data-load-description={targetLabel !== "Bodyweight" && !/^\d+(?:\.\d+)? kg$/.test(targetLabel)} className="today-targets grid grid-cols-3 gap-2 text-sm">
+      {exercise.prescriptionKind === "duration" ? <div className="today-targets grid grid-cols-1 gap-2 text-sm"><TargetBox label="Duration" value={`${result?.targetDurationMinutes ?? exercise.targetDurationMinutes} minutes`} /></div> : <div data-load-description={targetLabel !== "Bodyweight" && !/^\d+(?:\.\d+)? kg$/.test(targetLabel)} className="today-targets grid grid-cols-3 gap-2 text-sm">
         <div className="rounded-lg bg-night/55 p-3">
           <p className="text-xs text-white/55">{exercise.loadKind ? "Prescription" : exercise.calibrationRequired ? "Initial target" : "Target weight"}</p>
           {trainingMode === "manual" && isWeightProgressionEligible(exercise) ? (

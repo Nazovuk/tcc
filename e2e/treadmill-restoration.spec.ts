@@ -89,4 +89,16 @@ for (const width of [320, 1440]) test(`timed treadmill creation, persistence and
   await page.getByRole("button", { name: "Today", exact: true }).click();
   await expect(page.getByText("1 Done · 1 Fail", { exact: true })).toBeVisible();
   await expect(page.getByText(/Target 20 min · Fail/)).toBeVisible();
+  // Synthetic-only future prescription change: completed evidence must still show its saved target.
+  await page.evaluate(key => {
+    const state = JSON.parse(localStorage.getItem(key)!);
+    const programme = state.programmes.find((p: { id: string }) => p.id === "qa-treadmill-programme");
+    programme.templates.find((t: { day: string }) => t.day === "thursday").exercises.find((e: { prescriptionKind?: string }) => e.prescriptionKind === "duration").targetDurationMinutes = 30;
+    localStorage.setItem(key, JSON.stringify(state));
+  }, appStateStorageKey);
+  await page.reload();
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await page.getByRole("button", { name: "Treadmill Walk", exact: true }).click();
+  await expect(page.locator(".today-exercise").getByText("20 minutes", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Target 20 min · Fail/)).toBeVisible();
 });
