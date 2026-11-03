@@ -551,6 +551,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
   });
 
   test("Body and Progress retain primary metrics, chart interaction, and metric disclosure", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-08-03T12:00:00.000Z") });
     await page.setViewportSize({ width: 390, height: 844 });
     await installBrowserFixture(page);
     await page.goto("/");
@@ -571,6 +572,7 @@ test.describe("TCC browser smoke and responsive quality", () => {
   });
 
   test("Body analytics keeps point details visible for hover, keyboard, and mobile tap until background dismissal", async ({ page }) => {
+    await page.clock.install({ time: new Date("2026-08-03T12:00:00.000Z") });
     await page.setViewportSize({ width: 390, height: 844 });
     await installBrowserFixture(page);
     await page.goto("/");
