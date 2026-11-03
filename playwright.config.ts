@@ -34,7 +34,7 @@ export default defineConfig({
     },
     {
       name: "webkit-core",
-      testMatch: "**/tcc-webkit-core.spec.ts",
+      testMatch: ["**/tcc-webkit-core.spec.ts", "**/treadmill-restoration.spec.ts"],
       use: { ...devices["Desktop Safari"] }
     }
   ],

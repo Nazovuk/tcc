@@ -1,0 +1,88 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import { appStateStorageKey, installBrowserFixture } from "./fixtures";
+import { treadmillFixture, treadmillGymDays } from "./treadmill-fixture";
+import { catalogueWorkoutLabel } from "../lib/exercise-catalogue";
+import type { Programme } from "../lib/types";
+
+for (const width of [320, 1440]) test(`timed treadmill creation, persistence and historical protection at ${width}px`, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width, height: 950 });
+  await page.clock.install({ time: new Date("2028-02-03T12:00:00Z") });
+  await installBrowserFixture(page, treadmillFixture(), { preserveStateOnReload: true });
+  await page.route(/^https:\/\/(?!127\.0\.0\.1|localhost)/, route => route.abort());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await page.getByRole("button", { name: "Manage programmes", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Programmes", exact: true })).toBeVisible();
+  const before = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+  await page.getByRole("button", { name: "Edit Programme", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  for (const day of treadmillGymDays) {
+    await page.getByRole("button", { name: `${day} · 1`, exact: true }).click();
+    await page.getByRole("button", { name: "Add Exercise", exact: true }).click();
+    const catalogueId = `incline-walk-${day.slice(0, 3)}`;
+    await page.getByRole("checkbox", { name: `Incline Treadmill Walk, ${catalogueWorkoutLabel(catalogueId)}`, exact: true }).check();
+    await page.getByRole("button", { name: "Add 1 exercise", exact: true }).click();
+    await page.getByRole("article").filter({ has: page.getByText("Incline Treadmill Walk", { exact: true }) }).getByRole("button", { name: "Edit", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("textbox", { name: "Sets", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("textbox", { name: "Reps", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("textbox", { name: /^Target Weight/ })).toHaveCount(0);
+    await dialog.getByRole("textbox", { name: "Exercise Name", exact: true }).fill("Treadmill Walk");
+    await dialog.getByRole("textbox", { name: "Duration minutes", exact: true }).fill("20");
+    if (day === "monday") { await dialog.getByRole("textbox", { name: "Duration minutes", exact: true }).focus(); await page.keyboard.press("Tab"); await expect(dialog.getByLabel("First workout date (optional)")).toBeFocused(); }
+    await dialog.getByLabel("First workout date (optional)").fill("2028-02-02");
+    await dialog.getByRole("textbox", { name: "Notes", exact: true }).fill("Walk at a comfortable pace.");
+    if (day === "monday") expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+    await dialog.getByRole("button", { name: "Save Exercise", exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+  }
+  await page.getByRole("button", { name: "Continue to Review", exact: true }).click();
+  await expect(page.getByText("5 training days · 2 rest days · 10 exercises", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Programmes", exact: true })).toBeVisible();
+  await page.reload();
+  const after = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+  const oldProgramme: Programme = before.programmes.find((p: Programme) => p.id === "qa-treadmill-programme");
+  const saved: Programme = after.programmes.find((p: Programme) => p.id === oldProgramme.id);
+  expect(after.sessions).toEqual(before.sessions);
+  expect(after.activeProgrammeId).toBe(before.activeProgrammeId);
+  expect(after.programmes[0]).toEqual(before.programmes[0]);
+  expect(saved.templates[4]).toEqual(oldProgramme.templates[4]);
+  expect([saved.startDate, saved.endDate]).toEqual([oldProgramme.startDate, oldProgramme.endDate]);
+  for (const day of treadmillGymDays) {
+    const template = saved.templates.find(t => t.day === day)!;
+    expect(template.exercises.slice(0, -1)).toEqual(oldProgramme.templates.find(t => t.day === day)!.exercises);
+    const walk = template.exercises.at(-1)!;
+    expect([walk.prescriptionKind, walk.targetDurationMinutes, walk.effectiveFromDate, walk.targetReps, walk.loadProgression]).toEqual(["duration", 20, "2028-02-02", "", false]);
+  }
+  for (const [id, progress] of Object.entries(before.progression)) expect(after.progression[id]).toEqual(progress);
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Gym thursday", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Treadmill Walk", exact: true }).click();
+  const card = page.locator(".today-exercise");
+  await expect(card.getByText("Duration", { exact: true })).toBeVisible();
+  await expect(card.getByText("20 minutes", { exact: true })).toBeVisible();
+  await expect(card.getByText("Reps", { exact: true })).toHaveCount(0);
+  await expect(card.getByText("Target weight", { exact: true })).toHaveCount(0);
+  await expect(card.getByText("Sets", { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "Bench Press", exact: true }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Treadmill Walk", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Fail", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Workout complete", exact: true })).toBeVisible();
+  await expect(page.getByText("1 Done · 1 Fail", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Target 20 min · Fail/)).toBeVisible();
+  const final = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+  const result = final.sessions.find((s: { date: string; templateId: string }) => s.date === "2028-02-03" && s.templateId === "qa-treadmill-thursday").results.find((r: { exerciseName: string }) => r.exerciseName === "Treadmill Walk");
+  expect(result.status).toBe("failed"); expect(result.targetDurationMinutes).toBe(20);
+  expect(result.attemptedWeightKg).toBeUndefined(); expect(result.completedWeightKg).toBeUndefined();
+  expect(final.sessions.find((s: { id: string }) => s.id === "qa-completed-before-addition")).toEqual(before.sessions.find((s: { id: string }) => s.id === "qa-completed-before-addition"));
+  await page.getByRole("button", { name: /^Tue 1 Feb 2028, Completed/ }).click();
+  await expect(page.getByRole("heading", { name: "Gym tuesday", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Treadmill Walk", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Workout complete", exact: true })).toBeVisible();
+});

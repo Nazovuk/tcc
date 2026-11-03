@@ -1,4 +1,5 @@
 import type { AppState, WorkoutSession, WorkoutTemplate } from "@/lib/types";
+import { workoutTemplateOnDate } from "@/lib/exercise-schedule";
 
 /** First full local workout date after the P0 durability deployment. */
 export const POST_P0_WORKOUT_OBSERVATION_DATE = "2026-09-13";
@@ -71,7 +72,8 @@ function evaluateSession(
     };
   }
 
-  const template = templates.get(session.templateId);
+  const canonicalTemplate = templates.get(session.templateId);
+  const template = canonicalTemplate ? workoutTemplateOnDate(canonicalTemplate, session.date) : undefined;
   const expectedIds = new Set(template?.exercises.map((exercise) => exercise.id) || []);
   const resultIds = session.results.map((result) => result.exerciseId);
   const uniqueResultIds = new Set(resultIds);

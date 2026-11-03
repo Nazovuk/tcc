@@ -77,6 +77,11 @@ export interface ExerciseLoadMetadata {
 }
 
 export interface Exercise {
+  /** Explicit timed target; legacy durationMinutes remains an energy-estimate input. */
+  prescriptionKind?: "duration";
+  targetDurationMinutes?: number;
+  /** Date-only boundary for an addition; earlier workouts retain their previous exercise set. */
+  effectiveFromDate?: string;
   historyIdentity?: "instance";
   loadKind?: "bodyweight" | "mobility" | "band";
   calibrationRequired?: boolean;
@@ -199,6 +204,9 @@ export interface ScheduledWorkout {
 }
 
 export interface ExerciseSessionResult {
+  prescriptionKind?: "duration";
+  /** Prescribed target, not a measured or inferred performed duration. */
+  targetDurationMinutes?: number;
   performedLoadKnown?: boolean;
   /** Non-load numeric compatibility fields are sentinels, never measured kilograms. */
   loadKind?: Exercise["loadKind"];

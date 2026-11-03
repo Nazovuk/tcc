@@ -92,7 +92,8 @@ assert.doesNotMatch(workflow, /secrets\./i, "CI quality checks do not require pr
 assert.match(playwrightConfig, /const port = 3417/);
 assert.match(playwrightConfig, /npm run build && npm run start/);
 assert.match(playwrightConfig, /name: "webkit-core"/);
-assert.match(playwrightConfig, /testMatch: "\*\*\/tcc-webkit-core\.spec\.ts"/);
+assert.match(playwrightConfig, /testMatch: \[[^\]]*"\*\*\/tcc-webkit-core\.spec\.ts"/);
+assert.match(playwrightConfig, /"\*\*\/treadmill-restoration\.spec\.ts"/);
 assert.match(playwrightConfig, /reducedMotion: "reduce"/);
 assert.match(playwrightConfig, /trace: "retain-on-failure"/);
 assert.match(playwrightConfig, /video: "retain-on-failure"/);

@@ -16,7 +16,9 @@ for (const source of exerciseCatalogue) {
   assert.equal(getExerciseMedia(instance).thumbnailSrc, getExerciseMedia(source).thumbnailSrc);
   assert.equal(getExerciseMedia(instance).guideSrc, getExerciseMedia(source).guideSrc);
   assert.deepEqual(loadMetadataForExercise(instance), loadMetadataForExercise(source));
-  for (const key of ['targetSets', 'targetReps', 'targetRir', 'targetWeightKg', 'restSeconds', 'type', 'durationMinutes', 'met', 'alternatives', 'progressionRule']) assert.deepEqual(instance[key], source[key], `${source.id}: ${key}`);
+  const expected = source.type === 'cardio' ? { ...source, targetSets: 1, targetReps: '', targetRir: 0, targetWeightKg: 0, restSeconds: 0, durationMinutes: 0, met: 0, progressionRule: { kind: 'cardio', incrementKg: 0 } } : source;
+  for (const key of ['targetSets', 'targetReps', 'targetRir', 'targetWeightKg', 'restSeconds', 'type', 'durationMinutes', 'met', 'alternatives', 'progressionRule']) assert.deepEqual(instance[key], expected[key], `${source.id}: ${key}`);
+  if (source.type === 'cardio') { assert.equal(instance.prescriptionKind, 'duration'); assert.equal(instance.targetDurationMinutes, source.durationMinutes); assert.equal(source.prescriptionKind, undefined, 'legacy catalogue source is not migrated'); }
   assert.equal(training.progressionThreshold(instance), training.progressionThreshold(source));
 }
 assert.deepEqual(filterExerciseCatalogue('BENCH press', 'chest', 'barbell').map(e => e.id), ['bench-press']);
