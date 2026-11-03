@@ -66,6 +66,7 @@ function resultDetail(
   unit: WeightUnit
 ): string {
   const label = statusLabel(result.status);
+  if (result.prescriptionKind === "duration" && result.targetDurationMinutes) return `Target ${result.targetDurationMinutes} min · ${label}`;
   if (!exerciseIsLoadBased) return label;
 
   const attempted = formatLoad(attemptedWorkingWeight(result), unit);
