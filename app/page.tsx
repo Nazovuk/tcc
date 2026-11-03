@@ -472,7 +472,7 @@ function TccApplication() {
       { exerciseId: activeExercise.id, status: normalizedStatus, completedAt: `${viewedDateIso}T12:00:00.000Z` }
     ];
     const nextProgression = { ...current.progression, [activeExercise.id]: progressionResult.progress };
-    const nonLoadIds = new Set(activeProgrammeTemplates(current).flatMap((template) => template.exercises).filter((exercise) => exercise.loadKind).map((exercise) => exercise.id));
+    const nonLoadIds = new Set(activeProgrammeTemplates(current).flatMap((template) => template.exercises).filter((exercise) => exercise.loadKind || exercise.prescriptionKind === "duration").map((exercise) => exercise.id));
     const deloadReason = trainingMode === "progressive" ? programDeloadReason(projectedHistory.filter((result) => !nonLoadIds.has(result.exerciseId)), nextProgression, viewedDateIso) : undefined;
     const programDeload = Boolean(deloadReason);
     const finalProgression = programDeload
@@ -480,7 +480,7 @@ function TccApplication() {
       : nextProgression;
     const finalExerciseProgression = finalProgression[activeExercise.id] || progressionResult.progress;
     const nextWeightKg = finalExerciseProgression.currentTargetWeightKg;
-    const progressionNote = programDeload && !activeExercise.loadKind ? `Automatic deload -> ${nextWeightKg} kg` : progressionResult.note;
+    const progressionNote = programDeload && !activeExercise.loadKind && activeExercise.prescriptionKind !== "duration" ? `Automatic deload -> ${nextWeightKg} kg` : progressionResult.note;
     const attemptedWeightKg = previousProgression.currentTargetWeightKg;
     const completedWeightKg = normalizedStatus === "done" ? attemptedWeightKg : previousProgression.lastConfirmedLoadKg;
     const result = {
@@ -1359,7 +1359,7 @@ function ExerciseCard({
         </div>
       )}
 
-      <div data-load-description={targetLabel !== "Bodyweight" && !/^\d+(?:\.\d+)? kg$/.test(targetLabel)} className="today-targets grid grid-cols-3 gap-2 text-sm">
+      {exercise.prescriptionKind === "duration" ? <div className="today-targets grid grid-cols-1 gap-2 text-sm"><TargetBox label="Duration" value={`${exercise.targetDurationMinutes} minutes`} /></div> : <div data-load-description={targetLabel !== "Bodyweight" && !/^\d+(?:\.\d+)? kg$/.test(targetLabel)} className="today-targets grid grid-cols-3 gap-2 text-sm">
         <div className="rounded-lg bg-night/55 p-3">
           <p className="text-xs text-white/55">{exercise.loadKind ? "Prescription" : exercise.calibrationRequired ? "Initial target" : "Target weight"}</p>
           {trainingMode === "manual" && isWeightProgressionEligible(exercise) ? (
@@ -1372,7 +1372,7 @@ function ExerciseCard({
         </div>
         <TargetBox label="Sets" value={`${displaySets}`} />
         <TargetBox label="Reps" value={exercise.targetReps} />
-      </div>
+      </div>}
       <div className="today-status mt-3 rounded-lg bg-white/[0.05] px-3 py-2 text-xs text-white/70">
         {completed && result?.progressionNote ? result.progressionNote : statusText}
       </div>

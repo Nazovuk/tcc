@@ -1,3 +1,4 @@
+import { validExerciseDate } from "@/lib/exercise-schedule";
 import { recordMeaningfulChange } from "@/lib/backup-reminders";
 import { equipmentCatalogue, type AppState, type EquipmentProfile, type Exercise, type Programme } from "@/lib/types";
 import { createProgramme, programmeDraft, validateNewProgrammePeriod, validateProgrammeWizard, workoutDayDrafts } from "@/lib/programme";
@@ -45,6 +46,9 @@ export function prepareProgrammeImport(state: AppState, text: string, now: strin
       if (historicalTemplates.has(template.id)) throw Error("Workout day ID already exists in history.");
       return { ...template, focus: typeof template.focus === "string" ? template.focus : "", equipmentProfileId: resolveProfile(template.equipmentProfileId), exercises: template.exercises.map((exercise: unknown) => {
         if (!record(exercise) || typeof exercise.id !== "string" || !exercise.id || typeof exercise.name !== "string" || !finite(exercise.targetWeightKg) || !finite(exercise.targetRir) || !finite(exercise.restSeconds) || !finite(exercise.targetSets) || !Number.isInteger(exercise.targetSets) || exercise.targetSets < 1 || typeof exercise.targetReps !== "string" || !record(exercise.progressionRule) || !finite(exercise.progressionRule.incrementKg)) throw Error("Exercise prescription is incomplete.");
+        if (exercise.prescriptionKind !== undefined && exercise.prescriptionKind !== "duration") throw Error("Unknown prescription kind.");
+        if (exercise.prescriptionKind === "duration" && (exercise.type !== "cardio" || !finite(exercise.targetDurationMinutes) || exercise.targetDurationMinutes <= 0 || exercise.targetWeightKg !== 0 || exercise.loadProgression !== false)) throw Error("Timed cardio requires positive minutes and no weight progression.");
+        if (exercise.effectiveFromDate !== undefined && (typeof exercise.effectiveFromDate !== "string" || !validExerciseDate(exercise.effectiveFromDate))) throw Error("Invalid first workout date.");
         if (historicalExercises.has(exercise.id)) throw Error("Exercise ID already exists in history or progression.");
         if (!["chest", "back", "shoulders", "biceps", "triceps", "quads", "hamstrings", "glutes", "calves", "core", "cardio", "recovery"].includes(String(exercise.muscleGroup)) || !["compound", "isolation", "core", "cardio"].includes(String(exercise.type)) || !["double-progression", "reps-first", "cardio"].includes(String(exercise.progressionRule.kind))) throw Error("Unknown exercise classification.");
         if (typeof exercise.loadProgression !== "boolean" || (exercise.calibrationRequired !== undefined && typeof exercise.calibrationRequired !== "boolean")) throw Error("Use explicit boolean progression and calibration flags.");

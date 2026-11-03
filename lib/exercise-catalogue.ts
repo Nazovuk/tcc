@@ -37,6 +37,7 @@ export function exerciseFromCatalogue(catalogueId: string, instanceId: string, e
     ...structuredClone(source),
     id: instanceId,
     historyIdentity: "instance",
+    ...(source.type === "cardio" ? { prescriptionKind: "duration" as const, targetDurationMinutes: source.durationMinutes, targetSets: 1, targetReps: "", targetRir: 0, restSeconds: 0, targetWeightKg: 0, durationMinutes: 0, met: 0, progressionRule: { kind: "cardio" as const, incrementKg: 0 } } : {}),
     catalogueId: source.id,
     equipmentProfileId,
     loadMetadata: structuredClone(loadMetadataForExercise(source)),

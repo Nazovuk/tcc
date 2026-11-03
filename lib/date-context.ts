@@ -1,5 +1,6 @@
 import { AppState, BodyMetric, Programme, WorkoutSession, WorkoutTemplate } from "@/lib/types";
 import { activeProgramme, activeProgrammeTemplates, programmeEndDate } from "@/lib/programme";
+import { workoutTemplateOnDate } from "@/lib/exercise-schedule";
 
 export type ViewingDateMode = "today" | "past" | "future";
 
@@ -63,7 +64,8 @@ export function templateForDate(templates: WorkoutTemplate[], date: string): Wor
   const day = parseLocalDate(date)
     .toLocaleDateString("en-GB", { weekday: "long" })
     .toLowerCase();
-  return templates.find((template) => template.day === day);
+  const template = templates.find((template) => template.day === day);
+  return template ? workoutTemplateOnDate(template, date) : undefined;
 }
 
 export function resultNeedsConfirmation(viewedDate: string, today = new Date()): boolean {
