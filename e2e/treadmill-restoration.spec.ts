@@ -85,4 +85,8 @@ for (const width of [320, 1440]) test(`timed treadmill creation, persistence and
   await expect(page.getByRole("heading", { name: "Gym tuesday", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Treadmill Walk", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Workout complete", exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await expect(page.getByText("1 Done · 1 Fail", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Target 20 min · Fail/)).toBeVisible();
 });
