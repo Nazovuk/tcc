@@ -1,6 +1,6 @@
 import { Exercise } from "@/lib/types";
 
-type MediaSource = "user-supplied" | "unavailable";
+type MediaSource = "user-supplied" | "ai-generated" | "unavailable";
 
 export interface ExerciseMedia {
   exerciseId: string;
@@ -17,7 +17,7 @@ export interface ExerciseMedia {
     note: string;
   };
   mediaType: "static-image" | "none";
-  qualityStatus: "approved-user-supplied" | "incomplete";
+  qualityStatus: "approved-user-supplied" | "reviewed-generated" | "incomplete";
 }
 
 type MediaSeed = Omit<ExerciseMedia, "exerciseId">;
@@ -52,6 +52,17 @@ function image(
 }
 
 const mediaSeeds: Record<string, MediaSeed> = {
+  "machine-chest-press": image("machine-chest-press", "Seated machine chest press", ["chest"], ["triceps", "shoulders"], ["selectorised-machine"], ["Keep your back against the pad", "Keep wrists aligned with forearms", "Control the return"]),
+  "incline-machine-press": image("incline-machine-press", "Incline machine chest press", ["chest"], ["triceps", "shoulders"], ["selectorised-machine"], ["Keep your back supported", "Press without shrugging", "Lower under control"]),
+  "pec-deck": image("pec-deck-fly", "Pec deck chest fly", ["chest"], ["shoulders"], ["selectorised-machine"], ["Keep your back against the pad", "Use a comfortable shoulder range", "Bring the handles together smoothly"]),
+  "leg-extension": image("leg-extension", "Seated machine leg extension", ["quads"], [], ["selectorised-machine"], ["Align your knees with the machine pivot", "Keep your hips against the seat", "Extend and lower under control"]),
+  "lying-leg-curl": image("lying-leg-curl", "Lying machine leg curl", ["hamstrings"], ["calves"], ["selectorised-machine"], ["Align your knees with the machine pivot", "Keep your hips against the pad", "Curl and lower smoothly"]),
+  "neutral-grip-lat-pulldown": image("neutral-grip-lat-pulldown", "Neutral-grip lat pulldown", ["back"], ["biceps"], ["cable pulldown"], ["Use the neutral-grip handle", "Pull your elbows down without swinging", "Control the return overhead"]),
+  "db-lateral-raise": {
+    ...image("dumbbell-lateral-raise", "Standing dumbbell lateral raise: starting and shoulder-height positions", ["shoulders"], [], ["dumbbells"], ["Keep a slight bend in your elbows", "Raise your arms to shoulder height", "Lower without swinging or shrugging"]),
+    attribution: { source: "ai-generated", licence: "Generated for TCC using OpenAI image generation.", note: "Illustrated dumbbell variant; visually reviewed before publication." },
+    qualityStatus: "reviewed-generated"
+  },
   "bench-press": image("bench-press", "Barbell bench press", ["chest"], ["triceps", "shoulders"], ["barbell", "bench"], ["Shoulder blades set", "Touch lower chest", "Press in a slight arc"]),
   "lat-pulldown": image("lat-pulldown", "Lat pulldown", ["back"], ["biceps"], ["cable pulldown"], ["Ribs down", "Elbows drive to pockets", "No torso swing"]),
   "seated-row": image("seated-cable-row", "Seated cable row", ["back"], ["biceps"], ["cable row"], ["Chest tall", "Pull elbows back", "Pause without leaning"]),
@@ -98,7 +109,10 @@ const mediaSeeds: Record<string, MediaSeed> = {
 
 export function getExerciseMedia(exercise: Exercise): ExerciseMedia {
   const mediaId = exercise.catalogueId || exercise.id;
-  const configured = mediaSeeds[mediaId === "gym-db-rdl" ? "db-rdl-pump" : mediaId];
+  // Some existing custom instances predate the matching catalogue reference.
+  // This exact movement-only alias resolves media; it never links history or changes IDs.
+  const legacyNeutralPulldown = !exercise.catalogueId && exercise.type === "compound" && exercise.muscleGroup === "back" && /^neutral[-\u2010-\u2011 ]grip lat pulldown$/i.test(exercise.name.trim());
+  const configured = mediaSeeds[mediaId === "gym-db-rdl" ? "db-rdl-pump" : mediaId] || (legacyNeutralPulldown ? mediaSeeds["neutral-grip-lat-pulldown"] : undefined);
   return configured
     ? { exerciseId: exercise.id, ...configured, ...(mediaId === "gym-db-rdl" ? { equipment: ["dumbbells"] } : {}) }
     : {

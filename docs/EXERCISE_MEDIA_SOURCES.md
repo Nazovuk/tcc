@@ -1,6 +1,6 @@
 # Exercise Media Sources
 
-All mapped assets in this table were supplied directly by the user. Source, creator and licence metadata were not provided; no ownership or reuse claim is implied. The originals remain in `public/exercise-media/originals`; production WebP derivatives are local under `public/exercise-media/optimized`.
+Unless explicitly marked as generated below, mapped assets were supplied directly by the user. Source, creator and licence metadata were not provided; no ownership or reuse claim is implied. Originals remain in `public/exercise-media/originals`; production WebP derivatives are local under `public/exercise-media/optimized`.
 
 | Exercise ID | Exercise name | Card / guide asset | Status | Notes |
 | --- | --- | --- | --- | --- |
@@ -10,7 +10,7 @@ All mapped assets in this table were supplied directly by the user. Source, crea
 | shoulder-press | Machine Shoulder Press | machine-shoulder-press / machine-shoulder-press2 | approved-user-supplied | Machine variation. |
 | low-incline-cable-fly | Low Incline Cable Fly | low-incline-cable-fly / low-incline-cable-fly2 | approved-user-supplied | Cable fly pattern. |
 | incline-walk-mon | Incline Treadmill Walk | incline-treadmill-walk | approved-user-supplied | Reused for all programmed incline walks. |
-| lateral-raise | Cable Lateral Raise | cable-lateral-raise | approved-user-supplied | Primary image reused in guide; supplied second image is a dumbbell variation. |
+| lateral-raise | Cable Lateral Raise | cable-lateral-raise | approved-user-supplied | Both supplied images depict cables. Never reuse for dumbbell lateral raise. |
 | db-curl | Dumbbell Curl | dumbbell-curl / dumbbell-curl2 | approved-user-supplied | Exact equipment. |
 | triceps-pushdown | Triceps Pushdown | rope-triceps-pushdown / rope-triceps-pushdown2 | approved-user-supplied | Rope cable variation. |
 | hammer-curl | Hammer Curl | hammer-curl / hammer-curl2 | approved-user-supplied | Exact movement. |
@@ -46,3 +46,10 @@ All mapped assets in this table were supplied directly by the user. Source, crea
 | single-leg-calf-pump | Standing Single-Leg Calf Raise | standing-single-leg-calf-raise / standing-single-leg-calf-raise2 | approved-user-supplied | Exact movement. |
 | glute-bridge-pump | Glute Bridge | glute-bridge / glute-bridge2 | approved-user-supplied | Exact movement. |
 | walk-sat-optional | Optional Light Walk | incline-treadmill-walk | approved-user-supplied | Treadmill option is explicitly supported by the programme. |
+| machine-chest-press | Machine Chest Press | machine-chest-press / machine-chest-press2 | approved-user-supplied | Existing originals connected to the additional catalogue entry. |
+| incline-machine-press | Incline Machine Press | incline-machine-press / incline-machine-press2 | approved-user-supplied | Machine incline variant; never substitute a dumbbell press. |
+| pec-deck | Pec Deck | pec-deck-fly / pec-deck-fly2 | approved-user-supplied | Existing machine fly originals. |
+| leg-extension | Leg Extension | leg-extension / leg-extension2 | approved-user-supplied | Existing seated machine extension originals. |
+| lying-leg-curl | Lying Leg Curl | lying-leg-curl / lying-leg-curl2 | approved-user-supplied | Prone machine variant; not the seated curl. |
+| neutral-grip-lat-pulldown | Neutral-Grip Lat Pulldown | neutral-grip-lat-pulldown / neutral-grip-lat-pulldown2 | approved-user-supplied | Exact neutral grip. Existing unreferenced custom instances resolve through an exact name/type/muscle media alias only; no identity/history mutation. |
+| db-lateral-raise | Dumbbell Lateral Raise | dumbbell-lateral-raise | reviewed-generated | OpenAI built-in image generation; two-position dumbbell illustration, visually reviewed. No cable image substitution. |
