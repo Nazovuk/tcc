@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { exerciseFromCatalogue } from "../lib/exercise-catalogue";
+import type { AppState } from "../lib/types";
 import {
   appStateStorageKey,
   assertNoHorizontalOverflow,
@@ -35,6 +37,40 @@ function ownerScaleState() {
 }
 
 test.describe("TCC WebKit CORE compatibility", () => {
+  test("additional catalogue and legacy custom movements render matching cards and guides without changing recorded state", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.install({ time: new Date("2026-08-24T08:00:00Z") });
+    const state = structuredClone(establishedState) as unknown as AppState;
+    const monday = state.templates!.find(t => t.id === "e2e-monday")!;
+    monday.exercises = ["machine-chest-press", "incline-machine-press", "pec-deck", "db-lateral-raise", "leg-extension", "lying-leg-curl", "gym-db-rdl"].map(id => exerciseFromCatalogue(id, `synthetic-media-${id}`));
+    monday.exercises.push({ ...monday.exercises[0], id: "synthetic-custom-neutral", catalogueId: undefined, name: "Neutral-Grip Lat Pulldown", type: "compound", muscleGroup: "back" });
+    await installBrowserFixture(page, state, { preserveStateOnReload: true });
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: monday.exercises[0].name, exact: true })).toBeVisible();
+    const before = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+    for (const exercise of monday.exercises) {
+      await page.getByRole("button", { name: exercise.name, exact: true }).click();
+      const demonstration = page.getByRole("button", { name: `Open ${exercise.name} movement demonstration`, exact: true });
+      const card = demonstration.locator("img");
+      await expect(card).toBeVisible();
+      await expect.poll(() => card.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+      if (exercise.catalogueId === "db-lateral-raise") await expect(card).toHaveAttribute("src", /dumbbell-lateral-raise/);
+      await demonstration.click();
+      const guide = page.getByRole("dialog").locator("img");
+      await expect(guide).toBeVisible();
+      await expect.poll(() => guide.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+      await expect(page.getByText("Reference image pending", { exact: true })).toHaveCount(0);
+      if (exercise.catalogueId === "db-lateral-raise") await page.screenshot({ path: test.info().outputPath("dumbbell-lateral-raise-mobile.png") });
+      await page.getByRole("button", { name: "Close movement demonstration", exact: true }).click();
+    }
+    await assertNoHorizontalOverflow(page);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
+    const after = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+    expect(after.programmes).toEqual(before.programmes);
+    expect(after.sessions).toEqual(before.sessions);
+    expect(after.progression).toEqual(before.progression);
+  });
   test("boots, hydrates owner-scale state, renders Today and reloads without recovery", async ({ page }) => {
     await page.clock.install({ time: new Date("2026-08-24T08:00:00.000Z") });
     await installBrowserFixture(page, ownerScaleState());
