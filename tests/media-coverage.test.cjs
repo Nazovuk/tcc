@@ -32,6 +32,13 @@ const templates = loadSeed();
 const { getExerciseMedia } = loadMedia();
 const exercises = templates.flatMap((template) => template.exercises);
 
+function loadAdditionalPrescriptions() {
+  const sandbox = { module: { exports: {} } };
+  sandbox.exports = sandbox.module.exports;
+  vm.runInNewContext(transpile(fs.readFileSync("data/exercise-prescriptions.ts", "utf8").replace(/import[^;]+;\n/, "")), sandbox);
+  return sandbox.module.exports.additionalCatalogueExercises;
+}
+
 assert.strictEqual(exercises.length, 42);
 
 for (const exercise of exercises) {
@@ -50,6 +57,39 @@ for (const exercise of exercises) {
   assert.strictEqual(media.attribution.source, "user-supplied", `${exercise.id}: source`);
   assert.match(media.attribution.licence, /User-supplied/, `${exercise.id}: licence`);
 }
+
+// The original test covered only the legacy 42-entry seed, so missing media in
+// the newer catalogue could pass every gate. Cover authored instances as well.
+const restoredIds = ["machine-chest-press", "incline-machine-press", "pec-deck", "db-lateral-raise", "leg-extension", "lying-leg-curl", "gym-db-rdl"];
+const restoredPrescriptions = loadAdditionalPrescriptions().filter(exercise => restoredIds.includes(exercise.id));
+assert.strictEqual(restoredPrescriptions.length, restoredIds.length);
+for (const source of restoredPrescriptions) {
+  const instance = Object.freeze({ ...source, id: `synthetic-${source.id}`, catalogueId: source.id });
+  const before = JSON.stringify(instance);
+  const media = getExerciseMedia(instance);
+  assert.strictEqual(media.exerciseId, instance.id);
+  assert.strictEqual(media.mediaType, "static-image", `${source.id}: additional catalogue image`);
+  assert.ok(fs.existsSync(`public${media.thumbnailSrc}`), `${source.id}: card exists`);
+  assert.ok(fs.existsSync(`public${media.guideSrc}`), `${source.id}: guide exists`);
+  assert.strictEqual(JSON.stringify(instance), before, "Media resolution must not mutate prescription or identity");
+  if (source.id === "db-lateral-raise") {
+    assert.match(media.thumbnailSrc, /dumbbell-lateral-raise/);
+    assert.doesNotMatch(media.thumbnailSrc, /cable-lateral/);
+    assert.deepStrictEqual(Array.from(media.equipment), ["dumbbells"]);
+    assert.strictEqual(media.attribution.source, "ai-generated");
+    assert.strictEqual(media.qualityStatus, "reviewed-generated");
+  } else assert.strictEqual(media.attribution.source, "user-supplied");
+}
+const legacyNeutral = Object.freeze({ id: "synthetic-custom-neutral", name: "Neutral-Grip Lat Pulldown", type: "compound", muscleGroup: "back" });
+assert.match(getExerciseMedia(legacyNeutral).guideSrc, /neutral-grip-lat-pulldown/);
+assert.strictEqual(getExerciseMedia(legacyNeutral).exerciseId, legacyNeutral.id);
+for (const variation of [
+  { ...legacyNeutral, catalogueId: "unknown-explicit-variant" },
+  { ...legacyNeutral, name: "Wide-Grip Lat Pulldown" },
+  { ...legacyNeutral, muscleGroup: "chest" },
+  { ...legacyNeutral, type: "isolation" }
+]) assert.strictEqual(getExerciseMedia(variation).mediaType, "none", "Never guess a different variant");
+assert.notStrictEqual(getExerciseMedia({ ...legacyNeutral, catalogueId: "lateral-raise" }).thumbnailSrc, getExerciseMedia({ ...legacyNeutral, catalogueId: "db-lateral-raise" }).thumbnailSrc);
 
 {
   const fallback = getExerciseMedia({
