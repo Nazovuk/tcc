@@ -119,6 +119,7 @@ export interface CloudImportReport extends CloudDataSummary {
   completedAt?: string;
   conflicts: CloudConflict[];
   stateRevisions?: CloudStateRevisions;
+  appliedStateDomains?: string[];
 }
 
 export interface CloudUserStateRow {
@@ -620,6 +621,7 @@ export async function syncLocalState(client: SupabaseClient, userId: string, sta
   if (historyError) throw historyError;
   await upsertBatches(client, "body_measurements", freshMeasurements, "user_id,client_id");
   let stateRevisions = cloudStateRevisions(currentCloudState as CloudUserStateRow | null);
+  let appliedStateDomains: string[] = [];
   if (Object.keys(statePatch).length) {
     const { data, error } = await client.rpc("apply_cloud_state_patch", {
       p_patch: statePatch,
@@ -630,6 +632,7 @@ export async function syncLocalState(client: SupabaseClient, userId: string, sta
     const outcome = (Array.isArray(data) ? data[0] : data) as CloudStatePatchResponse | null;
     if (!outcome) throw new Error("Cloud state patch did not return a revision outcome.");
     stateRevisions = normaliseCloudStateRevisions(outcome.state_domain_revisions);
+    appliedStateDomains = outcome.applied_domains || [];
     for (const domain of outcome.conflict_domains || []) {
       conflicts.push({
         category: "cloud-state",
@@ -641,7 +644,7 @@ export async function syncLocalState(client: SupabaseClient, userId: string, sta
     }
   }
   conflicts.forEach(cloudConflictDiagnostic);
-  return { ...prepared.report, conflicts, stateRevisions, completedAt: new Date().toISOString() };
+  return { ...prepared.report, conflicts, stateRevisions, appliedStateDomains, completedAt: new Date().toISOString() };
 }
 
 export async function cloudSchemaIsReady(client: SupabaseClient) {
@@ -758,6 +761,8 @@ export interface QueuedCloudMutation {
   expectedRevisions?: CloudStateRevisions;
   /** Compact canonical state needed to recover a local mutation after reload. */
   stateSnapshot?: string;
+  /** Browser context that last authored the queued snapshot. */
+  snapshotWriter?: string;
   lastError?: string;
 }
 
@@ -795,6 +800,7 @@ export interface CloudSyncTelemetry {
 }
 
 const queueLocks = new Set<string>();
+let snapshotWriter: string | undefined;
 
 function syncDiagnostic(stage: string, entry: QueuedCloudMutation) {
   let debug = false;
@@ -857,17 +863,6 @@ export async function cloudPendingStateDomains(userId: string): Promise<string[]
   ));
 }
 
-async function putQueueEntry(entry: QueuedCloudMutation) {
-  if (typeof indexedDB === "undefined") throw new Error("IndexedDB is unavailable; the local cloud mutation is not durably queued.");
-  const database = await openQueue();
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(CLOUD_QUEUE_STORE, "readwrite");
-    transaction.objectStore(CLOUD_QUEUE_STORE).put(entry);
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
-  });
-}
-
 async function deleteQueueEntries(ids: string[]) {
   if (typeof indexedDB === "undefined" || !ids.length) return;
   const database = await openQueue();
@@ -923,6 +918,43 @@ export async function retireObsoleteLegacyCloudStateMutation(
   return { marker, remainingCount: after.length };
 }
 
+// Read and write in the same IndexedDB transaction so two tabs cannot replace
+// one another's queue changes between separate read and write operations.
+async function editQueue<T>(userId: string, edit: (store: IDBObjectStore, entries: QueuedCloudMutation[]) => T): Promise<T> {
+  if (typeof indexedDB === "undefined") throw new Error("IndexedDB is unavailable; the local cloud mutation is not durably queued.");
+  const database = await openQueue();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = database.transaction(CLOUD_QUEUE_STORE, "readwrite");
+      const store = transaction.objectStore(CLOUD_QUEUE_STORE);
+      const request = store.index("userId").getAll(userId);
+      let result: T;
+      request.onsuccess = () => { result = edit(store, request.result as QueuedCloudMutation[]); };
+      transaction.oncomplete = () => resolve(result);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    database.close();
+  }
+}
+
+export function reconcileDeliveredQueueEntry(current: QueuedCloudMutation, sent: QueuedCloudMutation, report: CloudImportReport, expected: CloudStateRevisions): QueuedCloudMutation | undefined {
+  if (jsonValueEquals(current, sent)) return undefined;
+  // A different tab may have edited a stale programme. Keep its conflict check.
+  if (!sent.snapshotWriter || current.snapshotWriter !== sent.snapshotWriter) return current;
+  const revisions = { ...current.expectedRevisions };
+  for (const domain of current.stateDomains || []) {
+    const previous = expected[domain];
+    if (previous !== undefined
+      && revisions[domain] === previous
+      && report.appliedStateDomains?.includes(domain)
+      && report.stateRevisions?.[domain] === previous + 1) {
+      revisions[domain] = previous + 1;
+    }
+  }
+  return { ...current, ...(current.expectedRevisions ? { expectedRevisions: revisions } : {}) };
+}
+
 export async function enqueueCloudMutation(
   userId: string,
   input: Partial<Pick<QueuedCloudMutation, "entityType" | "entityId" | "operation" | "stateDomains" | "expectedRevisions" | "stateSnapshot">> = {}
@@ -930,34 +962,36 @@ export async function enqueueCloudMutation(
   const entityType = input.entityType || "cloud-state";
   const entityId = input.entityId || "current";
   const operation = input.operation || "upsert";
-  const existing = (await queueEntries(userId)).find((item) => item.entityType === entityType && item.entityId === entityId);
-  const mutation: QueuedCloudMutation = existing || {
-    id: createClientId(),
-    userId,
-    entityType,
-    entityId,
-    operation,
-    createdAt: new Date().toISOString(),
-    retryCount: 0,
-    nextRetryAt: new Date().toISOString(),
-    schemaVersion: CLOUD_SCHEMA_VERSION
-  };
-  const hasStateIntent = Object.hasOwn(mutation, "stateDomains") || Object.hasOwn(input, "stateDomains");
-  const stateDomains = Array.from(new Set([...(mutation.stateDomains || []), ...(input.stateDomains || [])]));
-  const expectedRevisions = { ...(mutation.expectedRevisions || {}) };
-  for (const domain of input.stateDomains || []) {
-    if (!Object.hasOwn(expectedRevisions, domain)) expectedRevisions[domain] = input.expectedRevisions?.[domain] || 0;
-  }
-  const nextMutation = {
-    ...mutation,
-    operation,
-    ...(hasStateIntent ? { stateDomains, expectedRevisions } : {}),
-    ...(input.stateSnapshot !== undefined ? { stateSnapshot: input.stateSnapshot } : {}),
-    lastError: undefined,
-    nextRetryAt: new Date().toISOString()
-  };
-  await putQueueEntry(nextMutation);
-  return nextMutation;
+  return editQueue(userId, (store, entries) => {
+    const existing = entries.find((item) => item.entityType === entityType && item.entityId === entityId);
+    const mutation: QueuedCloudMutation = existing || {
+      id: createClientId(),
+      userId,
+      entityType,
+      entityId,
+      operation,
+      createdAt: new Date().toISOString(),
+      retryCount: 0,
+      nextRetryAt: new Date().toISOString(),
+      schemaVersion: CLOUD_SCHEMA_VERSION
+    };
+    const hasStateIntent = Object.hasOwn(mutation, "stateDomains") || Object.hasOwn(input, "stateDomains");
+    const stateDomains = Array.from(new Set([...(mutation.stateDomains || []), ...(input.stateDomains || [])]));
+    const expectedRevisions = { ...(mutation.expectedRevisions || {}) };
+    for (const domain of input.stateDomains || []) {
+      if (!Object.hasOwn(expectedRevisions, domain)) expectedRevisions[domain] = input.expectedRevisions?.[domain] || 0;
+    }
+    const nextMutation = {
+      ...mutation,
+      operation,
+      ...(hasStateIntent ? { stateDomains, expectedRevisions } : {}),
+      ...(input.stateSnapshot !== undefined ? { stateSnapshot: input.stateSnapshot, snapshotWriter: snapshotWriter ??= createClientId() } : {}),
+      lastError: undefined,
+      nextRetryAt: new Date().toISOString()
+    };
+    store.put(nextMutation);
+    return nextMutation;
+  });
 }
 
 export async function recoverQueuedStateSnapshot(userId: string): Promise<AppState | undefined> {
@@ -981,7 +1015,9 @@ export async function cloudQueueTelemetry(userId: string): Promise<Pick<CloudSyn
 /** Manual recovery makes retained validation/network errors eligible for one deliberate retry. */
 export async function retryCloudMutations(userId: string) {
   const now = new Date().toISOString();
-  await Promise.all((await queueEntries(userId)).map((entry) => putQueueEntry({ ...entry, nextRetryAt: now, lastError: undefined })));
+  await editQueue(userId, (store, entries) => {
+    for (const entry of entries) store.put({ ...entry, nextRetryAt: now, lastError: undefined });
+  });
 }
 
 /** A queued mutation is a delivery request for the current locally persisted canonical state, not a duplicate data payload. */
@@ -1010,18 +1046,32 @@ export async function processCloudQueue(client: SupabaseClient, userId: string, 
         ? migratePackage2State(JSON.parse(snapshotEntry.stateSnapshot) as Partial<AppState>) as AppState
         : state;
       const report = await syncLocalState(client, userId, syncState, { domains, expectedRevisions });
-      await deleteQueueEntries(due.map((entry) => entry.id));
+      await editQueue(userId, (store, entries) => {
+        for (const sent of due) {
+          const current = entries.find((entry) => entry.id === sent.id);
+          if (!current) continue;
+          const remaining = reconcileDeliveredQueueEntry(current, sent, report, expectedRevisions);
+          if (remaining) store.put(remaining);
+          else store.delete(sent.id);
+        }
+      });
       due.forEach((entry) => syncDiagnostic("acknowledged", entry));
       return { processed: due.length, report, telemetry: await cloudQueueTelemetry(userId) };
     } catch (error) {
       const retryable = isRetryableCloudSyncError(error);
       const message = error instanceof Error ? error.message.slice(0, 160) : "Sync request failed.";
-      await Promise.all(due.map((entry) => putQueueEntry({
-        ...entry,
-        retryCount: entry.retryCount + 1,
-        nextRetryAt: retryable ? new Date(Date.now() + retryDelayMs(entry.retryCount)).toISOString() : new Date("9999-12-31T00:00:00.000Z").toISOString(),
-        lastError: message
-      })));
+      await editQueue(userId, (store, entries) => {
+        for (const entry of due) {
+          const current = entries.find((item) => item.id === entry.id);
+          if (!current || !jsonValueEquals(current, entry)) continue;
+          store.put({
+            ...entry,
+            retryCount: entry.retryCount + 1,
+            nextRetryAt: retryable ? new Date(Date.now() + retryDelayMs(entry.retryCount)).toISOString() : new Date("9999-12-31T00:00:00.000Z").toISOString(),
+            lastError: message
+          });
+        }
+      });
       due.forEach((entry) => syncDiagnostic(retryable ? "retry-scheduled" : "permanent-failure", entry));
       throw error;
     }
