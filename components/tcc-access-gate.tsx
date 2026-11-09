@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import type { AuthChangeEvent } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -9,14 +9,18 @@ type AccessState = "checking" | "owner" | "signed-out" | "denied" | "unavailable
 
 export function TccAccessGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AccessState>("checking");
+  const requestVersion = useRef(0);
   const refresh = useCallback(async () => {
+    const version = ++requestVersion.current;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
     try {
-      const response = await fetch("/api/tcc-owner/status", { cache: "no-store", credentials: "same-origin" });
+      const response = await fetch("/api/tcc-owner/status", { cache: "no-store", credentials: "same-origin", signal: controller.signal });
       const body = await response.json() as { state?: AccessState };
-      setState(body.state === "owner" || body.state === "signed-out" || body.state === "denied" || body.state === "unavailable" ? body.state : "unavailable");
+      if (version === requestVersion.current) setState(body.state === "owner" || body.state === "signed-out" || body.state === "denied" || body.state === "unavailable" ? body.state : "unavailable");
     } catch {
-      setState("unavailable");
-    }
+      if (version === requestVersion.current) setState("unavailable");
+    } finally { clearTimeout(timeout); }
   }, []);
 
   useEffect(() => {
@@ -44,6 +48,7 @@ export function TccAccessGate({ children }: { children: ReactNode }) {
             {state === "denied" ? "This private TCC instance is not available for this account." : "This private TCC instance is unavailable."}
           </p>
         )}
+        {state === "unavailable" ? <button type="button" onClick={() => { setState("checking"); void refresh(); }} className="tcc-focus mt-4 min-h-11 rounded-md bg-moss px-4 font-bold text-night">Try again</button> : null}
       </section>
     </main>
   );
