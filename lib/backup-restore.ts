@@ -46,6 +46,7 @@ function validateCandidate(value: Record<string, unknown>): string[] {
       for (const exercise of template.exercises) {
         if (!isRecord(exercise)) continue;
         if (exercise.effectiveFromDate !== undefined && (typeof exercise.effectiveFromDate !== "string" || !validExerciseDate(exercise.effectiveFromDate))) errors.push("An exercise has an invalid first workout date.");
+        if (exercise.effectiveUntilDate !== undefined && (typeof exercise.effectiveUntilDate !== "string" || !validExerciseDate(exercise.effectiveUntilDate) || (typeof exercise.effectiveFromDate === "string" && exercise.effectiveUntilDate < exercise.effectiveFromDate))) errors.push("An exercise has an invalid last workout date.");
         if (exercise.prescriptionKind !== undefined && (exercise.prescriptionKind !== "duration" || exercise.type !== "cardio" || typeof exercise.targetDurationMinutes !== "number" || !Number.isFinite(exercise.targetDurationMinutes) || exercise.targetDurationMinutes <= 0 || exercise.targetWeightKg !== 0 || exercise.loadProgression !== false)) errors.push("A timed exercise has an invalid duration or load prescription.");
       }
     }

@@ -61,3 +61,26 @@ for(const candidate of [timedHydrated,timedBackup.normalized]) for(const status 
  assert.equal(result.status,status);assert.equal(result.targetDurationMinutes,20);assert.equal(result.attemptedWeightKg,undefined);assert.equal(result.completedWeightKg,undefined);
 }
 console.log('Timed treadmill, forward dates, all four Gym days, Home, historical completion, Done/Fail, hydration, Cloud payload and backup tests passed');
+
+const replacementDays = workoutDayDrafts(programme);
+const tuesday = replacementDays.find(day => day.day === 'tuesday');
+const originalStrength = tuesday.exercises[0];
+tuesday.exercises[0] = exerciseFromDraft({ ...exerciseDraft(originalStrength), effectiveUntilDate: '2028-02-01' });
+assert.deepEqual(tuesday.exercises[0], { ...originalStrength.source, effectiveUntilDate: '2028-02-01' });
+tuesday.exercises.push({
+  ...exerciseFromCatalogue('shoulder-press', 'qa-replacement-press', tuesday.equipmentProfileId),
+  targetWeightKg: 90,
+  effectiveFromDate: '2028-02-02'
+});
+const replacement = saveProgrammeWizard(state, programmeDraft(programme), replacementDays, 'edit', programme, programme.id, '2028-02-02T10:00:00Z');
+assert.notEqual(replacement, state);
+assert.deepEqual(replacement.sessions, state.sessions);
+assert.deepEqual(replacement.progression, state.progression);
+assert.deepEqual(evaluateWorkoutIntegrity(replacement, '2028-02-03'), evaluateWorkoutIntegrity(state, '2028-02-03'));
+assert.equal(resolveEffectiveWorkoutForDate(replacement, '2028-02-01').template.exercises[0].id, tuesday.exercises[0].id);
+assert.deepEqual(resolveEffectiveWorkoutForDate(replacement, '2028-02-08').template.exercises.map(exercise => exercise.id), ['qa-replacement-press']);
+const replacementBackup = prepareBackupRestore(JSON.stringify(canonicalBackupExport(replacement)), v => ({ ...v, ...migratePackage2State(v) }));
+assert.equal(replacementBackup.ok, true);
+assert.equal(replacementBackup.normalized.programmes.at(-1).templates.find(t => t.day === 'tuesday').exercises[0].effectiveUntilDate, '2028-02-01');
+tuesday.exercises[0].effectiveUntilDate = '2028-01-31';
+assert.ok(validateProgrammeWizard(state, programmeDraft(programme), replacementDays, programme).errors.some(error => error.includes('which recorded workouts include')));
