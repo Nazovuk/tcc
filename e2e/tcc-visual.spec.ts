@@ -22,6 +22,7 @@ test.describe("TCC visual regression", () => {
     await installBrowserFixture(page);
     await page.goto("/");
     await page.getByRole("button", { name: "Progress", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Progress", exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot("progress-desktop.png", { fullPage: true });
 
     await page.getByRole("tab", { name: "Body" }).click();

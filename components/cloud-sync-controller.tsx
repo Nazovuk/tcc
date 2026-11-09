@@ -110,6 +110,7 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     const id = userId.current;
     if (!client || !id || !ready.current) return;
     const refreshMutationVersion = localMutationVersion.current;
+    const refreshState = latestState.current;
     let pendingWorkoutResult = false;
     try { pendingWorkoutResult = Boolean(window.localStorage.getItem(appStateStorageKeys.pendingWorkoutResult)); } catch { /* IndexedDB recovery remains available */ }
     if (mode !== "commit" && (unacknowledgedWorkoutResult.current || pendingWorkoutResult)) return;
@@ -121,7 +122,10 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
     try {
       const snapshot = await fetchCloudState(client, id);
       if (snapshot.state?.migration_status !== "complete") return;
-      if (mode !== "commit" && (unacknowledgedWorkoutResult.current || localMutationVersion.current !== refreshMutationVersion)) return;
+      const remaining = await cloudQueueTelemetry(id);
+      if (remaining.pendingCount || userId.current !== id || latestState.current !== refreshState
+        || localMutationVersion.current !== refreshMutationVersion
+        || (mode !== "commit" && unacknowledgedWorkoutResult.current)) return;
       const hydrated = hydrateCloudState(latestState.current, snapshot);
       if (mode === "commit") {
         const expected = pendingCriticalState.current;
@@ -165,7 +169,12 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       if (forceRetry) await retryCloudMutations(id);
       const result = await processCloudQueue(client, id, latestState.current);
       const syncedAt = result.report?.completedAt;
-      if (result.processed) await refresh(criticalQueueEnqueued.current ? "commit" : "background");
+      if (result.processed && result.telemetry.pendingCount && !result.telemetry.retryAt) {
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => { void flush(); }, 150);
+      } else if (result.processed) {
+        await refresh(criticalQueueEnqueued.current ? "commit" : "background");
+      }
       const conflict = result.report?.conflicts[0];
       await telemetry(id, {
         state: conflict ? "attention" : result.telemetry.pendingCount ? "pending" : "synced",
