@@ -56,12 +56,13 @@ This document is the canonical source of truth for stable TCC product semantics.
 - Programme-only import is additive, requires a current backup before confirmation, rejects ID collisions, reuses equipment profiles without replacing stored configuration, and preserves the active programme unless creating the first programme. It never imports runtime/history domains.
 - A completed countdown reaching zero is expected. It does not delete, archive or deactivate the programme or its history.
 
-## Timed Cardio and Forward Exercise Additions
+## Timed Cardio and Dated Exercise Changes
 
 - Explicit timed cardio uses a positive minute target, displayed as Duration rather than repetitions, sets or external weight. Existing legacy prescriptions retain their established interpretation.
 - Timed Done means the prescribed duration was completed; Fail means it was not. New results retain the prescribed minute target without inventing performed minutes or measured kilograms. Timed outcomes do not drive strength load progression or automatic strength deload decisions.
 - An exercise addition may have a date-only first workout boundary. Workout rendering, completion and integrity use the exercise set applicable on the session's physical date, including rescheduled occurrences. Undated existing exercises remain unchanged.
 - A new addition to a template with recorded sessions must start after those recorded sessions. Existing recorded exercise boundaries cannot be changed. No restoration fabricates past results, reclassifies completed sessions or changes historical Consistency denominators.
+- A last workout date is inclusive. Use it to end an exercise for future workouts while retaining its prescription, progression and results for history. The editor rejects a boundary change that would alter a recorded session’s expected exercises. A replacement is a separate exercise with its own identity and first workout date.
 - A treadmill-finisher amendment appends its explicitly confirmed duration to selected Gym templates without changing their existing exercises or adding mandatory cardio to Home. It is an explicit programme amendment, never a seed overwrite.
 
 ## Equipment and Load Display
