@@ -10,13 +10,16 @@ process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY='sb_publishable_synthetic';
 let mode='owner',observedSignal,lateResolve,userCalls=0,claimsCalls=0;
 const load=Module._load;
 Module._load=function(name,parent,main){
- if(name==='next/headers')return {cookies:async()=>({getAll:()=>[],set:()=>{}})};
+ if(name==='next/headers')return {cookies:async()=>{const jar=new Map();return {getAll:()=>Array.from(jar,([name,value])=>({name,value})),set:(name,value)=>{jar.set(name,value);}};}};
  if(name==='@supabase/ssr')return {createServerClient:(_url,_key,options)=>({auth:{
   getUser:async()=>{userCalls++;
+   if(mode==='throw')throw new Error('synthetic provider failure');
    if(mode==='hang') {options.cookies.setAll([{name:'synthetic-session',value:'',options:{maxAge:0}}]);return new Promise(resolve=>{lateResolve=resolve;});}
    if(mode==='transport')return {data:{user:null},error:{name:'AuthRetryableFetchError',status:0}};
    if(mode==='signed-out')return {data:{user:null},error:{name:'AuthSessionMissingError',status:400}};
    options.cookies.setAll([{name:'synthetic-session',value:'refreshed',options:{path:'/'}}]);
+   assert.equal(options.cookies.getAll().find(cookie=>cookie.name==='synthetic-session').value,'refreshed','SDK reads staged refresh within its own operation');
+   options.cookies.setAll([{name:'synthetic-second-chunk',value:'second',options:{path:'/'}}]);
    return {data:{user:{id:mode==='denied'?'22222222-2222-4222-8222-222222222222':owner}},error:null};
   },getClaims:async()=>{claimsCalls++;if(mode==='claims-hang')return new Promise(()=>{});return {data:{claims:{}},error:null};}
  }})};
@@ -36,6 +39,7 @@ function request(){return new NextRequest('https://tcc.example.test/',{headers:{
  incoming.abort();assert.equal(delivered.aborted,true);global.fetch=realFetch;
  const healthy=await refreshSupabaseSession(request(),50);
  assert.equal(healthy.status,200);assert.match(healthy.headers.get('set-cookie'),/refreshed/);
+ assert.match(healthy.headers.get('set-cookie'),/synthetic-second-chunk=second/,'All SDK refresh batches reach the response');
  assert.equal(userCalls,1);assert.equal(claimsCalls,0,'Root verifies the owner once, without a redundant claims call');
  mode='denied';assert.match((await refreshSupabaseSession(request(),50)).headers.get('x-middleware-rewrite'),/reason=denied/);
  mode='signed-out';assert.equal((await refreshSupabaseSession(request(),50)).status,200,'Existing local-first signed-out mode remains available');
@@ -52,6 +56,7 @@ function request(){return new NextRequest('https://tcc.example.test/',{headers:{
  assert.equal((await refreshSupabaseSession(apiRequest,10)).headers.get('x-middleware-next'),'1');
  assert.equal(apiRequest.cookies.get('synthetic-session').value,'existing');
  mode='hang';assert.deepEqual(await resolveTccOwnerAccess(10),{ok:false,reason:'auth-unavailable'});
+ mode='throw';assert.deepEqual(await resolveTccOwnerAccess(50),{ok:false,reason:'auth-unavailable'},'Uncertain provider failure cannot become signed-out local access');
  mode='signed-out';assert.deepEqual(await resolveTccOwnerAccess(50),{ok:false,reason:'not-authenticated'});
  mode='owner';assert.deepEqual(await resolveTccOwnerAccess(50),{ok:true,user:{id:owner}});
  mode='denied';assert.deepEqual(await resolveTccOwnerAccess(50),{ok:false,reason:'not-owner'});

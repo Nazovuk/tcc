@@ -179,6 +179,19 @@ const dailyHealth = {
 };
 
 export async function installBrowserFixture(page: Page, state: unknown = establishedState, options: { preserveStateOnReload?: boolean; accessState?: "owner" | "signed-out" | "denied" | "unavailable" } = {}) {
+  // Synthetic client sessions are not valid server credentials. Keep them in
+  // the browser for presentation/Cloud fixtures without sending them to SSR.
+  // Server identity enforcement is exercised separately by auth-startup tests.
+  await page.route(/^http:\/\/127\.0\.0\.1:\d+\/$/, async route => {
+    const headers = await route.request().allHeaders();
+    const cookies = (headers.cookie || "").split(";").filter(cookie => cookie.trim());
+    const remaining = cookies.filter(cookie => cookie.trim().split("=", 1)[0] !== syntheticSupabaseAuthStorageKey);
+    if (remaining.length === cookies.length) return route.continue();
+    // Chromium ignores Cookie overrides in route.continue; API-side fetch
+    // honours the fixture headers while leaving the browser cookie intact.
+    const response = await route.fetch({ headers: { ...headers, cookie: remaining.join(";") } });
+    return route.fulfill({ response });
+  });
   const accessState = options.accessState || "owner";
   await page.route("**/api/tcc-owner/status", (route) => route.fulfill({ status: accessState === "denied" ? 403 : accessState === "unavailable" ? 503 : 200, contentType: "application/json", body: JSON.stringify({ state: accessState }) }));
   await page.addInitScript(({ storageKey, storedState, providerStatus, preserveStateOnReload }) => {

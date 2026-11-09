@@ -3,7 +3,8 @@ import "server-only";
 import type { User } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { authorizeTccOwnerId, configuredTccOwnerId } from "@/lib/tcc-owner-policy";
-import { AuthUnavailableError, authServiceUnavailable, withAuthDeadline } from "@/lib/auth-deadline";
+import { authServiceUnavailable, withAuthDeadline } from "@/lib/auth-deadline";
+import { getSupabaseCapability } from "@/lib/supabase/config";
 
 export type TccOwner = Pick<User, "id">;
 export type TccOwnerAccess =
@@ -30,6 +31,7 @@ export function tccOwnerDeniedResponse(reason: Exclude<TccOwnerAccess, { ok: tru
 }
 
 export async function resolveTccOwnerAccess(timeoutMs?: number): Promise<TccOwnerAccess> {
+  if (!getSupabaseCapability().configured) return { ok: false, reason: "not-authenticated" };
   try {
     const { data, error } = await withAuthDeadline(async (signal) => (await createSupabaseServerClient(signal)).auth.getUser(), timeoutMs);
     if (error && authServiceUnavailable(error)) return { ok: false, reason: "auth-unavailable" };
@@ -37,8 +39,8 @@ export async function resolveTccOwnerAccess(timeoutMs?: number): Promise<TccOwne
     if (!configuredTccOwnerId()) return { ok: false, reason: "owner-not-configured" };
     const decision = authorizeTccOwnerId(data.user.id);
     return decision.allowed ? { ok: true, user: { id: data.user.id } } : { ok: false, reason: decision.reason };
-  } catch (error) {
-    return { ok: false, reason: error instanceof AuthUnavailableError ? "auth-unavailable" : "not-authenticated" };
+  } catch {
+    return { ok: false, reason: "auth-unavailable" };
   }
 }
 
