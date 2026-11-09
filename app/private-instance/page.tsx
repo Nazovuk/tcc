@@ -12,6 +12,7 @@ export default async function PrivateInstancePage({ searchParams }: { searchPara
         <p role="alert" className="mt-2 text-sm text-white/70">
           {reason === "denied" ? "This private TCC instance is not available for this account." : "This private TCC instance is unavailable."}
         </p>
+        {reason !== "denied" ? <a href="/" className="tcc-focus mt-4 inline-flex min-h-11 items-center rounded-md bg-moss px-4 font-bold text-night">Try again</a> : null}
       </section>
     </main>
   );

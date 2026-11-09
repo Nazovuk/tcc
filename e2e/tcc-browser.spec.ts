@@ -1418,10 +1418,6 @@ test.describe("TCC browser smoke and responsive quality", () => {
   });
 
   test("TCC Account resolves remote, local, initials, and generic avatar fallbacks", async ({ page }) => {
-    // The avatar matrix exercises browser cookie metadata, not server auth.
-    // Keep its synthetic cookie in the browser but do not send it to SSR, where
-    // the deliberately nonexistent provider can stall every document navigation.
-    await page.route(/^http:\/\/127\.0\.0\.1:\d+\/$/, route => route.continue({ headers: { ...route.request().headers(), cookie: "" } }));
     await page.route("https://synthetic.supabase.test/**", (route) => route.fulfill({ contentType: "application/json", body: "{}" }));
     await page.route("https://invalid-avatar.example/avatar.png", (route) => route.abort());
     await page.route("https://valid-avatar.example/avatar.png", (route) => route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") }));
