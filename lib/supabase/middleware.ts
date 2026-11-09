@@ -22,19 +22,21 @@ export async function refreshSupabaseSession(request: NextRequest, timeoutMs?: n
     // transport failure must not clear the browser's existing session.
     return await withAuthDeadline(async (signal) => {
       let response = NextResponse.next({ request });
-      let applyCookies = () => {};
+      const cookieJar = new Map(request.cookies.getAll().map(({ name, value }) => [name, value]));
+      const requestCookieUpdates: Array<() => void> = [];
+      const responseCookieUpdates: Array<() => void> = [];
       const supabase = createServerClient(capability.url, capability.publishableKey, {
         global: { fetch: authFetch(signal) },
         cookies: {
           getAll() {
-            return request.cookies.getAll();
+            return Array.from(cookieJar, ([name, value]) => ({ name, value }));
           },
           setAll(cookiesToSet) {
-            applyCookies = () => {
-              cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-              response = NextResponse.next({ request });
-              cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
-            };
+            cookiesToSet.forEach(({ name, value, options }) => {
+              cookieJar.set(name, value);
+              requestCookieUpdates.push(() => { request.cookies.set(name, value); });
+              responseCookieUpdates.push(() => { response.cookies.set(name, value, options); });
+            });
           }
         }
       });
@@ -48,7 +50,9 @@ export async function refreshSupabaseSession(request: NextRequest, timeoutMs?: n
         if (error && authServiceUnavailable(error)) throw new AuthUnavailableError();
       }
       if (signal.aborted) throw new AuthUnavailableError();
-      applyCookies();
+      requestCookieUpdates.forEach(apply => apply());
+      response = NextResponse.next({ request });
+      responseCookieUpdates.forEach(apply => apply());
       return response;
     }, timeoutMs);
   } catch {
