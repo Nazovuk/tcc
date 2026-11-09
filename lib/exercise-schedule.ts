@@ -8,6 +8,9 @@ export function validExerciseDate(value: string): boolean {
 
 /** Undated legacy prescriptions remain unchanged. Additions cannot rewrite earlier expectations. */
 export function workoutTemplateOnDate(template: WorkoutTemplate, date: string): WorkoutTemplate {
-  const exercises = template.exercises.filter((exercise) => !exercise.effectiveFromDate || !validExerciseDate(exercise.effectiveFromDate) || date >= exercise.effectiveFromDate);
+  const exercises = template.exercises.filter(({ effectiveFromDate, effectiveUntilDate }) =>
+    (!effectiveFromDate || !validExerciseDate(effectiveFromDate) || date >= effectiveFromDate)
+    && (!effectiveUntilDate || !validExerciseDate(effectiveUntilDate) || date <= effectiveUntilDate)
+  );
   return exercises.length === template.exercises.length ? template : { ...template, exercises };
 }

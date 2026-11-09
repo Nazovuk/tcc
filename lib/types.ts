@@ -82,6 +82,8 @@ export interface Exercise {
   targetDurationMinutes?: number;
   /** Date-only boundary for an addition; earlier workouts retain their previous exercise set. */
   effectiveFromDate?: string;
+  /** Inclusive last workout date; later sessions no longer expect this movement. */
+  effectiveUntilDate?: string;
   historyIdentity?: "instance";
   loadKind?: "bodyweight" | "mobility" | "band";
   calibrationRequired?: boolean;
