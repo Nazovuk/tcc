@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { request, type Page } from "@playwright/test";
 import type { AppState } from "@/lib/types";
 
 export const appStateStorageKey = "tcc-state-v1";
@@ -183,14 +183,18 @@ export async function installBrowserFixture(page: Page, state: unknown = establi
   // the browser for presentation/Cloud fixtures without sending them to SSR.
   // Server identity enforcement is exercised separately by auth-startup tests.
   await page.route(/^http:\/\/127\.0\.0\.1:\d+\/$/, async route => {
+    // WebKit omits Cookie from intercepted headers; Chromium ignores Cookie
+    // overrides on continue(). Use a separate, cookie-free API context for
+    // this synthetic document only, never the browser's authenticated jar.
     const headers = await route.request().allHeaders();
-    const cookies = (headers.cookie || "").split(";").filter(cookie => cookie.trim());
-    const remaining = cookies.filter(cookie => cookie.trim().split("=", 1)[0] !== syntheticSupabaseAuthStorageKey);
-    if (remaining.length === cookies.length) return route.continue();
-    // Chromium ignores Cookie overrides in route.continue; API-side fetch
-    // honours the fixture headers while leaving the browser cookie intact.
-    const response = await route.fetch({ headers: { ...headers, cookie: remaining.join(";") } });
-    return route.fulfill({ response });
+    delete headers.cookie;
+    const documentRequest = await request.newContext({ extraHTTPHeaders: headers });
+    try {
+      const response = await documentRequest.get(route.request().url());
+      await route.fulfill({ response });
+    } finally {
+      await documentRequest.dispose();
+    }
   });
   const accessState = options.accessState || "owner";
   await page.route("**/api/tcc-owner/status", (route) => route.fulfill({ status: accessState === "denied" ? 403 : accessState === "unavailable" ? 503 : 200, contentType: "application/json", body: JSON.stringify({ state: accessState }) }));
