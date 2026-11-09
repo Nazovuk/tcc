@@ -251,3 +251,42 @@ test("rapid Done and Fail input creates one result and one progression outcome",
   }, appStateStorageKey);
   expect(outcome).toEqual({ status: "done", outcomeCount: 1 });
 });
+
+test("Cloud Sync shows progress and the result of a manual load on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const state = twoExerciseState();
+  await installBrowserFixture(page, state, { preserveStateOnReload: true });
+  await installSyntheticCloud(page, state);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Open Cloud Sync details" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cloud Sync" });
+  const load = dialog.getByRole("button", { name: "Load cloud" });
+  await expect(load).toBeEnabled();
+
+  let release!: () => void;
+  const response = new Promise<void>(resolve => { release = resolve; });
+  await page.route("https://synthetic.supabase.test/rest/v1/cloud_user_state?*", async route => {
+    if (new URL(route.request().url()).searchParams.has("user_id")) await response;
+    await route.fallback();
+  });
+
+  await load.click();
+  try {
+    await expect(dialog.getByRole("button", { name: "Loading…" })).toBeDisabled();
+    await expect(dialog.getByText("Loading cloud data…", { exact: true })).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(dialog.getByText("Cloud data loaded on this device.", { exact: true })).toBeVisible();
+  await expect(load).toBeEnabled();
+
+  await dialog.getByRole("button", { name: "Sync now" }).click();
+  await expect(dialog.getByText("No device changes to sync.", { exact: true })).toBeVisible();
+
+  await page.route("https://synthetic.supabase.test/rest/v1/cloud_user_state?*", route =>
+    route.fulfill({ status: 403, json: { message: "Synthetic cloud error" } })
+  );
+  await load.click();
+  await expect(dialog.getByText("Couldn’t load cloud data. Try again.", { exact: true })).toBeVisible();
+});

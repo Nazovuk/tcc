@@ -35,7 +35,15 @@ const FRESHNESS_KEY = "tcc-cloud-last-refresh-v1";
 const REFRESH_INTERVAL_MS = 5 * 60_000;
 const COMMIT_READBACK_DELAYS_MS = [1_500, 3_000, 6_000, 12_000, 30_000] as const;
 
-type CloudCommand = "sync" | "load" | "refresh";
+export type CloudCommand = "sync" | "load" | "refresh";
+export type CloudCommandRequest = {
+  command: CloudCommand;
+  respond: (result: Promise<string>) => void;
+};
+
+const cloudNotReady = "Cloud Sync is getting ready. Try again in a moment.";
+const cloudPending = "Device changes are pending. Use Sync now before loading cloud data.";
+const cloudChanged = "Device data changed during the load. Try again.";
 
 function containsWorkoutHistory(candidate: AppState, expected: AppState) {
   return expected.sessions.every((expectedSession) => {
@@ -108,24 +116,22 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
   const refresh = useCallback(async (mode: "load" | "background" | "commit" = "background") => {
     const client = createSupabaseBrowserClient();
     const id = userId.current;
-    if (!client || !id || !ready.current) return;
+    if (!client || !id || !ready.current) return cloudNotReady;
     const refreshMutationVersion = localMutationVersion.current;
     const refreshState = latestState.current;
     let pendingWorkoutResult = false;
     try { pendingWorkoutResult = Boolean(window.localStorage.getItem(appStateStorageKeys.pendingWorkoutResult)); } catch { /* IndexedDB recovery remains available */ }
-    if (mode !== "commit" && (unacknowledgedWorkoutResult.current || pendingWorkoutResult)) return;
-    const queue = await cloudQueueTelemetry(id);
-    if (queue.pendingCount) {
-      if (mode === "load") await telemetry(id, { state: "attention", lastError: "Sync pending changes before loading cloud data." });
-      return;
-    }
+    if (mode !== "commit" && (unacknowledgedWorkoutResult.current || pendingWorkoutResult)) return cloudPending;
     try {
+      if (!navigator.onLine) return "You’re offline. Connect to load cloud data.";
+      const queue = await cloudQueueTelemetry(id);
+      if (queue.pendingCount) return cloudPending;
       const snapshot = await fetchCloudState(client, id);
-      if (snapshot.state?.migration_status !== "complete") return;
+      if (snapshot.state?.migration_status !== "complete") return "No cloud backup is available to load.";
       const remaining = await cloudQueueTelemetry(id);
       if (remaining.pendingCount || userId.current !== id || latestState.current !== refreshState
         || localMutationVersion.current !== refreshMutationVersion
-        || (mode !== "commit" && unacknowledgedWorkoutResult.current)) return;
+        || (mode !== "commit" && unacknowledgedWorkoutResult.current)) return cloudChanged;
       const hydrated = hydrateCloudState(latestState.current, snapshot);
       if (mode === "commit") {
         const expected = pendingCriticalState.current;
@@ -147,22 +153,26 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       try { owner = window.localStorage.getItem(OWNER_KEY); } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); }
       if (mode === "load" || owner === id) {
         hydrateWithoutQueue(snapshot);
+      } else {
+        return "Use Load cloud to load the cloud data for this account.";
       }
       const refreshedAt = new Date().toISOString();
       try { window.localStorage.setItem(FRESHNESS_KEY, refreshedAt); } catch { publishPersistenceDurability("degraded", "Local storage is unavailable."); }
       await telemetry(id, { state: "synced", lastCloudRefreshAt: refreshedAt });
+      return "Cloud data loaded on this device.";
     } catch (error) {
       await telemetry(id, { state: "error", lastError: error instanceof Error ? error.message.slice(0, 160) : "Cloud refresh failed." });
+      return "Couldn’t load cloud data. Try again.";
     }
   }, [hydrateWithoutQueue, telemetry]);
 
   const flush = useCallback(async (forceRetry = false) => {
     const client = createSupabaseBrowserClient();
     const id = userId.current;
-    if (!client || !id || !ready.current) return;
+    if (!client || !id || !ready.current) return cloudNotReady;
     if (!navigator.onLine) {
       await telemetry(id, { state: "offline" });
-      return;
+      return "You’re offline. Connect to sync.";
     }
     await telemetry(id, { state: "syncing" });
     try {
@@ -186,10 +196,14 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
         } : {})
       });
       publishPersistenceDurability(result.telemetry.pendingCount || criticalQueueEnqueued.current ? "queued" : "saved");
+      if (conflict) return "Cloud kept a newer change from another device. Review your data before editing.";
+      if (result.telemetry.pendingCount || criticalQueueEnqueued.current) return "Changes are still waiting to sync.";
+      return result.processed ? "Changes synced." : "No device changes to sync.";
     } catch (error) {
       await telemetry(id, { state: "error", lastError: error instanceof Error ? error.message.slice(0, 160) : "Cloud sync failed." });
       const queue = await cloudQueueTelemetry(id).catch(() => ({ pendingCount: 0, failedCount: 0, retryAt: undefined }));
       if (queue.pendingCount) publishPersistenceDurability("queued");
+      return "Couldn’t sync device changes. Try again.";
     }
   }, [refresh, telemetry]);
 
@@ -368,11 +382,13 @@ export function CloudSyncController({ state, onHydrate, onAccountIsolation }: { 
       void flush();
     };
     const onCommand = (event: Event) => {
-      if (!resumeOrBootstrap()) return;
-      const command = (event as CustomEvent<CloudCommand>).detail;
-      if (command === "load") void refresh("load");
-      else if (command === "refresh") void refresh("background");
-      else void flush(true);
+      const { command, respond } = (event as CustomEvent<CloudCommandRequest>).detail;
+      if (!resumeOrBootstrap()) {
+        respond(Promise.resolve(cloudNotReady));
+        return;
+      }
+      respond((command === "sync" ? flush(true) : refresh(command === "load" ? "load" : "background"))
+        .then(message => message ?? cloudNotReady));
     };
     window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVisibility);
