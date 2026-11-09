@@ -27,10 +27,10 @@ assert.match(controller, /if \(bootstrapping\.current\) return/, "a retry cannot
 assert.match(controller, /if \(!ready\.current\) \{[\s\S]*bootstrap\.current\?\.\(\)/, "connectivity and manual recovery restart a failed bootstrap before queue processing");
 assert.match(controller, /const onOnline = \(\) => \{[\s\S]*resumeOrBootstrap\(\)/, "returning online retries bootstrap instead of silently stopping at the ready guard");
 assert.match(controller, /const onVisibility = \(\) => \{[\s\S]*if \(!resumeOrBootstrap\(\)\) return/, "foreground recovery retries a failed bootstrap");
-assert.match(controller, /const onCommand = \(event: Event\) => \{[\s\S]*if \(!resumeOrBootstrap\(\)\) return/, "the Settings retry command restarts a failed bootstrap");
+assert.match(controller, /const onCommand = \(event: Event\) => \{[\s\S]*if \(!resumeOrBootstrap\(\)\) \{\s*respond\(Promise.resolve\(cloudNotReady\)\);\s*return/, "the Settings retry command restarts a failed bootstrap");
 assert.match(controller, /document\.addEventListener\("visibilitychange"/, "foregrounding performs controlled freshness work");
 assert.match(controller, /REFRESH_INTERVAL_MS = 5 \* 60_000/, "background refresh has a bounded five-minute freshness interval rather than polling");
-assert.match(controller, /Sync pending changes before loading cloud data/, "manual load refuses to overwrite pending local changes");
+assert.match(controller, /if \(queue.pendingCount\) return cloudPending/, "manual load refuses to overwrite pending local changes");
 assert.match(controller, /OWNER_KEY/, "hydrated cache ownership is tracked per signed-in account");
 assert.match(controller, /onAccountIsolation\(\)/, "a second account cannot retain another account's in-memory cache");
 assert.match(controller, /decideCloudBootstrap/, "bootstrap explicitly decides between cloud hydration, pending-local preservation and account isolation");
