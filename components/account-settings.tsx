@@ -8,7 +8,7 @@ import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { TccBadge, TccNotice } from "@/components/tcc-ui";
 import { AccountAvatar } from "@/components/account-avatar";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { cloudSyncEvents } from "@/components/cloud-sync-controller";
+import { cloudSyncEvents, type CloudCommand, type CloudCommandRequest } from "@/components/cloud-sync-controller";
 import { GoogleHealthSettingsPanel } from "@/components/google-health-settings";
 import { getSupabaseCapability } from "@/lib/supabase/config";
 import type { AuthViewState } from "@/lib/auth";
@@ -306,8 +306,24 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
     return () => window.removeEventListener(cloudSyncEvents.telemetry, receiveTelemetry);
   }, []);
 
-  function command(command: "sync" | "load" | "refresh") {
-    window.dispatchEvent(new CustomEvent(cloudSyncEvents.command, { detail: command }));
+  const [pendingCommand, setPendingCommand] = useState<CloudCommand | null>(null);
+  const [commandResult, setCommandResult] = useState("");
+
+  async function command(command: CloudCommand) {
+    if (pendingCommand) return;
+    setPendingCommand(command);
+    setCommandResult("");
+    let response: Promise<string> | undefined;
+    window.dispatchEvent(new CustomEvent<CloudCommandRequest>(cloudSyncEvents.command, {
+      detail: { command, respond: result => { response = result; } }
+    }));
+    try {
+      setCommandResult(await (response ?? "Cloud Sync is unavailable. Reopen TCC and try again."));
+    } catch {
+      setCommandResult("Cloud Sync couldn’t complete the request. Try again.");
+    } finally {
+      setPendingCommand(null);
+    }
   }
 
   async function migrateOrSync() {
@@ -360,11 +376,11 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
     {status === "synced" ? <>
       <p className="font-semibold text-aqua">Cloud synchronisation: Active</p>
       <p className="text-white/65">Cloud data is available for this account. This device retains a local offline cache.</p>
-      <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => command("load")} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><RefreshCcw size={15} /> Load cloud</button><button type="button" onClick={() => command("sync")} disabled={working} className="flex h-10 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><RefreshCcw size={15} /> Sync now</button></div>
+      <div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => command("load")} disabled={working || pendingCommand !== null} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] px-2 font-bold text-white disabled:opacity-60"><RefreshCcw size={15} aria-hidden="true" /> {pendingCommand === "load" ? "Loading…" : "Load cloud"}</button><button type="button" onClick={() => command("sync")} disabled={working || pendingCommand !== null} className="flex min-h-11 items-center justify-center gap-2 rounded-md bg-aqua px-2 font-bold text-night disabled:opacity-60"><RefreshCcw size={15} aria-hidden="true" /> {pendingCommand === "sync" ? "Syncing…" : "Sync now"}</button></div>
     </> : status === "sync-error" ? <>
       <p className="font-semibold text-ember">Cloud synchronisation: Connection problem</p>
       <p className="text-white/65">Cloud data could not be checked. Your current device data is unchanged.</p>
-      <button type="button" onClick={() => command("refresh")} disabled={working} className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><RefreshCcw size={15} /> Retry cloud sync</button>
+      <button type="button" onClick={() => command("refresh")} disabled={working || pendingCommand !== null} className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><RefreshCcw size={15} /> Retry cloud sync</button>
     </> : status === "offline-cached" ? <>
       <p className="font-semibold text-white">Cloud synchronisation: Offline</p>
       <p className="text-white/65">Cloud Sync is paused. Your current device data remains available and unchanged.</p>
@@ -382,6 +398,7 @@ function CloudMigrationPanel({ user, state, onHydrate, onExportBackup }: { user:
     </>}
     {report && <p className="text-white/60">Imported {report.sessions} sessions, {report.exerciseResults} results, and {report.bodyMeasurements} measurements. Skipped duplicates: {report.skippedDuplicates}. Invalid: {report.invalidRecords}.</p>}
     {status === "synced" && telemetry && <div className="space-y-1 rounded-md bg-white/[0.05] p-2 text-white/60"><p>Offline cache: available</p><p>{telemetry.state === "offline" ? "Sync paused while offline." : telemetry.state === "syncing" ? "Synchronising changes..." : telemetry.pendingCount ? `${telemetry.pendingCount} pending change${telemetry.pendingCount === 1 ? "" : "s"}.` : telemetry.lastSuccessfulSyncAt ? `Last synced: ${new Date(telemetry.lastSuccessfulSyncAt).toLocaleString()}` : "Changes sync automatically when available."}</p>{telemetry.failedCount > 0 && <p className="text-ember">{telemetry.failedCount} change${telemetry.failedCount === 1 ? "" : "s"} need attention. {telemetry.lastError || "Try Sync now."}</p>}</div>}
+    <p role="status" className="text-white/80">{pendingCommand ? (pendingCommand === "sync" ? "Syncing device changes…" : "Loading cloud data…") : commandResult}</p>
     {message && <p role="status" className="text-white/70">{message}</p>}
   </div>;
 }
