@@ -3,11 +3,12 @@ import "server-only";
 import type { User } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { authorizeTccOwnerId, configuredTccOwnerId } from "@/lib/tcc-owner-policy";
+import { AuthUnavailableError, authServiceUnavailable, withAuthDeadline } from "@/lib/auth-deadline";
 
 export type TccOwner = Pick<User, "id">;
 export type TccOwnerAccess =
   | { ok: true; user: TccOwner }
-  | { ok: false; reason: "not-authenticated" | "owner-not-configured" | "not-owner" };
+  | { ok: false; reason: "not-authenticated" | "owner-not-configured" | "not-owner" | "auth-unavailable" };
 
 export function tccOwnerDeniedResponse(reason: Exclude<TccOwnerAccess, { ok: true }>['reason']): Response {
   if (reason === "not-authenticated") {
@@ -16,7 +17,7 @@ export function tccOwnerDeniedResponse(reason: Exclude<TccOwnerAccess, { ok: tru
       { status: 401, headers: { "cache-control": "no-store" } }
     );
   }
-  if (reason === "owner-not-configured") {
+  if (reason === "owner-not-configured" || reason === "auth-unavailable") {
     return Response.json(
       { ok: false, code: reason, message: "This private TCC instance is unavailable." },
       { status: 503, headers: { "cache-control": "no-store" } }
@@ -28,15 +29,16 @@ export function tccOwnerDeniedResponse(reason: Exclude<TccOwnerAccess, { ok: tru
   );
 }
 
-export async function resolveTccOwnerAccess(): Promise<TccOwnerAccess> {
+export async function resolveTccOwnerAccess(timeoutMs?: number): Promise<TccOwnerAccess> {
   try {
-    const { data, error } = await (await createSupabaseServerClient()).auth.getUser();
+    const { data, error } = await withAuthDeadline(async (signal) => (await createSupabaseServerClient(signal)).auth.getUser(), timeoutMs);
+    if (error && authServiceUnavailable(error)) return { ok: false, reason: "auth-unavailable" };
     if (error || !data.user) return { ok: false, reason: "not-authenticated" };
     if (!configuredTccOwnerId()) return { ok: false, reason: "owner-not-configured" };
     const decision = authorizeTccOwnerId(data.user.id);
     return decision.allowed ? { ok: true, user: { id: data.user.id } } : { ok: false, reason: decision.reason };
-  } catch {
-    return { ok: false, reason: "not-authenticated" };
+  } catch (error) {
+    return { ok: false, reason: error instanceof AuthUnavailableError ? "auth-unavailable" : "not-authenticated" };
   }
 }
 

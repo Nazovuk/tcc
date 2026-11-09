@@ -32,6 +32,8 @@ The hosted browser jobs prioritise the existing Ubuntu HTTPS archive entry in th
 
 ## Error recovery
 
+Startup authentication has a five-second total SDK budget, including initialisation, token refresh and retries. Root middleware verifies the owner with one server-confirmed `getUser` operation. A transient verification failure returns a non-cacheable unavailable response without applying staged cookie changes; protected APIs retain the canonical owner guard. The client access check has a twelve-second network budget and a keyboard-operable retry. Neither recovery path clears canonical local data or mounts private state while verification is unavailable.
+
 The root App Router boundaries are intentionally generic. `app/loading.tsx` announces loading without fake data. `app/error.tsx` provides retry and dashboard navigation without exposing an error message, stack, provider response, or user data. `app/global-error.tsx` is self-contained so it can recover even if the root layout or AppState fails. `app/not-found.tsx` provides the branded safe fallback.
 
 ## Security headers and CSP rollout

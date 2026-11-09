@@ -37,6 +37,44 @@ function ownerScaleState() {
 }
 
 test.describe("TCC WebKit CORE compatibility", () => {
+  test("a stalled access check times out without reading private state and retries without losing local history", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.clock.install({ time: new Date("2026-08-24T08:00:00Z") });
+    await installBrowserFixture(page, establishedState, { preserveStateOnReload: true });
+    await page.addInitScript((key) => {
+      const get = Storage.prototype.getItem;
+      (window as Window & { privateReads?: number }).privateReads = 0;
+      Storage.prototype.getItem = function(name) {
+        if (name === key) {
+          const tracked = window as Window & { privateReads?: number };
+          tracked.privateReads = (tracked.privateReads || 0) + 1;
+        }
+        return get.call(this, name);
+      };
+    }, appStateStorageKey);
+    await page.unroute("**/api/tcc-owner/status");
+    let calls = 0;
+    await page.route("**/api/tcc-owner/status", async route => {
+      if (++calls === 1) return;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ state: "owner" }) });
+    });
+    await page.goto("/");
+    await expect(page.getByText("Checking private access…", { exact: true })).toBeVisible();
+    await page.clock.fastForward(12_100);
+    await expect(page.getByRole("alert").filter({ hasText: "This private TCC instance is unavailable." })).toHaveText("This private TCC instance is unavailable.");
+    expect(await page.evaluate(() => (window as Window & { privateReads?: number }).privateReads)).toBe(0);
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+    const retry = page.getByRole("button", { name: "Try again", exact: true });
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath("startup-retry-mobile.png") });
+    await retry.press("Enter");
+    await expect(page.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
+    const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), appStateStorageKey);
+    expect(saved.sessions).toEqual(establishedState.sessions);
+    await page.goto("/private-instance?reason=unavailable");
+    await expect(page.getByRole("link", { name: "Try again", exact: true })).toHaveAttribute("href", "/");
+  });
   test("additional catalogue and legacy custom movements render matching cards and guides without changing recorded state", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.clock.install({ time: new Date("2026-08-24T08:00:00Z") });
