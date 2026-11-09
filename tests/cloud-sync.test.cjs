@@ -304,3 +304,18 @@ const types = fs.readFileSync("lib/types.ts", "utf8");
 assert.match(types, /bodyWeightKg: number;[\s\S]*waistCm: number;[\s\S]*neckCm\?: number;[\s\S]*chestCm\?: number;[\s\S]*hipCm\?: number;[\s\S]*bodyFatPct\?: number;[\s\S]*notes\?: string;[\s\S]*photoMetadata\?/, "all durable canonical check-in fields are represented");
 
 console.log("cloud sync tests passed");
+
+// A programme edit coalesced while an older snapshot is in flight must
+// survive its acknowledgement with the newly accepted revision.
+{
+  const { reconcileDeliveredQueueEntry } = require('../lib/cloud-sync.ts');
+  const sent = { id: 'pending', stateDomains: ['programme'], expectedRevisions: { programme: 3 }, stateSnapshot: 'older', snapshotWriter: 'same-tab' };
+  const current = { ...sent, stateSnapshot: 'newer', stateDomains: ['programme', 'progression'], expectedRevisions: { programme: 3, progression: 8 } };
+  const report = { stateRevisions: { programme: 4, progression: 12 }, appliedStateDomains: ['programme'], conflicts: [] };
+  assert.equal(reconcileDeliveredQueueEntry(structuredClone(sent), sent, report, sent.expectedRevisions), undefined);
+  assert.deepEqual(reconcileDeliveredQueueEntry(current, sent, report, sent.expectedRevisions), { ...current, expectedRevisions: { programme: 4, progression: 8 } });
+  const otherTab = { ...current, snapshotWriter: 'other-tab' };
+  assert.deepEqual(reconcileDeliveredQueueEntry(otherTab, sent, report, sent.expectedRevisions), otherTab);
+  const conflicted = { ...report, appliedStateDomains: [], conflicts: [{ category: 'cloud-state', domain: 'programme' }] };
+  assert.deepEqual(reconcileDeliveredQueueEntry(current, sent, conflicted, sent.expectedRevisions), current);
+}
