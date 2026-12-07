@@ -84,3 +84,23 @@ assert.equal(replacementBackup.ok, true);
 assert.equal(replacementBackup.normalized.programmes.at(-1).templates.find(t => t.day === 'tuesday').exercises[0].effectiveUntilDate, '2028-02-01');
 tuesday.exercises[0].effectiveUntilDate = '2028-01-31';
 assert.ok(validateProgrammeWizard(state, programmeDraft(programme), replacementDays, programme).errors.some(error => error.includes('which recorded workouts include')));
+
+const { plannedWorkoutEnergy } = require('../lib/workout-energy-preview.ts');
+const { upperAEnergyFixture } = require('../e2e/upper-a-energy-fixture.ts');
+const upper = upperAEnergyFixture().programmes.at(-1).templates[0];
+const upperBefore = structuredClone(upper);
+assert.deepEqual(plannedWorkoutEnergy(upper, 82), {
+  strength: { minutes: 35, kcal: 120 }, cardio: { minutes: 20, kcal: 68 }, total: 188
+});
+assert.deepEqual(upper, upperBefore, 'calculating the preview is read-only');
+const noCardio = { ...upper, exercises: upper.exercises.slice(0, 7) };
+assert.deepEqual(plannedWorkoutEnergy(noCardio, 82).cardio, { minutes: 0, kcal: 0 });
+const legacyWalk = { ...upper.exercises.at(-1), prescriptionKind: undefined, durationMinutes: 25, met: 6.2 };
+assert.deepEqual(plannedWorkoutEnergy({ ...upper, exercises: [legacyWalk] }, 82).cardio, { minutes: 25, kcal: 178 });
+const custom = { ...upper.exercises.at(-1), id: 'custom-cardio', catalogueId: undefined, name: 'Custom cardio' };
+assert.deepEqual(plannedWorkoutEnergy({ ...upper, exercises: [custom] }, 82).cardio, { minutes: 20, kcal: null });
+assert.equal(plannedWorkoutEnergy({ ...upper, exercises: [custom] }, 82).total, null);
+assert.equal(plannedWorkoutEnergy(upper, 0).total, null);
+assert.equal(plannedWorkoutEnergy({ ...upper, exercises: [{ ...upper.exercises.at(-1), targetDurationMinutes: 0 }] }, 82).total, null);
+assert.equal(plannedWorkoutEnergy(upper, 90).total, 206);
+console.log('Upper A pre-session active calories, timed/legacy cardio, missing inputs and read-only checks passed');

@@ -115,9 +115,9 @@ import {
   strengthRetentionWarnings,
   volumeAudit,
   workingVolumeKg,
-  weeksUntil,
-  workoutCalories
+  weeksUntil
 } from "@/lib/training";
+import { plannedWorkoutEnergy } from "@/lib/workout-energy-preview";
 
 const tabs = [
   { id: "today", label: "Today", icon: Dumbbell },
@@ -726,7 +726,7 @@ function TccApplication() {
     return true;
   }
 
-  const calories = viewedTemplate ? workoutCalories(viewedTemplate, state.settings.bodyweightKg) : null;
+  const calories = viewedTemplate ? plannedWorkoutEnergy(viewedTemplate, state.settings.bodyweightKg) : null;
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("tab") === "settings") setActiveTab("settings");
@@ -1171,7 +1171,7 @@ function WorkoutHeader({
   movedFrom
 }: {
   template: WorkoutTemplate;
-  calories: { lifting: number; cardio: number; total: number } | null;
+  calories: ReturnType<typeof plannedWorkoutEnergy> | null;
   showCalories: boolean;
   completed: boolean;
   date: Date;
@@ -1201,11 +1201,18 @@ function WorkoutHeader({
         {completed && <CheckCircle2 className="shrink-0 text-moss" size={30} />}
       </div>
       {showCalories && calories && (
-        <div className="mt-4 grid grid-cols-3 gap-2 text-center text-sm">
-          <MiniMetric label="Lift est." value={`${calories.lifting}`} />
-          <MiniMetric label="Cardio est." value={`${calories.cardio}`} />
-          <MiniMetric label="Total est." value={`${calories.total}`} />
-        </div>
+        <section aria-label="Planned calorie estimate" className="mt-4">
+          <p className="mb-2 text-xs font-semibold text-white/70">Planned active calories</p>
+          <div className="grid grid-cols-3 gap-2 text-center text-sm">
+            <MiniMetric label="Lifting" value={calories.strength.kcal} minutes={calories.strength.minutes} />
+            <MiniMetric label="Cardio" value={calories.cardio.kcal} minutes={calories.cardio.minutes} />
+            <MiniMetric label="Total" value={calories.total} />
+          </div>
+          <details className="mt-2 text-xs text-white/65">
+            <summary className="tcc-focus w-fit cursor-pointer">How this is estimated</summary>
+            <p className="mt-1">Based on your body weight and planned exercise time, not a calorie measurement. Lifting includes planned rests and setup. If intensity is not set, the treadmill estimate assumes a comfortable level walk.</p>
+          </details>
+        </section>
       )}
     </div>
   );
@@ -1221,11 +1228,12 @@ function DoneMeaning({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
-function MiniMetric({ label, value }: { label: string; value: string }) {
+function MiniMetric({ label, value, minutes }: { label: string; value: number | null; minutes?: number | null }) {
   return (
     <div className="rounded-md bg-white/[0.06] px-2 py-2">
       <p className="text-xs text-white/50">{label}</p>
-      <p className="font-bold">{value} cal</p>
+      <p className="font-bold">{value === null ? "Not enough data" : `${value > 0 ? "≈" : ""}${value} kcal`}</p>
+      {minutes !== undefined && minutes !== null && minutes > 0 ? <p className="text-xs text-white/65">~{minutes} min</p> : null}
     </div>
   );
 }
