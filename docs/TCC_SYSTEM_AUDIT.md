@@ -7,7 +7,7 @@
 The earlier statement that only `Done` results count as completed volume and that `Fail` contributes zero is superseded. `Fail` represents an attempted workout result and may include real performed work. Current volume reporting must distinguish target success/failure from attempted and performed load; where per-set data is unavailable, set-equivalent estimates must be labelled as such.
 
 Date: 2026-07-29  
-Scope: current TCC repository at `/Users/nazov1907/Documents/Gym Trainer` after commit `bee5557c34dc236dd8b2eee7b080ef020bc3af18`.
+Scope: current TCC repository at `./ Trainer` after commit `bee5557c34dc236dd8b2eee7b080ef020bc3af18`.
 
 ## Executive summary
 
