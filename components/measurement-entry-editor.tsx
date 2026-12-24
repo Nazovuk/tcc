@@ -201,7 +201,7 @@ export function MeasurementEntryEditor({ state, measurement, onSave, onMeasureme
       <div className="mt-4 rounded-lg border border-white/10 bg-white/[0.04] p-3"><VisualPhotoSlots value={photoDraft} savedPhotos={savedPhotos} checkInId={activeCheckInId} guidanceDismissed={Boolean(state.settings.photoGuidanceDismissed)} onGuidanceDismissedChange={onGuidanceDismissedChange} onChange={setPhotoDraft} onRemoveSaved={(view) => { setSavedPhotos((current) => { const next = { ...current }; delete next[view]; return next; }); setRemovedPhotos((current) => current.includes(view) ? current : [...current, view]); }} /></div>
       {error && <p className="mt-3 text-sm text-ember">{error}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" onClick={() => { void save(); }} disabled={saving} className="h-11 rounded-md bg-moss px-4 font-bold text-night disabled:opacity-55">{saving ? "Saving..." : "Save"}</button>
+        <button type="button" onClick={() => { void save(); }} disabled={saving} className="h-11 rounded-md bg-chalk px-4 font-semibold text-night disabled:opacity-55">{saving ? "Saving..." : "Save"}</button>
         <button type="button" onClick={onCancel} className="h-11 rounded-md bg-white/10 px-4 font-bold">Cancel</button>
         {measurement && onRequestDelete ? <button type="button" onClick={() => onRequestDelete(measurement)} disabled={saving} className="ml-auto h-11 rounded-md bg-ember/10 px-4 font-bold text-ember disabled:opacity-55">Delete check-in</button> : null}
       </div>

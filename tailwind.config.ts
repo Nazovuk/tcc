@@ -5,16 +5,16 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        night: "#07100d",
-        graphite: "#101916",
-        iron: "#17231f",
-        moss: "#9fd356",
-        ember: "#ff7a59",
-        aqua: "#55d6be",
-        chalk: "#f4f7f2"
+        night: "#0a0a0c",
+        graphite: "#111114",
+        iron: "#18181c",
+        moss: "#34d399",
+        ember: "#f87171",
+        aqua: "#60a5fa",
+        chalk: "#f4f4f5"
       },
       boxShadow: {
-        glow: "0 0 40px rgba(159, 211, 86, 0.16)"
+        glow: "none"
       }
     }
   },

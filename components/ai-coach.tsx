@@ -101,7 +101,7 @@ function selectedCategoryLabels(preferences: AICoachPreferences): string[] {
 }
 
 function statusTone(status: AICoachReport["overallStatus"]): string {
-  if (status === "Good progress") return "border-moss/30 bg-moss/10 text-moss";
+  if (status === "Good progress") return "border-aqua/30 bg-[#18181c] text-aqua";
   if (status === "Slow progress" || status === "Insufficient data") return "border-aqua/25 bg-aqua/10 text-aqua";
   return "border-ember/30 bg-ember/10 text-ember";
 }
@@ -162,7 +162,7 @@ function AIOverviewSurface({
   return <section className="rounded-lg border border-aqua/25 bg-aqua/10 p-3 sm:p-4">
     <div className="flex items-start justify-between gap-3">
       <div className="flex items-center gap-2"><BrainCircuit size={18} className="text-aqua" /><h3 className="font-bold text-aqua">AI Coach</h3></div>
-      <span className={`rounded-full px-2 py-1 text-xs font-bold ${readiness === "ready" ? "bg-moss/15 text-moss" : "bg-white/10 text-white/65"}`}>{providerReadinessLabel(readiness)}</span>
+      <span className={`rounded-full px-2 py-1 text-xs font-bold ${readiness === "ready" ? "border border-aqua/30 bg-aqua/10 text-aqua" : "bg-white/10 text-white/65"}`}>{providerReadinessLabel(readiness)}</span>
     </div>
     {readiness === "checking" ? <p className="mt-3 rounded-md bg-night/60 p-3 text-sm text-white/65">Checking availability…</p> : null}
     {readiness !== "checking" && readiness !== "ready" ? <div className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember"><p className="font-semibold">AI Coach needs attention</p><p className="mt-1">{readiness === "not-configured" ? "Connect a provider in Settings to run an analysis." : readiness === "managed-unavailable" ? "Add a personal API key in Settings to use AI Coach." : "Review the AI provider connection in Settings."}</p><button type="button" onClick={onOpenSettings} className="tcc-focus mt-2 font-bold underline underline-offset-4">Review settings</button></div> : null}
@@ -171,7 +171,7 @@ function AIOverviewSurface({
     {readiness === "ready" && !canonicalLatest && preferences.enabled ? <div className="mt-3"><p className="font-semibold">{hasHistory ? "No current analysis" : "No analysis yet"}</p><p className="mt-1 text-sm text-white/65">{hasHistory ? "Saved local analysis remains available in the detail view, but is not current canonical advice." : "Run an analysis for a concise review of your recent training."}</p><div className="mt-3 flex">{hasHistory ? <button type="button" onClick={onOpenReport} className="tcc-btn tcc-btn-secondary min-h-11 flex-1">Review analysis</button> : actionButton}</div></div> : null}
     {error ? <p className="mt-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember">{error}</p> : null}
     {regenerationError ? <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded-md border border-ember/25 bg-ember/10 p-3 text-sm text-ember"><p>{regenerationError}</p><button type="button" onClick={onDismissRegenerationError} className="tcc-focus shrink-0 rounded px-2 py-1 text-xs font-bold text-ember">Dismiss</button></div> : null}
-    {notice ? <p className="mt-3 rounded-md border border-moss/25 bg-moss/10 p-3 text-sm text-moss">{notice}</p> : null}
+    {notice ? <p className="mt-3 rounded-lg border border-aqua/30 bg-[#18181c] p-3 text-sm text-zinc-200">{notice}</p> : null}
   </section>;
 }
 
@@ -1229,7 +1229,7 @@ function PreferenceToggle({
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="h-5 w-5 shrink-0 accent-[#8bd450]"
+        className="h-5 w-5 shrink-0 accent-[#60a5fa]"
       />
     </label>
   );

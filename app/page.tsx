@@ -767,7 +767,7 @@ function TccApplication() {
       {persistenceDurability === "degraded" ? <div role="status" className="mx-auto max-w-3xl px-4 pt-2 text-center text-xs text-ember">Not safely saved. Keep this tab open and retry.</div> : null}
       {persistenceDurability === "committing" ? <div role="status" className="mx-auto max-w-3xl px-4 pt-2 text-center text-xs text-white/60">Saving workout result…</div> : null}
       {persistenceDurability === "queued" ? <div role="status" className="mx-auto max-w-3xl px-4 pt-2 text-center text-xs text-white/60">Saving securely…</div> : null}
-      <header className="app-header sticky z-20 border-b border-white/10 bg-night/92 pb-3 pt-3 backdrop-blur">
+      <header className="app-header sticky z-20 border-b border-white/[0.07] bg-night/95 pb-2.5 pt-2.5 backdrop-blur-xl">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -779,13 +779,13 @@ function TccApplication() {
               {state.userProfile?.avatarDataUrl ? <img src={state.userProfile.avatarDataUrl} alt="" className="h-full w-full object-cover" /> : <UserRound size={17} aria-hidden="true" />}
             </div>
             <div className="min-w-0 leading-tight">
-              <h1 className="text-base font-bold text-moss">TCC</h1>
-              <p className="whitespace-nowrap text-[9px] text-white/60">by Nazov Ventures</p>
+              <h1 className="text-base font-semibold tracking-[-0.02em] text-chalk">TCC</h1>
+              <p className="whitespace-nowrap text-[10px] text-zinc-500">by Nazov Ventures</p>
             </div>
           </button>
-          <div className="shrink-0 whitespace-nowrap rounded-lg border border-moss/40 bg-moss/10 px-2 py-1 text-right">
-            <p className="text-[10px] text-white/60">Days left</p>
-            <p className="text-sm font-bold text-moss">{daysUntil(state.settings.targetDate, today)}</p>
+          <div className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs">
+            <span className="text-white/55">Days left</span>
+            <span className="font-semibold text-white tabular-nums">{daysUntil(state.settings.targetDate, today)}</span>
           </div>
         </div>
         {viewedMode !== "today" && (
@@ -843,7 +843,7 @@ function TccApplication() {
                 </button>
               </div>
               {workoutResultNotice && (
-                <p role="status" className="rounded-lg border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">
+                <p role="status" className="rounded-lg border border-aqua/30 bg-[#18181c] p-3 text-sm font-medium text-zinc-100">
                   {workoutResultNotice.exerciseName}: {workoutResultNotice.status === "done" ? "Done" : "Fail"} logged.{workoutResultNotice.advanced ? " Moving to the next exercise." : " Workout complete."}
                 </p>
               )}
@@ -960,7 +960,7 @@ function TccApplication() {
         />
       )}
 
-      <nav className="app-bottom-nav fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-white/10 bg-night/95 pb-2 pt-2 backdrop-blur sm:max-w-lg lg:left-1/2 lg:right-auto lg:mx-0 lg:w-auto lg:max-w-none lg:-translate-x-1/2 lg:px-2">
+      <nav className="app-bottom-nav fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t border-white/10 bg-[#111114]/90 px-2 pb-2 pt-2 backdrop-blur-xl sm:max-w-lg lg:left-1/2 lg:right-auto lg:mx-0 lg:w-auto lg:max-w-none lg:-translate-x-1/2">
         <div className="grid grid-cols-5 gap-1 safe-bottom">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -968,14 +968,15 @@ function TccApplication() {
             return (
               <button
                 key={tab.id}
-              onClick={() => { setActiveTab(tab.id); if (tab.id === "calendar") setProgrammeView("plan"); }}
-                className={`tcc-focus flex h-14 flex-col items-center justify-center rounded-lg text-xs transition lg:w-24 ${
-                  isActive ? "bg-moss text-night" : "bg-white/5 text-white/70"
+                onClick={() => { setActiveTab(tab.id); if (tab.id === "calendar") setProgrammeView("plan"); }}
+                className={`tcc-focus relative flex h-12 flex-col items-center justify-center rounded-lg text-[11px] font-medium transition lg:w-24 ${
+                  isActive ? "bg-[#18181c] text-zinc-100 ring-1 ring-aqua/40" : "text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-200"
                 }`}
                 aria-label={tab.label}
               >
-                <Icon size={20} />
+                <Icon size={18} className={isActive ? "text-aqua" : undefined} />
                 <span className="mt-1">{tab.label}</span>
+                {isActive ? <span aria-hidden="true" className="absolute bottom-1 h-[2px] w-4 rounded-full bg-aqua" /> : null}
               </button>
             );
           })}
@@ -1017,8 +1018,8 @@ function WaistMilestoneCard({ latest, start, state }: { latest?: BodyMetric; sta
   const toLowerGoal = Math.max(0, latest.waistCm - state.settings.goalWaistMinCm);
   if (currentDrop <= 0) return null;
   return (
-    <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
-      <p className="text-sm font-semibold text-moss">Waist trend</p>
+    <div className="rounded-xl border border-white/[0.07] bg-[#111114] p-5">
+      <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-zinc-500">Waist trend</p>
       <h3 className="mt-1 text-2xl font-bold">{start.waistCm} cm to {latest.waistCm} cm</h3>
       <p className="mt-1 text-sm text-white/65">
         {currentDrop.toFixed(1)} cm down. Progress is {progress.label} toward the 84-86 cm target range.
@@ -1091,7 +1092,7 @@ function RestDayCard({
         <KpiRow label="This week" value={`${week.completed} of ${week.planned} sessions completed`} />
       </div>
       {sunday && (
-        <p className="mt-4 rounded-lg bg-moss/10 p-3 text-sm text-moss">
+        <p className="mt-4 rounded-lg bg-[#18181c] p-3 text-sm text-zinc-300">
           {checkInRecorded
             ? "Sunday check-in recorded."
             : viewingMode === "future"
@@ -1149,7 +1150,7 @@ function TodayWeekStrip({
           const stateLabel = day.completed ? "Completed" : day.kind === "moved-in" ? `Moved in from ${day.sourceDate}` : day.kind === "moved-away" ? `Moved to ${day.targetDate}` : day.template ? (day.template.optional ? "Optional" : "Scheduled") : "Rest";
           const accessibleLabel = `${day.dayLabel} ${Number(day.date.slice(-2))} ${formatMonthYear(day.date)}, ${stateLabel}${day.isToday ? ", today" : ""}${selected ? ", selected" : ""}`;
           return (
-            <button key={day.date} type="button" onClick={() => onSelectDate(day.date)} aria-label={accessibleLabel} aria-pressed={selected} aria-current={day.isToday ? "date" : undefined} title={accessibleLabel} className={`tcc-focus min-w-0 rounded-md px-1 py-2 text-center ${selected ? "bg-moss text-night" : day.isToday ? "bg-aqua/10 text-white ring-1 ring-aqua/60" : "bg-white/[0.04] text-white/70"}`}>
+            <button key={day.date} type="button" onClick={() => onSelectDate(day.date)} aria-label={accessibleLabel} aria-pressed={selected} aria-current={day.isToday ? "date" : undefined} title={accessibleLabel} className={`tcc-focus min-w-0 rounded-lg border px-1 py-2 text-center transition-colors ${selected ? "border-aqua/60 bg-[#18181c] text-zinc-100 shadow-[inset_0_-2px_0_#60a5fa]" : day.isToday ? "border-white/15 bg-white/[0.03] text-zinc-100" : "border-transparent bg-transparent text-zinc-400 hover:bg-white/[0.04]"}`}>
               <span className="block text-[10px] font-bold uppercase">{day.dayLabel}</span>
               <span className="block text-sm font-bold">{Number(day.date.slice(-2))}</span>
               <span className="block truncate text-[9px] font-semibold">{day.isToday ? "Today" : day.completed ? "Done" : day.kind === "moved-in" || day.kind === "moved-away" ? "Moved" : day.template ? (day.template.optional ? "Optional" : "Planned") : "Rest"}</span>
@@ -1257,7 +1258,7 @@ function ProgressPills({
           onClick={() => setActiveIndex(index)}
           className={`h-10 min-w-10 rounded-full border px-3 text-sm font-bold ${
             index === activeIndex
-              ? "border-moss bg-moss text-night"
+              ? "border-aqua/60 bg-[#18181c] text-zinc-100"
               : completedIds.has(exercise.id)
                 ? "border-aqua bg-aqua/15 text-aqua"
                 : "border-white/10 bg-white/[0.06] text-white/70"
@@ -1330,7 +1331,7 @@ function ExerciseCard({
   const restComplete = Boolean(restTimer && isRestTimerComplete(restTimer, restTimerNow));
 
   return (
-    <div className={`today-exercise rounded-lg border bg-graphite p-4 ${completed ? "border-moss/50" : "border-white/10"}`}>
+    <div className={`today-exercise rounded-xl border bg-[#111114] p-5 ${completed ? "border-aqua/40" : "border-white/[0.07]"}`}>
       <div className="today-exercise-identity mb-4 flex gap-3">
         <button
           type="button"
@@ -1389,7 +1390,7 @@ function ExerciseCard({
       )}
 
       {restDuration && restTimerEnabled ? (
-        <div className={`mt-3 rounded-lg border p-3 ${restComplete ? "border-moss/40 bg-moss/10" : restTimer ? "border-aqua/40 bg-aqua/10" : "border-white/10 bg-night/35"}`} aria-label="Rest timer">
+        <div className={`mt-3 rounded-lg p-3 ${restComplete ? "bg-aqua/15 ring-1 ring-aqua/40" : restTimer ? "bg-aqua/10 ring-1 ring-aqua/30" : "bg-[#18181c]"}`} aria-label="Rest timer">
           {restTimer ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1423,7 +1424,7 @@ function ExerciseCard({
       </details>
       {completed && (
         <div className="mt-3">
-          <p className="flex items-center gap-2 rounded-lg bg-moss/10 p-3 text-sm font-semibold text-moss">
+          <p className="flex items-center gap-2 rounded-lg bg-[#18181c] p-3 text-sm font-medium text-zinc-200">
             <CheckCircle2 size={17} />
             Result logged for this session.
           </p>
@@ -1464,7 +1465,7 @@ function ResultConfirmationDialog({
           <button type="button" onClick={onCancel} className="h-12 rounded-lg bg-white/[0.08] font-bold">
             Cancel
           </button>
-          <button type="button" onClick={onConfirm} className="h-12 rounded-lg bg-moss font-bold text-night">
+          <button type="button" onClick={onConfirm} className="h-12 rounded-lg bg-chalk font-semibold text-night">
             Confirm
           </button>
         </div>
@@ -1729,10 +1730,10 @@ function ActionButton({
   onClick: () => void;
 }) {
   const styles = {
-    moss: "bg-moss text-night",
+    moss: "bg-chalk text-night",
     aqua: "bg-aqua text-night",
     ember: "bg-ember text-night",
-    dark: "bg-white/[0.08] text-white"
+    dark: "border border-white/10 bg-white/[0.05] text-white"
   };
   return (
     <button
@@ -1748,8 +1749,8 @@ function ActionButton({
 function WorkoutSummary({ template, session, unit, trainingMode }: { template: WorkoutTemplate; session: WorkoutSession; unit: "kg" | "lb"; trainingMode: TrainingMode }) {
   const recap = deriveWorkoutRecap(template, session, unit, trainingMode);
   return (
-    <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
-      <h3 className="text-xl font-bold text-moss">Workout complete</h3>
+    <div className="rounded-xl border border-white/[0.07] bg-[#111114] p-5">
+      <h3 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">Workout complete</h3>
       <p className="mt-1 text-sm text-white/70">{template.title} · {formatLongDate(session.date)}</p>
       <p className="mt-3 text-base font-bold text-white" aria-label="Workout result summary">{recap.summary}</p>
       <p className="mt-2 text-sm text-white/70">Estimated calories: <span className="font-bold text-white">{recap.calories}</span></p>
@@ -1864,8 +1865,8 @@ function DashboardScreen({
           </div>
         </div>
       )}
-      <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
-        <h3 className="font-bold text-moss">TCC Rule-Based Review</h3>
+      <div className="rounded-xl border border-white/[0.07] bg-[#111114] p-5">
+        <h3 className="font-semibold text-zinc-100">TCC Rule-Based Review</h3>
         <p className="mt-1 text-xs text-white/50">Calculated locally from simple app rules; this is not AI analysis.</p>
         <div className="mt-3 space-y-2 text-sm text-white/75">
           {coachNotes.map((note) => (
@@ -1897,7 +1898,7 @@ function VolumeAuditRow({ item }: { item: ReturnType<typeof volumeAudit>[number]
   const displayStatus = item.status === "Insufficient completed data" ? "Insufficient data" : item.status;
   const tone =
     item.status === "On target"
-      ? "border-moss/25 bg-moss/10 text-moss"
+      ? "border-aqua/30 bg-[#18181c] text-zinc-100"
       : item.status === "In progress"
         ? "border-aqua/25 bg-aqua/10 text-aqua"
       : item.status === "Low" || item.status === "Potentially excessive"
@@ -1944,9 +1945,9 @@ function TransformationSummaryCard({
   weeksLeft: number;
 }) {
   return (
-    <div className="rounded-lg border border-moss/30 bg-moss/10 p-4">
+    <div className="rounded-xl border border-white/[0.07] bg-[#111114] p-5">
       <div className="flex items-start justify-between gap-3">
-        <div><p className="text-xs uppercase tracking-[0.14em] text-moss">Transformation summary</p><h3 className="mt-1 font-bold">Waist target {state.settings.goalWaistMinCm}-{state.settings.goalWaistMaxCm} cm</h3></div>
+        <div><p className="text-[11px] font-medium uppercase tracking-[0.06em] text-zinc-500">Transformation summary</p><h3 className="mt-1 font-semibold text-zinc-100">Waist target {state.settings.goalWaistMinCm}-{state.settings.goalWaistMaxCm} cm</h3></div>
         <span className="text-xs text-white/55">{weeksLeft} weeks left</span>
       </div>
       {summary.state === "insufficient" ? (
@@ -2120,7 +2121,7 @@ function MetricsScreen({
         <BaselineAssessmentSummary state={state} onOpenEditor={onOpenInitialAssessment} />
         <div className="lg:col-span-2"><MeasurementHistory state={state} onAddMeasurement={() => { setCheckInMessage(undefined); setEditingMeasurement(undefined); setMeasurementEditorOpen(true); }} onOpenMeasurement={(measurement) => { setCheckInMessage(undefined); setEditingMeasurement(measurement); setMeasurementEditorOpen(true); }} showAddAction={false} /></div>
       </div>
-      {checkInMessage ? <p role="status" className="rounded-md border border-moss/30 bg-moss/10 p-3 text-sm font-semibold text-moss">{checkInMessage}</p> : null}
+      {checkInMessage ? <p role="status" className="rounded-lg border border-aqua/30 bg-[#18181c] p-3 text-sm font-medium text-zinc-100">{checkInMessage}</p> : null}
       {measurementEditorOpen ? <ResponsiveDialog title={editingMeasurement ? "Edit Check-in" : "Add Check-in"} description="Record measurements, notes and optional private progress photos together." onClose={() => setMeasurementEditorOpen(false)}><MeasurementEntryEditor state={state} measurement={editingMeasurement} onGuidanceDismissedChange={onSetPhotoGuidance} onMeasurementsSaved={onSaveBodyMeasurement} onSave={async (measurement) => { await onSaveBodyMeasurement(measurement); setCheckInMessage(editingMeasurement ? `Check-in updated for ${measurement.date}.` : `Check-in saved for ${measurement.date}.`); setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} onRequestDelete={(measurement) => { setMeasurementEditorOpen(false); setEditingMeasurement(undefined); setDeleteError(""); setDeletingMeasurement(measurement); }} onCancel={() => { setMeasurementEditorOpen(false); setEditingMeasurement(undefined); }} /></ResponsiveDialog> : null}
       {deletingMeasurement ? <ResponsiveDialog title="Delete check-in" description={`Delete this check-in? Measurements, notes and all private progress photos from ${formatLongDate(deletingMeasurement.date)} will be permanently removed.`} onClose={() => { if (!deletingCheckIn) setDeletingMeasurement(undefined); }} footer={<div className="grid grid-cols-2 gap-2"><button type="button" onClick={() => setDeletingMeasurement(undefined)} disabled={deletingCheckIn} className="tcc-btn tcc-btn-secondary tcc-focus h-11">Cancel</button><button type="button" onClick={() => void deleteCheckIn()} disabled={deletingCheckIn} className="tcc-btn tcc-focus h-11 bg-ember text-white disabled:opacity-55">{deletingCheckIn ? "Deleting..." : "Delete check-in"}</button></div>}><p className="text-sm text-white/70">This cannot be undone.</p>{deleteError ? <p role="alert" className="mt-3 text-sm text-ember">{deleteError}</p> : null}</ResponsiveDialog> : null}
       {false && <details className="rounded-lg border border-white/10 bg-white/[0.05] p-4">
@@ -2166,7 +2167,7 @@ function MetricsScreen({
         value={metricDraft.notes}
         onChange={(event) => setMetricDraft({ ...metricDraft, notes: event.target.value })}
         placeholder="Recovery, sleep, cravings, stress, injuries"
-        className="min-h-24 w-full rounded-lg border border-white/10 bg-white/[0.06] p-3 outline-none focus:border-moss"
+        className="min-h-24 w-full rounded-lg border border-white/[0.07] bg-[#18181c] p-3 outline-none focus:border-aqua"
       />
       <div className="grid grid-cols-3 gap-2">
         <PhotoInput label="Front" value={metricDraft.photoFront} onChange={(file) => updatePhoto("photoFront", file)} />
@@ -2185,7 +2186,7 @@ function MetricsScreen({
                 ...metricDraft,
                 photoComparability: event.target.checked ? "comparable" : "unknown"
               })}
-              className="h-5 w-5 accent-[#8bd450]"
+              className="h-5 w-5 accent-[#60a5fa]"
             />
           </label>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -2202,7 +2203,7 @@ function MetricsScreen({
           </div>
         </div>
       </details>
-      <button type="submit" disabled={submitting} className="flex h-14 w-full items-center justify-center gap-2 rounded-lg bg-moss font-bold text-night disabled:opacity-55">
+      <button type="submit" disabled={submitting} className="flex h-14 w-full items-center justify-center gap-2 rounded-lg bg-chalk font-semibold text-night disabled:opacity-55">
         <CheckCircle2 size={20} />
         {submitting ? "Saving..." : existingForDate ? "Update Check-In" : "Save Check-In"}
       </button>
@@ -2295,7 +2296,7 @@ function InputBox({ label, value, onChange }: { label: string; value: string; on
         inputMode="decimal"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="mt-2 h-11 w-full rounded-lg border border-white/10 bg-night px-3 font-bold outline-none focus:border-moss"
+        className="mt-2 h-11 w-full rounded-lg border border-white/[0.07] bg-night px-3 font-semibold tabular-nums outline-none focus:border-aqua"
       />
     </label>
   );
@@ -2385,7 +2386,7 @@ function SettingsScreen({
     {dialog === "units" ? <ResponsiveDialog title="Units" description="Choose how measurements are displayed. Stored source values are unchanged." onClose={() => setDialog(null)}><UnitsEditor state={state} onSave={saveUnits} /></ResponsiveDialog> : null}
     {dialog === "assessment" ? <ResponsiveDialog title="Initial Assessment" description="Record your starting measurements. This is separate from dated check-ins." onClose={() => setDialog(null)}><InitialAssessmentEditor state={state} onSave={saveAssessment} /></ResponsiveDialog> : null}
     {dialog === "equipment" ? <ResponsiveDialog title="Equipment environments" description="Create reusable profiles for your gym, home or travel equipment." onClose={() => setDialog(null)}><EquipmentProfilesList profiles={state.equipmentProfiles || []} programmeReferenceCount={(profileId) => ({ programmes: state.programmes.filter((programme) => programme.equipmentProfileId === profileId).length, workoutDays: state.programmes.reduce((count, programme) => count + programme.templates.filter((template) => template.equipmentProfileId === profileId).length, 0) })} onSave={(profile) => setState((current) => ({ ...current, equipmentProfiles: [...(current.equipmentProfiles || []).filter((item) => item.id !== profile.id), profile] }))} onDelete={(profileId) => setState((current) => ({ ...current, equipmentProfiles: (current.equipmentProfiles || []).filter((profile) => profile.id !== profileId) }))} /></ResponsiveDialog> : null}
-    {dialog === "training" ? <ResponsiveDialog title="Training preferences" description="Adjust the defaults used by workout summaries." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><SettingNumber label="Bodyweight kg" value={state.settings.bodyweightKg} onChange={(value) => updateSetting("bodyweightKg", value)} /><SettingNumber label="Height cm" value={state.settings.heightCm} onChange={(value) => updateSetting("heightCm", value)} /><SettingNumber label="Treadmill incline" value={state.settings.treadmillIncline} onChange={(value) => updateSetting("treadmillIncline", value)} /><SettingNumber label="Leg press jump kg" value={state.settings.legPressIncrementKg} onChange={(value) => updateSetting("legPressIncrementKg", value)} /></div><button type="button" onClick={() => updateSetting("showCalories", !state.settings.showCalories)} className={`flex h-11 w-full items-center justify-between rounded-md px-3 font-bold ${state.settings.showCalories ? "bg-moss text-night" : "bg-white/[0.08] text-white"}`}>Show estimated calories<ChevronRight size={18} /></button><button type="button" onClick={() => updateSetting("keepScreenAwake", state.settings.keepScreenAwake === false)} className={`flex h-11 w-full items-center justify-between rounded-md px-3 font-bold ${state.settings.keepScreenAwake !== false ? "bg-moss text-night" : "bg-white/[0.08] text-white"}`}>Keep screen awake during workouts<ChevronRight size={18} /></button></div></ResponsiveDialog> : null}
+    {dialog === "training" ? <ResponsiveDialog title="Training preferences" description="Adjust the defaults used by workout summaries." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><SettingNumber label="Bodyweight kg" value={state.settings.bodyweightKg} onChange={(value) => updateSetting("bodyweightKg", value)} /><SettingNumber label="Height cm" value={state.settings.heightCm} onChange={(value) => updateSetting("heightCm", value)} /><SettingNumber label="Treadmill incline" value={state.settings.treadmillIncline} onChange={(value) => updateSetting("treadmillIncline", value)} /><SettingNumber label="Leg press jump kg" value={state.settings.legPressIncrementKg} onChange={(value) => updateSetting("legPressIncrementKg", value)} /></div><button type="button" onClick={() => updateSetting("showCalories", !state.settings.showCalories)} className={`flex h-11 w-full items-center justify-between rounded-md px-3 font-semibold ${state.settings.showCalories ? "bg-chalk text-night" : "bg-[#18181c] text-zinc-200"}`}>Show estimated calories<ChevronRight size={18} /></button><button type="button" onClick={() => updateSetting("keepScreenAwake", state.settings.keepScreenAwake === false)} className={`flex h-11 w-full items-center justify-between rounded-md px-3 font-semibold ${state.settings.keepScreenAwake !== false ? "bg-chalk text-night" : "bg-[#18181c] text-zinc-200"}`}>Keep screen awake during workouts<ChevronRight size={18} /></button></div></ResponsiveDialog> : null}
     {dialog === "ai" ? <ResponsiveDialog title="AI Coach" description="Control AI analysis and shared information." onClose={() => setDialog(null)}><AICoachSettingsPanel state={state} setState={setState} openProviderRequest={openProviderRequest} /></ResponsiveDialog> : null}
     {dialog === "backup" ? <ResponsiveDialog title="Backup & Restore" description="Create or restore a protected copy of your TCC data." onClose={() => setDialog(null)}><div className="space-y-3"><div className="grid grid-cols-2 gap-2"><button type="button" onClick={exportBackup} className="flex h-11 items-center justify-center gap-2 rounded-md bg-aqua font-bold text-night"><Download size={16} />Export JSON</button><button type="button" onClick={() => download("body-metrics.csv", exportCsv(checkInsAsLegacyMetrics(bodyCheckIns(state))), "text/csv")} className="flex h-11 items-center justify-center gap-2 rounded-md bg-white/[0.08] font-bold text-white"><Download size={16} />Export CSV</button></div><BackupRestorePanel state={state} normalize={normalizeBackup} onReplace={replaceBackup} /></div></ResponsiveDialog> : null}
     {dialog === "export" ? <ResponsiveDialog title="Data Export" description="Select data for external review. TCC does not analyse this export." onClose={() => setDialog(null)}><ExternalCoachExportPanel state={state} /></ResponsiveDialog> : null}

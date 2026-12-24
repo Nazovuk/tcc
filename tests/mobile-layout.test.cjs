@@ -17,7 +17,7 @@ assert.doesNotMatch(page, /app-header-date|View programme date/, "permanent stan
 assert.match(page, /aria-label=\"Previous week\"/, "week navigator exposes previous-week control");
 assert.match(page, /aria-label=\"Next week\"/, "week navigator exposes next-week control");
 assert.match(page, /aria-label=\{`Choose date, week/, "week navigator retains compact arbitrary-date access");
-assert.match(page, /whitespace-nowrap rounded-lg border border-moss/, "days-left counter cannot wrap");
+assert.match(page, /whitespace-nowrap rounded-full border border-white\/10/, "days-left counter cannot wrap");
 assert.doesNotMatch(page, /min-h-screen/, "page does not rely on legacy 100vh utility");
 assert.match(css, /\.tcc-reading-width/, "reading layouts have a stable readable width");
 assert.match(css, /\.tcc-dashboard-width/, "dashboard layouts can use tablet and desktop space intentionally");

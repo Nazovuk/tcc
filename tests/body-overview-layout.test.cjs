@@ -18,7 +18,7 @@ assert.match(page, /<ResponsiveDialog title=\{editingMeasurement \? "Edit Check-
 assert.match(page, /measurementEditorOpen \? <ResponsiveDialog/, "the duplicate advanced workflow is replaced by the unified check-in dialog");
 assert.match(baseline, /<dl className="mt-3 grid grid-cols-2 gap-x-5 text-sm">/, "baseline details use one compact semantic measurement grid");
 assert.match(history, /grid-cols-1 gap-2 text-sm sm:grid-cols-2/, "history details use a mobile-safe single column before widening");
-assert.match(globals, /padding-bottom: calc\(6\.5rem \+ env\(safe-area-inset-bottom, 0px\)\)/, "mobile app shell clears the fixed navigation and safe area");
+assert.match(globals, /padding-bottom: calc\(10rem \+ env\(safe-area-inset-bottom, 0px\)\)/, "mobile app shell clears the fixed navigation and safe area");
 assert.match(globals, /\.advanced-checkin-summary::-webkit-details-marker/, "default browser disclosure markers are removed");
 assert.match(globals, /details\[open\] > \.advanced-checkin-summary \.advanced-checkin-chevron/, "chevron changes direction when the disclosure expands");
 assert.match(globals, /@media \(prefers-reduced-motion: reduce\)/, "chevron animation respects reduced-motion preferences");

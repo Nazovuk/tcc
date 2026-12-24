@@ -41,7 +41,7 @@ assert.match(page, /Profile avatar placeholder/, "header has an accessible fallb
 assert.match(slots, /Don't show again/, "photo guidance has a persistent-dismissal control");
 assert.match(slots, /onGuidanceDismissedChange/, "guidance dismissal is written through canonical state");
 assert.match(page, /photoGuidanceDismissed/, "Settings exposes the guidance preference");
-assert.match(page, /<h1 className="text-base font-bold text-moss">TCC<\/h1>/, "header brand uses the existing moss token");
+assert.match(page, /<h1 className="text-base font-semibold tracking-\[-0\.02em\] text-chalk">TCC<\/h1>/, "header brand uses the high-contrast chalk token");
 assert.match(page, /by Nazov Ventures/, "brand attribution remains unchanged");
 
 const landscape = cropGeometry({ width: 1600, height: 900 }, { scale: 1, offsetX: 1, offsetY: 1 });

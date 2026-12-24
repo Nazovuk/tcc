@@ -109,7 +109,7 @@ function ExportToggle({
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="h-5 w-5 shrink-0 accent-[#8bd450]"
+        className="h-5 w-5 shrink-0 accent-[#60a5fa]"
       />
     </label>
   );

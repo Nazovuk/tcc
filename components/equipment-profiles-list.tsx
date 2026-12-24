@@ -80,7 +80,7 @@ export function EquipmentProfilesList({
                   </button>
                 </div>
               </div>
-              <span className={`mt-1 inline-block rounded-full px-2 py-1 text-xs font-bold ${profile.active ? "bg-moss/15 text-moss" : "bg-white/10 text-white/55"}`}>
+              <span className={`mt-1 inline-block rounded-full px-2 py-1 text-xs font-bold ${profile.active ? "border border-aqua/30 bg-aqua/10 text-aqua" : "bg-white/10 text-white/55"}`}>
                 {profile.active ? "Available" : "Unavailable"}
               </span>
               {profile.description && <p className="mt-1 text-sm text-white/60">{profile.description}</p>}

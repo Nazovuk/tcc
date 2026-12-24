@@ -125,7 +125,7 @@ export function EquipmentProfileEditor({
       </fieldset>
       {configurationError && <p className="mt-3 text-sm text-ember">{configurationError}</p>}
       <div className="mt-4 flex gap-2">
-        <button type="button" onClick={save} className="h-11 rounded-md bg-moss px-4 font-bold text-night">Save</button>
+        <button type="button" onClick={save} className="h-11 rounded-md bg-chalk px-4 font-semibold text-night">Save</button>
         <button type="button" onClick={onCancel} className="h-11 rounded-md bg-white/10 px-4 font-bold">Cancel</button>
       </div>
     </section>
