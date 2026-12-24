@@ -2,6 +2,16 @@
 
 Personal fitness and training tracker built with Next.js 15, React 18, TypeScript, Tailwind CSS, and optional Supabase cloud sync.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["Next.js 15 App (local-first)"] --> Local["Browser Storage & Backup Export"]
+  UI -. optional .-> Supa["Supabase Auth / Postgres / Private Storage"]
+  UI -. optional BYOK .-> AI["AI Coach (Gemini / OpenAI)"]
+  UI -. optional .-> GH["Google Health OAuth (server-side)"]
+```
+
 ## Features
 
 - Local-first workout tracking, rescheduling, progression tracking, and training activity views.
