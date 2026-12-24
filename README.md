@@ -46,6 +46,10 @@ End-to-end tests:
 npm run test:e2e
 ```
 
+## Self-Hosting / Bring Your Own Keys
+
+This repository includes no shared database, storage, or managed AI quota (`TCC_MANAGED_AI_ENABLED=false` by default). To self-host, create your own Supabase project, copy `.env.example` to `.env.local`, and provide your own Supabase keys, `TCC_OWNER_USER_ID`, `AI_PROVIDER_ENCRYPTION_KEY`, optional personal AI keys (`GEMINI_API_KEY` or `OPENAI_API_KEY`), and optional Google Health OAuth credentials.
+
 ## Contact
 
 Privacy and general inquiries: `info@biznescope.com`
