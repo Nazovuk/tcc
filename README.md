@@ -1,6 +1,13 @@
 # Transformation Command Center (TCC)
 
-Personal fitness and training tracker built with Next.js 15, React 18, TypeScript, Tailwind CSS, and optional Supabase cloud sync.
+**Local-first workout tracking, progression management, and body analytics platform**
+
+A personal training application built with Next.js 15, React 18, TypeScript, and Tailwind CSS. Supports local-first storage by default with optional Supabase cloud sync, BYOK AI Coach, and Google Health integration.
+
+![License](https://img.shields.io/badge/license-MIT-blue.svg)
+![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)
+
+## Preview
 
 <table>
   <tr>
@@ -10,67 +17,54 @@ Personal fitness and training tracker built with Next.js 15, React 18, TypeScrip
   </tr>
 </table>
 
-## Architecture
+## Features
+
+- **Workout Execution** - Active session view with rest timer, target weights, and completion tracking
+- **Progression Engine** - Rule-based load progression, workout rescheduling, and training activity history
+- **Body Analytics** - Baseline assessment, dated check-ins, waist/weight trends, and optional private photos
+- **Local-First & Backup** - Browser storage by default with client-side JSON/CSV export and restore
+- **Optional Cloud & BYOK** - Optional Supabase sync, AI Coach (Gemini/OpenAI), and Google Health OAuth
+
+## Tech Stack
+
+| Layer | Technology |
+|-------|------------|
+| Frontend | Next.js 15, React 18, TypeScript, Tailwind CSS |
+| Storage / Auth (Optional) | Supabase Auth, PostgreSQL, Private Storage |
+| AI / Health (Optional) | Gemini / OpenAI (BYOK), Google Health OAuth |
+| Testing | Node test runner, Playwright |
+
+## Project Structure
+
+```text
+tcc/
+├── app/            # Next.js App Router pages and API routes
+├── components/     # UI components and dialogs
+├── lib/            # Progression, sync, backup, and provider logic
+├── supabase/       # Database migrations and RLS policies
+├── scripts/        # Verification and migration checks
+├── tests/          # Unit and integration tests
+├── docs/           # Product rules, architecture, and screenshots
+└── e2e/            # Playwright browser tests
+```
 
 ```mermaid
 flowchart LR
   UI["Next.js 15 App (local-first)"] --> Local["Browser Storage & Backup Export"]
-  UI -. optional .-> Supa["Supabase Auth / Postgres / Private Storage"]
+  UI -. optional .-> Supa["Supabase Auth / Postgres / Storage"]
   UI -. optional BYOK .-> AI["AI Coach (Gemini / OpenAI)"]
-  UI -. optional .-> GH["Google Health OAuth (server-side)"]
+  UI -. optional .-> GH["Google Health OAuth"]
 ```
 
-## Features
-
-- Local-first workout tracking, rescheduling, progression tracking, and training activity views.
-- Programme hub and body check-in / measurement analytics.
-- Optional Supabase authentication, cloud sync, and private progress photo storage.
-- Optional server-side AI Coach and Google Health integrations.
-- Client-side backup export and restore.
-
-## Repository Structure
-
-- `app/` — Next.js App Router pages, legal routes, and API endpoints.
-- `components/` — UI components.
-- `lib/` — Core workout, progression, sync, and provider helpers.
-- `supabase/` — Database migrations and security policies.
-- `scripts/` — Migration and secret-safety verification scripts.
-- `tests/` — Unit and integration tests.
-- `docs/` — Product rules and roadmap documentation.
-
-## Setup
+## Quick Start
 
 ```bash
 cp .env.example .env.local
 npm install
 npm run dev
-```
-
-Populate `.env.local` only with your own keys. Never commit real credentials.
-
-## Verification
-
-```bash
-npm run lint
 npm test
-npm run migrations:check
-npm run secrets:check
 npm run build
 ```
-
-End-to-end tests:
-
-```bash
-npm run test:e2e
-```
-
-## Self-Hosting / Bring Your Own Keys
-
-This repository includes no shared database, storage, or managed AI quota (`TCC_MANAGED_AI_ENABLED=false` by default). To self-host, create your own Supabase project, copy `.env.example` to `.env.local`, and provide your own Supabase keys, `TCC_OWNER_USER_ID`, `AI_PROVIDER_ENCRYPTION_KEY`, optional personal AI keys (`GEMINI_API_KEY` or `OPENAI_API_KEY`), and optional Google Health OAuth credentials.
-
-## Contact
-
-Privacy and general inquiries: `info@biznescope.com`
 
 ## License
 
