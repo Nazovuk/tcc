@@ -2,6 +2,14 @@
 
 Personal fitness and training tracker built with Next.js 15, React 18, TypeScript, Tailwind CSS, and optional Supabase cloud sync.
 
+<table>
+  <tr>
+    <td align="center"><img src="./docs/screenshots/today.png" alt="TCC Today screen" width="280" /><br /><sub><strong>Today</strong> — active workout &amp; health</sub></td>
+    <td align="center"><img src="./docs/screenshots/progress.png" alt="TCC Progress screen" width="280" /><br /><sub><strong>Progress</strong> — strength, body &amp; consistency</sub></td>
+    <td align="center"><img src="./docs/screenshots/body.png" alt="TCC Body screen" width="280" /><br /><sub><strong>Body</strong> — check-ins &amp; measurements</sub></td>
+  </tr>
+</table>
+
 ## Architecture
 
 ```mermaid
